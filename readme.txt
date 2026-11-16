@@ -45,17 +45,17 @@ Used to create and manage Payment Flows, process payments, issue refunds, and ma
 
 * **Endpoint:** `https://api.pay.jp/v2`
 * **When called:** At checkout when a payment is initiated, on order completion, on refund, and during webhook processing.
-* **Data sent:** Payment Flow ID, order amount, currency, and (for saved cards) PAY.JP Customer ID. Raw card numbers are **never** sent to your server or to the API directly from WordPress.
+* **Data sent:** The data needed to process payments on PAY.JP. When a customer saves a card, the email address of their WordPress account is also sent to create their PAY.JP customer record. Card details are **never** sent from your WordPress site.
 * **Privacy Policy:** https://pay.co.jp/privacy
 * **Terms of Service:** https://pay.jp/legal/tos
 
 === 2. PAY.JP payments.js (CDN) ===
 
-The PAY.JP payments.js script is loaded from PAY.JP's CDN to render the secure card entry and PayPay widget on the checkout page. This is the standard PCI DSS compliant integration method (equivalent to Stripe.js for Stripe).
+The PAY.JP payments.js script is loaded from PAY.JP's CDN to render the card entry form and the PayPay widget on the checkout page. Card details are entered in an iframe provided by PAY.JP and sent from that iframe directly to PAY.JP, so they never pass through your site.
 
 * **Script URL:** `https://js.pay.jp/payments.js`
 * **When loaded:** On any checkout page where PAY.JP is an available payment method.
-* **Data handled:** Card details entered by the customer are tokenized entirely within this script and its iframe — they are never accessible to your WordPress site.
+* **Data handled:** Card details entered by the customer, which are sent from PAY.JP's iframe directly to PAY.JP and are never accessible to your WordPress site. For card payments, the billing email address and phone number of the order are also passed to this script and sent to PAY.JP.
 * **Privacy Policy:** https://pay.co.jp/privacy
 * **Terms of Service:** https://pay.jp/legal/tos
 
@@ -95,7 +95,7 @@ Sign up or log in at [pay.jp](https://console.pay.jp/d/login), then go to **API*
 
 = Is this plugin PCI DSS compliant? =
 
-Yes. Raw card data never touches your server. All card entry is handled by the PAY.JP payments.js widget loaded from PAY.JP's CDN, which tokenizes the card data in a secure iframe. Only a Payment Flow ID is sent to your server.
+Card details never pass through your server. Card entry is handled by the PAY.JP payments.js form loaded from PAY.JP's CDN: card details are entered in an iframe provided by PAY.JP and sent from that iframe directly to PAY.JP. The checkout page sends only the Payment Flow ID back to your server, which uses it to check the payment result with PAY.JP. PAY.JP v2 is designed so that it can be integrated in a PCI DSS compliant way, but PCI DSS compliance is assessed for your business as a whole and is not achieved by installing this plugin alone.
 
 = How do I test payments? =
 
@@ -107,7 +107,7 @@ Japanese yen (JPY) only. PAY.JP payment methods are not shown at checkout when t
 
 = Does this plugin support WooCommerce Subscriptions? =
 
-Yes. When a customer completes their first subscription payment, their card is saved via PAY.JP Setup Flow. Subsequent automatic renewal payments are processed against the saved PAY.JP Customer ID without requiring the customer to re-enter their card.
+Yes, for credit card payments. This plugin does not use a recurring billing feature on the PAY.JP side; billing schedules are managed by WooCommerce Subscriptions. The first payment is a regular card payment through a PAY.JP Payment Flow, and the plugin keeps the ID of the card used (the PAY.JP PaymentMethod ID) on the subscription. On each renewal date, the plugin creates a new Payment Flow for the renewal amount with that card and the customer's PAY.JP customer record, and completes the payment on the server without the customer having to re-enter their card. If a renewal payment fails or requires 3D Secure authentication, the renewal order is marked as failed, and WooCommerce Subscriptions handles it according to its settings (for example, it retries the payment if failed payment retries are enabled).
 
 = Does this plugin support saving cards? =
 
@@ -117,8 +117,8 @@ Yes. Customers can save cards to their account during checkout. Saved cards are 
 
 1. In the PAY.JP for WooCommerce settings, copy the **Webhook URL** (`https://yoursite.com/wp-json/payjp/v2/webhook`).
 2. Log in to your PAY.JP dashboard and go to **Webhook**.
-3. Add the webhook URL and enable the following events: `payment_flow.succeeded`, `payment_flow.payment_failed`, `refund.created`.
-4. Copy the **Webhook Secret** from PAY.JP into the plugin settings and save.
+3. Add the webhook URL for the mode you use (test or live). PAY.JP sends all events to this URL, and the plugin processes only the ones it needs.
+4. Copy the **webhook token** shown in your PAY.JP dashboard as "発信元トークン" (it starts with `whook_`) into the plugin settings and save.
 
 = Does this plugin work with Block Checkout? =
 
@@ -142,7 +142,7 @@ Yes. The plugin is compatible with WordPress multisite. Each site in the network
 
 == Screenshots ==
 
-1. PAY.JP unified settings page — configure API keys, test/live mode, and webhook secret.
+1. PAY.JP unified settings page — configure API keys, test/live mode, and the webhook token.
 2. Credit card payment widget embedded in the Block Checkout page.
 3. PayPay payment widget embedded in the Block Checkout page.
 4. Saved card selection at checkout for returning customers.
@@ -160,14 +160,14 @@ Initial release.
 
 * Credit card payments via embedded PAY.JP v2 Payment Widgets — no redirect, and raw card data never reaches your server.
 * PayPay payments via embedded PAY.JP v2 Payment Widgets.
-* Saved cards for faster repeat checkout, backed by PAY.JP Setup Flow and WooCommerce payment tokens.
+* Saved cards for faster repeat checkout. Customers can save the card they pay with at checkout, or add a card from My Account without making a payment (PAY.JP Setup Flow). Saved cards are stored as WooCommerce payment tokens.
 * WooCommerce Subscriptions support for automatic recurring billing with saved cards.
 * Immediate capture or authorize only (capture when the order is marked Completed) for both credit card and PayPay.
 * Full and partial refunds from the WooCommerce order screen for credit card and PayPay orders.
 * Cancelling a WooCommerce order cancels the PAY.JP payment automatically, and payments that were already captured are refunded automatically.
 * Orders paid with asynchronous methods such as PayPay are kept from WooCommerce's automatic "unpaid order" cancellation while the payment is in progress, and are confirmed automatically once the result is known.
 * Webhook processing for `payment_flow.succeeded`, `payment_flow.payment_failed`, and `refund.created`. A notification that arrives after an order is already finalized is recorded as an order note and an admin email instead of changing the order status.
-* One shared settings page for API keys, test/live mode, and the webhook secret, with links to the PAY.JP dashboard and test card / PayPay test account information in test mode.
+* One shared settings page for API keys, test/live mode, and the webhook token, with links to the PAY.JP dashboard and test card / PayPay test account information in test mode.
 * Block Checkout and Classic Checkout support.
 * HPOS (High-Performance Order Storage) and multisite compatible.
 * Clean uninstall that removes all plugin options.

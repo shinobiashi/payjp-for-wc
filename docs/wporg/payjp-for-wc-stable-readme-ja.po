@@ -2,7 +2,7 @@
 # This file is distributed under the same license as the Plugins - PAY.JP for WooCommerce - Stable Readme (latest release) package.
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-11-07 00:00+0000\n"
+"PO-Revision-Date: 2026-11-15 00:00+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -50,28 +50,28 @@ msgid "Yes. Customers can save cards to their account during checkout. Saved car
 msgstr "はい。お客様はチェックアウト時にカードをアカウントに保存できます。保存したカードは、PAY.JP の Customer ID と PaymentMethod ID にひも付いた WooCommerce の支払いトークンとして保存され、カード情報そのものがデータベースに保存されることはありません。"
 
 #. Found in faq paragraph.
-msgid "Yes. When a customer completes their first subscription payment, their card is saved via PAY.JP Setup Flow. Subsequent automatic renewal payments are processed against the saved PAY.JP Customer ID without requiring the customer to re-enter their card."
-msgstr "はい。お客様が最初のサブスクリプションの支払いを済ませると、PAY.JP Setup Flow でカードが保存されます。以降の自動更新の支払いは保存した PAY.JP Customer ID に対して行われるため、お客様がカード情報を入力し直す必要はありません。"
+msgid "Yes, for credit card payments. This plugin does not use a recurring billing feature on the PAY.JP side; billing schedules are managed by WooCommerce Subscriptions. The first payment is a regular card payment through a PAY.JP Payment Flow, and the plugin keeps the ID of the card used (the PAY.JP PaymentMethod ID) on the subscription. On each renewal date, the plugin creates a new Payment Flow for the renewal amount with that card and the customer's PAY.JP customer record, and completes the payment on the server without the customer having to re-enter their card. If a renewal payment fails or requires 3D Secure authentication, the renewal order is marked as failed, and WooCommerce Subscriptions handles it according to its settings (for example, it retries the payment if failed payment retries are enabled)."
+msgstr "はい（クレジットカード決済のみ）。PAY.JP 側の定期課金の仕組みは使わず、課金のスケジュールは WooCommerce Subscriptions が管理します。初回は PAY.JP の Payment Flow による通常のカード決済で、プラグインはそのとき使われたカードの ID（PAY.JP の PaymentMethod ID）をサブスクリプションに記録します。更新日ごとに、プラグインがそのカードとお客様の PAY.JP 顧客情報を指定して更新金額の Payment Flow を新しく作成し、サーバー側で決済を完了させるため、お客様がカード情報を入力し直す必要はありません。更新の決済が失敗した場合や 3D セキュア認証が必要になった場合は、更新注文が失敗となり、以降は WooCommerce Subscriptions の設定に従って処理されます（失敗した支払いの再試行を有効にしている場合は、自動で再試行されます）。"
 
 #. Found in faq paragraph.
 msgid "Enable <strong>Test Mode</strong> in the plugin settings and use your PAY.JP test API keys. For PayPay test payments, use one of the reserved test phone numbers: 080-1111-5912 through 080-1111-5921. Each PayPay test transaction is capped at ¥100."
 msgstr "プラグインの設定で<strong>テストモード</strong>を有効にし、PAY.JP のテスト用 API キーを使ってください。PayPay のテスト決済には、テスト用に予約された電話番号 080-1111-5912 〜 080-1111-5921 のいずれかを使います。PayPay のテスト決済は 1 回あたり ¥100 が上限です。"
 
 #. Found in faq paragraph.
-msgid "Yes. Raw card data never touches your server. All card entry is handled by the PAY.JP payments.js widget loaded from PAY.JP's CDN, which tokenizes the card data in a secure iframe. Only a Payment Flow ID is sent to your server."
-msgstr "はい。カード情報がサーバーを通ることはありません。カードの入力はすべて、PAY.JP の CDN から読み込まれる PAY.JP payments.js のウィジェットが扱い、安全な iframe 内でトークン化されます。サーバーに送られるのは Payment Flow ID だけです。"
+msgid "Card details never pass through your server. Card entry is handled by the PAY.JP payments.js form loaded from PAY.JP's CDN: card details are entered in an iframe provided by PAY.JP and sent from that iframe directly to PAY.JP. The checkout page sends only the Payment Flow ID back to your server, which uses it to check the payment result with PAY.JP. PAY.JP v2 is designed so that it can be integrated in a PCI DSS compliant way, but PCI DSS compliance is assessed for your business as a whole and is not achieved by installing this plugin alone."
+msgstr "カード情報がサーバーを通ることはありません。カードの入力は PAY.JP の CDN から読み込まれる PAY.JP payments.js のフォームで行い、カード情報は PAY.JP が提供する iframe に入力され、その iframe から PAY.JP へ直接送信されます。チェックアウトページからサーバーに戻されるのは Payment Flow ID だけで、サーバーはこの ID を使って PAY.JP に決済結果を確認します。PAY.JP v2 は PCI DSS に準拠した形で組み込めるように設計されていますが、PCI DSS への準拠は事業者の環境や運用の全体で判断されるもので、このプラグインを導入するだけで準拠できるわけではありません。"
 
 #. Found in faq paragraph.
 msgid "Sign up or log in at <a href=\"https://console.pay.jp/d/login\">pay.jp</a>, then go to <strong>API</strong> in the dashboard. You will find your Public Key and Secret Key there. Use the test keys during development and the live keys for production."
 msgstr "<a href=\"https://console.pay.jp/d/login\">pay.jp</a> で登録またはログインし、ダッシュボードの <strong>API</strong> を開くと、公開鍵と秘密鍵が表示されます。開発中はテスト用の鍵を、本番運用では本番用の鍵を使ってください。"
 
 #. Found in faq list item.
-msgid "Copy the <strong>Webhook Secret</strong> from PAY.JP into the plugin settings and save."
-msgstr "PAY.JP の <strong>Webhook シークレット</strong>をプラグインの設定にコピーして保存します。"
+msgid "Copy the <strong>webhook token</strong> shown in your PAY.JP dashboard as \"発信元トークン\" (it starts with <code>whook_</code>) into the plugin settings and save."
+msgstr "PAY.JP ダッシュボードに表示される<strong>発信元トークン</strong>（<code>whook_</code> で始まる文字列）を、プラグインの設定に入力して保存します。"
 
 #. Found in faq list item.
-msgid "Add the webhook URL and enable the following events: <code>payment_flow.succeeded</code>, <code>payment_flow.payment_failed</code>, <code>refund.created</code>."
-msgstr "Webhook URL を追加し、<code>payment_flow.succeeded</code>、<code>payment_flow.payment_failed</code>、<code>refund.created</code> の各イベントを有効にします。"
+msgid "Add the webhook URL for the mode you use (test or live). PAY.JP sends all events to this URL, and the plugin processes only the ones it needs."
+msgstr "利用するモード（テスト / 本番）を選んで Webhook URL を追加します。PAY.JP からはすべてのイベントが送られ、プラグインは必要なイベントだけを処理します。"
 
 #. Found in faq list item.
 msgid "Log in to your PAY.JP dashboard and go to <strong>Webhook</strong>."
@@ -202,8 +202,8 @@ msgid "Automatic Installation"
 msgstr "自動インストール"
 
 #. Found in description paragraph.
-msgid "The PAY.JP payments.js script is loaded from PAY.JP's CDN to render the secure card entry and PayPay widget on the checkout page. This is the standard PCI DSS compliant integration method (equivalent to Stripe.js for Stripe)."
-msgstr "PAY.JP payments.js スクリプトは、チェックアウトページに安全なカード入力欄と PayPay のウィジェットを表示するため、PAY.JP の CDN から読み込まれます。これは PCI DSS に準拠した標準的な導入方法です（Stripe でいう Stripe.js に相当します）。"
+msgid "The PAY.JP payments.js script is loaded from PAY.JP's CDN to render the card entry form and the PayPay widget on the checkout page. Card details are entered in an iframe provided by PAY.JP and sent from that iframe directly to PAY.JP, so they never pass through your site."
+msgstr "PAY.JP payments.js スクリプトは、チェックアウトページにカード入力欄と PayPay のウィジェットを表示するため、PAY.JP の CDN から読み込まれます。カード情報は PAY.JP が提供する iframe に入力され、その iframe から PAY.JP へ直接送信されるため、サイトを通りません。"
 
 #. Found in description paragraph.
 msgid "Used to create and manage Payment Flows, process payments, issue refunds, and manage saved payment methods."
@@ -222,8 +222,8 @@ msgid "<a href=\"https://pay.jp/\">PAY.JP</a> is an online payment service provi
 msgstr "<a href=\"https://pay.jp/\">PAY.JP</a> は、PAY株式会社が提供するオンライン決済サービスです。「決済導入をシンプルに」をコアメッセージに掲げ、シンプルな API と豊富なライブラリにより、Web サービスやモバイルアプリへ決済機能をかんたんに組み込めます。導入・運用を支えるサポートを提供し、スタートアップをはじめとするさまざまな事業者のビジネスを支援しています。"
 
 #. Found in description list item.
-msgid "<strong>Data handled:</strong> Card details entered by the customer are tokenized entirely within this script and its iframe — they are never accessible to your WordPress site."
-msgstr "<strong>扱うデータ:</strong> お客様が入力したカード情報は、このスクリプトとその iframe の中ですべてトークン化され、WordPress サイトからアクセスできることはありません。"
+msgid "<strong>Data handled:</strong> Card details entered by the customer, which are sent from PAY.JP's iframe directly to PAY.JP and are never accessible to your WordPress site. For card payments, the billing email address and phone number of the order are also passed to this script and sent to PAY.JP."
+msgstr "<strong>扱うデータ:</strong> お客様が入力したカード情報。PAY.JP の iframe から PAY.JP へ直接送信され、WordPress サイトからアクセスできることはありません。カード決済では、注文の請求先メールアドレスと電話番号もこのスクリプトに渡され、PAY.JP へ送信されます。"
 
 #. Found in description list item.
 msgid "<strong>When loaded:</strong> On any checkout page where PAY.JP is an available payment method."
@@ -242,8 +242,8 @@ msgid "<strong>Privacy Policy:</strong> https://pay.co.jp/privacy"
 msgstr "<strong>プライバシーポリシー:</strong> https://pay.co.jp/privacy"
 
 #. Found in description list item.
-msgid "<strong>Data sent:</strong> Payment Flow ID, order amount, currency, and (for saved cards) PAY.JP Customer ID. Raw card numbers are <strong>never</strong> sent to your server or to the API directly from WordPress."
-msgstr "<strong>送信するデータ:</strong> Payment Flow ID、注文金額、通貨、（カードを保存する場合は）PAY.JP の Customer ID。カード番号そのものがサーバーに送られたり、WordPress から API へ直接送られたりすることは<strong>ありません</strong>。"
+msgid "<strong>Data sent:</strong> The data needed to process payments on PAY.JP. When a customer saves a card, the email address of their WordPress account is also sent to create their PAY.JP customer record. Card details are <strong>never</strong> sent from your WordPress site."
+msgstr "<strong>送信するデータ:</strong> PAY.JP での決済の処理に必要なデータ。お客様がカードを保存する場合は、PAY.JP の顧客情報を作成するため、お客様の WordPress アカウントのメールアドレスも送信します。カード情報が WordPress サイトから送信されることは<strong>ありません</strong>。"
 
 #. Found in description list item.
 msgid "<strong>When called:</strong> At checkout when a payment is initiated, on order completion, on refund, and during webhook processing."
@@ -326,8 +326,8 @@ msgid "Credit card payment widget embedded in the Block Checkout page."
 msgstr "ブロックチェックアウトのページに埋め込まれたクレジットカード決済ウィジェット。"
 
 #. Screenshot description.
-msgid "PAY.JP unified settings page — configure API keys, test/live mode, and webhook secret."
-msgstr "PAY.JP の共通設定ページ — API キー、テスト / 本番モード、Webhook シークレットを設定します。"
+msgid "PAY.JP unified settings page — configure API keys, test/live mode, and the webhook token."
+msgstr "PAY.JP の共通設定ページ — API キー、テスト / 本番モード、Webhook の発信元トークンを設定します。"
 
 #. Found in changelog list item.
 #, gp-priority: low
@@ -366,8 +366,8 @@ msgstr "ブロックチェックアウトとクラシックチェックアウト
 
 #. Found in changelog list item.
 #, gp-priority: low
-msgid "One shared settings page for API keys, test/live mode, and the webhook secret, with links to the PAY.JP dashboard and test card / PayPay test account information in test mode."
-msgstr "API キー、テスト / 本番モード、Webhook シークレットをまとめて設定できる共通の設定ページ。PAY.JP ダッシュボードへのリンクと、テストモード時のテストカード / PayPay テストアカウントの案内付き。"
+msgid "One shared settings page for API keys, test/live mode, and the webhook token, with links to the PAY.JP dashboard and test card / PayPay test account information in test mode."
+msgstr "API キー、テスト / 本番モード、Webhook の発信元トークンをまとめて設定できる共通の設定ページ。PAY.JP ダッシュボードへのリンクと、テストモード時のテストカード / PayPay テストアカウントの案内付き。"
 
 #. Found in changelog list item.
 #, gp-priority: low
@@ -401,8 +401,8 @@ msgstr "保存済みカードによる WooCommerce Subscriptions の自動定期
 
 #. Found in changelog list item.
 #, gp-priority: low
-msgid "Saved cards for faster repeat checkout, backed by PAY.JP Setup Flow and WooCommerce payment tokens."
-msgstr "保存済みカードで次回以降のチェックアウトを短縮（PAY.JP Setup Flow と WooCommerce の支払いトークンを利用）。"
+msgid "Saved cards for faster repeat checkout. Customers can save the card they pay with at checkout, or add a card from My Account without making a payment (PAY.JP Setup Flow). Saved cards are stored as WooCommerce payment tokens."
+msgstr "保存済みカードで次回以降のチェックアウトを短縮。お客様はチェックアウトで支払いに使ったカードを保存するか、マイアカウントから決済せずにカードを登録できます（PAY.JP Setup Flow）。保存したカードは WooCommerce の支払いトークンとして管理します。"
 
 #. Found in changelog list item.
 #, gp-priority: low

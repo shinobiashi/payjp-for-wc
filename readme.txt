@@ -44,7 +44,7 @@ This plugin connects to the following external services. By using this plugin yo
 Used to create and manage Payment Flows, process payments, issue refunds, and manage saved payment methods.
 
 * **Endpoint:** `https://api.pay.jp/v2`
-* **When called:** When a customer pays, saves a card at checkout, or adds a card in My Account (starting when the Add payment method page is opened); when a saved card is removed; when an order is completed (to capture a payment that was only authorized), cancelled, or refunded; when webhooks are processed; and in the background, for subscription renewals and to check payments that are still in progress.
+* **When called:** When a customer pays, saves a card at checkout, or adds a card in My Account (starting when the Add payment method page is opened); when a saved card is removed; when an order is completed (to capture a payment that was only authorized), cancelled, or refunded; for subscription renewal payments (usually made in the background); when webhooks are processed; and in the background, to check payments that are still in progress.
 * **Data sent:** The data needed to process payments on PAY.JP. When a customer saves a card, the email address of their WordPress account is also sent to create their PAY.JP customer record. Card details are **never** sent from your WordPress site.
 * **Privacy Policy:** https://pay.co.jp/privacy
 * **Terms of Service:** https://pay.jp/legal/tos

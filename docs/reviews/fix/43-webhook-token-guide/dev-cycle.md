@@ -5,8 +5,8 @@
 - 開始: 2026-12-13
 - モード: auto-commit（Step 7 の確認ゲートを飛ばす）
 - PR: #46 https://github.com/shinobiashi/payjp-for-wc/pull/46
-- 現在のステップ: 6（ゲート G3 依頼・待ち。Copilot のみ）
-- Copilot: 依頼 2 回 / 未収束
+- 現在のステップ: 8（最終報告）
+- Copilot: 依頼 3 回 / 上限（G3 でも新規 1 件。修正済み）
 - Codex: 依頼 1 回 / 収束（G1 で新規指摘なし）
 
 ## ログ
@@ -18,3 +18,4 @@
 | 2026-12-13 18:34 | 4 | 初回 push（df1aa16、T=2026-12-13T09:34:11Z）、PR #46 作成。Codex は自動レビューしないリポジトリ（PR #45 は @codex review で起動）なので --request-codex を使う |
 | 2026-12-13 18:43 | 7 | G1: Codex 新規 0 件（収束）、Copilot 新規 1 件（G1-1 README の refund.created の記述）を修正（ddbb95e）。auto-commit で確認ゲートは省略 |
 | 2026-12-13 18:55 | 7 | G2: Copilot 新規 2 件（本文のみ）。G2-1（1.0.0 の Changelog に amount_capturable_updated が無い）は範囲外の Low で backlog、G2-2（翻訳の確認）は対応済み。修正なし・未収束なので G3 を依頼 |
+| 2026-12-13 19:05 | 7 | G3: Copilot 新規 1 件（readme の FAQ 手順 3 がモードを 1 つだけ登録すると読める）を修正（ddabb28）。Copilot は 3 回に達したので再依頼しない |

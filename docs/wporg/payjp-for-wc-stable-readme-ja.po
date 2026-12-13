@@ -232,7 +232,7 @@ msgstr "<strong>扱うデータ:</strong> お客様が入力したカード情�
 
 #. Found in description list item.
 msgid "<strong>When loaded:</strong> When PAY.JP is an available payment method, on the checkout page (including the order payment and order received pages) and on the <strong>My Account &gt; Payment methods &gt; Add payment method</strong> page."
-msgstr "<strong>読み込むタイミング:</strong> PAY.JP が利用可能な支払い方法になっているときに、チェックアウトページ（注文の支払いページと注文完了ページを含む）と、<strong>マイアカウント &gt; 支払い方法 &gt; 支払い方法を追加</strong>のページで読み込みます。"
+msgstr "<strong>読み込むタイミング:</strong> PAY.JP が利用可能な支払い方法になっているときに、チェックアウトページ（注文の支払いページと注文完了ページを含む）と、<strong>マイアカウント &gt; 決済方法 &gt; 決済方法を追加</strong>のページで読み込みます。"
 
 #. Found in description list item.
 msgid "<strong>Script URL:</strong> <code>https://js.pay.jp/payments.js</code>"
@@ -251,8 +251,8 @@ msgid "<strong>Data sent:</strong> The data needed to process payments on PAY.JP
 msgstr "<strong>送信するデータ:</strong> PAY.JP での決済の処理に必要なデータ。お客様がカードを保存する場合は、PAY.JP の顧客情報を作成するため、お客様の WordPress アカウントのメールアドレスも送信します。カード情報が WordPress サイトから送信されることは<strong>ありません</strong>。"
 
 #. Found in description list item.
-msgid "<strong>When called:</strong> When a customer pays, saves a card at checkout, or adds a card in My Account; when a saved card is removed; when an order is completed (to capture a payment that was only authorized), cancelled, or refunded; when webhooks are processed; and in the background, for subscription renewals and to check payments that are still in progress."
-msgstr "<strong>呼び出すタイミング:</strong> お客様が支払うとき、チェックアウトでカードを保存するとき、マイアカウントでカードを登録するとき。保存済みのカードを削除したとき。注文の完了時（仮売上の決済をキャプチャするため）、キャンセル時、返金時。Webhook の処理中。バックグラウンドでは、サブスクリプションの更新の決済時と、処理中の決済の状態を確認するとき。"
+msgid "<strong>When called:</strong> When a customer pays, saves a card at checkout, or opens the Add payment method page in My Account; when a saved card is removed; when an order is completed (to capture a payment that was only authorized), cancelled, or refunded; when webhooks are processed; and in the background, for subscription renewals and to check payments that are still in progress."
+msgstr "<strong>呼び出すタイミング:</strong> お客様が支払うとき、チェックアウトでカードを保存するとき、マイアカウントの「決済方法を追加」ページを開いたとき。保存済みのカードを削除したとき。注文の完了時（仮売上の決済をキャプチャするため）、キャンセル時、返金時。Webhook の処理中。バックグラウンドでは、サブスクリプションの更新の決済時と、処理中の決済の状態を確認するとき。"
 
 #. Found in description list item.
 msgid "<strong>Endpoint:</strong> <code>https://api.pay.jp/v2</code>"

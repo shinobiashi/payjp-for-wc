@@ -997,6 +997,42 @@ class SubscriptionCardSaveTest extends TestCase {
 	}
 
 	/**
+	 * A confirmed flow without a payment_method_id leaves nothing to save or record.
+	 * The subscription would have no card to renew with, so the merchant must see it
+	 * (Copilot review on PR #45).
+	 */
+	#[Test]
+	public function confirmed_payment_without_a_payment_method_leaves_notes_on_a_subscription_order(): void {
+		Functions\when( 'wcs_order_contains_subscription' )->justReturn( true );
+		$subscription = Mockery::mock( WC_Subscription::class );
+		$subscription->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/could not be retrieved/' ) );
+		$subscription->shouldNotReceive( 'update_meta_data' );
+		self::record_subscription_queries( [ $subscription ] );
+
+		$order = $this->order_flagged_for_saving();
+		$order->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/could not be retrieved/' ) );
+		$order->shouldNotReceive( 'delete_meta_data' );
+
+		Payjp_Token_Manager::after_card_payment( $order, [ 'id' => 'pflw_1', 'status' => 'succeeded' ], new Payjp_API( 'sk' ) );
+
+		$this->assertSame( [], Payjp_API::$get_calls );
+		$this->assertSame( [], Payjp_API::$post_calls );
+		$this->assertSame( [], WC_Payment_Tokens::$saved );
+	}
+
+	#[Test]
+	public function confirmed_payment_without_a_payment_method_adds_no_note_to_an_ordinary_order(): void {
+		$order = $this->order_flagged_for_saving();
+		$order->shouldNotReceive( 'add_order_note' );
+		$order->shouldNotReceive( 'delete_meta_data' );
+
+		Payjp_Token_Manager::after_card_payment( $order, [ 'id' => 'pflw_1', 'status' => 'succeeded' ], new Payjp_API( 'sk' ) );
+
+		$this->assertSame( [], Payjp_API::$get_calls );
+		$this->assertSame( [], Payjp_API::$post_calls );
+	}
+
+	/**
 	 * The poller confirms the payment of a flagged order: it must save the card,
 	 * not only record it (R1-4).
 	 */

@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-13T02:02:23+00:00\n"
+"POT-Creation-Date: 2026-12-13T05:15:04+00:00\n"
 "Project-Id-Version: PAY.JP for WooCommerce 1.0.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/payjp-for-wc\n"
 "X-Domain: payjp-for-wc\n"
@@ -280,7 +280,7 @@ msgid "Your card will be saved to your account so that subscription renewals can
 msgstr ""
 
 #: includes/gateways/payjp/class-payjp-token-manager.php:81
-#: includes/gateways/payjp/class-payjp-token-manager.php:479
+#: includes/gateways/payjp/class-payjp-token-manager.php:513
 msgid "Failed to create PAY.JP customer."
 msgstr ""
 
@@ -305,27 +305,31 @@ msgstr ""
 msgid "Card saved successfully."
 msgstr ""
 
+#: includes/gateways/payjp/class-payjp-token-manager.php:403
+msgid "PAY.JP: The card used for this payment could not be saved for subscription renewals, because its details could not be retrieved from PAY.JP. Ask the customer to update the payment method of the subscription."
+msgstr ""
+
 #. translators: 1: PAY.JP PaymentMethod ID, 2: error message
-#: includes/gateways/payjp/class-payjp-token-manager.php:412
+#: includes/gateways/payjp/class-payjp-token-manager.php:446
 #, php-format
 msgid "PAY.JP: Failed to save card %1$s after payment: %2$s"
 msgstr ""
 
 #. translators: %s: error message from PAY.JP
-#: includes/gateways/payjp/class-payjp-token-manager.php:424
+#: includes/gateways/payjp/class-payjp-token-manager.php:458
 #, php-format
 msgid "PAY.JP: The card used for this payment could not be saved for subscription renewals. The next renewal will try to save it again before charging. If that also fails, ask the customer to update the payment method of the subscription. Error: %s"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-token-manager.php:544
+#: includes/gateways/payjp/class-payjp-token-manager.php:578
 msgid "The card was removed from the customer's account."
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-token-manager.php:548
+#: includes/gateways/payjp/class-payjp-token-manager.php:582
 msgid "PAY.JP returned card details in an unexpected format."
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-token-manager.php:551
+#: includes/gateways/payjp/class-payjp-token-manager.php:585
 msgid "The card belongs to a different PAY.JP customer."
 msgstr ""
 
@@ -413,17 +417,13 @@ msgstr ""
 msgid "PAY.JP authorization received for a closed order"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:523
-msgid "PAY.JP: The card used for this payment could not be saved for subscription renewals, because its details could not be retrieved from PAY.JP. Ask the customer to update the payment method of the subscription."
-msgstr ""
-
 #. translators: PAY.JP failed payment note shown in WooCommerce admin
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:588
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:569
 msgid "PAY.JP payment failed (webhook)."
 msgstr ""
 
 #. translators: 1: PAY.JP refund ID, 2: refund amount in JPY
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:633
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:614
 #, php-format
 msgid "PAY.JP refund created (webhook). Refund ID: %1$s. Amount: ¥%2$s."
 msgstr ""

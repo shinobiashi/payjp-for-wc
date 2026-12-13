@@ -228,7 +228,9 @@ Customer に attach されていないと、更新は失敗する（Customer が
   何もしない。webhook はペイロードの `payment_method_id` を使わず、フローを API から取り直して
   渡す（以後の更新で課金するカードになるため）。保存フラグも定期購入も無いカード注文では
   取り直さない。取り直しに失敗したら、定期購入の注文では注文と定期購入に注文メモを残す
-  （ほかの経路は `is_paid()` で止まるので、誰もカードを記録しない）
+  （ほかの経路は `is_paid()` で止まるので、誰もカードを記録しない）。どの経路でも、確定した
+  フローに `payment_method_id` が無ければ同じ注文メモを残す
+  （`Payjp_Token_Manager::note_card_not_retrieved()`）
 - **attach の状態を見てから動く**: `ensure_payment_method_attached()` は PaymentMethod を GET し、
   `detached_at` と `customer_id` で分類する。未 attach（`customer_id` が null）なら Customer を
   作って attach、自分の Customer ならそのまま、detach 済み（`detached_at` が null 以外）・他人の

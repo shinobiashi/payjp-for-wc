@@ -490,7 +490,7 @@ class Payjp_Webhook_Handler {
 		$api     = self::get_api_for_flow( $flow );
 		if ( '' === $flow_id || null === $api ) {
 			self::logger()->log_error( 'Card save after webhook skipped: no API client for the flow (flow_id=' . $flow_id . ')', $order->get_id(), null );
-			self::note_card_not_saved( $order );
+			Payjp_Token_Manager::note_card_not_retrieved( $order );
 			return;
 		}
 
@@ -499,30 +499,11 @@ class Payjp_Webhook_Handler {
 		} catch ( RuntimeException $e ) {
 			// Payjp_API already logged the request; record why the card was not saved.
 			self::logger()->log_error( 'Card save after webhook skipped: flow fetch failed (flow_id=' . $flow_id . ')', $order->get_id(), $e );
-			self::note_card_not_saved( $order );
+			Payjp_Token_Manager::note_card_not_retrieved( $order );
 			return;
 		}
 
 		Payjp_Token_Manager::after_card_payment( $order, $verified, $api );
-	}
-
-	/**
-	 * Tell the merchant that the card of a subscription order was not saved.
-	 *
-	 * The return URL and the poller stop at their is_paid() guards once this webhook
-	 * has confirmed the payment, so nothing else records the card: the subscription
-	 * has no card to renew with until the customer updates the payment method.
-	 *
-	 * @param WC_Order $order Order whose payment the webhook confirmed.
-	 */
-	private static function note_card_not_saved( WC_Order $order ): void {
-		if ( ! class_exists( 'Payjp_Subscriptions' ) || ! Payjp_Subscriptions::order_requires_saved_card( $order ) ) {
-			return;
-		}
-
-		$note = __( 'PAY.JP: The card used for this payment could not be saved for subscription renewals, because its details could not be retrieved from PAY.JP. Ask the customer to update the payment method of the subscription.', 'payjp-for-wc' );
-		$order->add_order_note( $note );
-		Payjp_Subscriptions::add_note_to_subscriptions( $order, $note );
 	}
 
 	/**

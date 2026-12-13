@@ -364,11 +364,45 @@ class Payjp_Token_Manager {
 			return;
 		}
 
+		// A confirmed card payment always has a PaymentMethod. Without one there is
+		// nothing to save or record, so make the gap visible instead of skipping it.
+		if ( ! isset( $flow['payment_method_id'] ) || ! is_string( $flow['payment_method_id'] ) || '' === $flow['payment_method_id'] ) {
+			if ( '1' === (string) $order->get_meta( '_payjp_save_card' ) && function_exists( 'wc_get_logger' ) ) {
+				wc_get_logger()->warning(
+					'PAY.JP: Card not saved after payment: the Payment Flow has no payment_method_id (order_id=' . $order->get_id() . ')',
+					array( 'source' => 'payjp-for-wc' )
+				);
+			}
+			self::note_card_not_retrieved( $order );
+			return;
+		}
+
 		self::maybe_save_card_after_payment( $order, $flow, $api );
 
 		if ( class_exists( 'Payjp_Subscriptions' ) ) {
 			Payjp_Subscriptions::store_payment_method_on_subscriptions( $order, $flow );
 		}
+	}
+
+	/**
+	 * Tell the merchant that the card of a confirmed payment was not saved because
+	 * PAY.JP did not give its details: the Payment Flow had no payment_method_id, or
+	 * the webhook could not fetch the flow.
+	 *
+	 * Only subscription orders get notes. Their subscription is left without a card
+	 * to renew with until the customer updates the payment method, and no other path
+	 * records it: the rest stop at their is_paid() guards.
+	 *
+	 * @param WC_Order $order Order whose payment was confirmed.
+	 */
+	public static function note_card_not_retrieved( WC_Order $order ): void {
+		if ( ! class_exists( 'Payjp_Subscriptions' ) || ! Payjp_Subscriptions::order_requires_saved_card( $order ) ) {
+			return;
+		}
+
+		$note = __( 'PAY.JP: The card used for this payment could not be saved for subscription renewals, because its details could not be retrieved from PAY.JP. Ask the customer to update the payment method of the subscription.', 'payjp-for-wc' );
+		$order->add_order_note( $note );
+		Payjp_Subscriptions::add_note_to_subscriptions( $order, $note );
 	}
 
 	/**

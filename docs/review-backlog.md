@@ -31,3 +31,4 @@
 | 2026-12-13 | fix/42-subscription-card-save R1-L5 | Low | `includes/gateways/payjp/class-payjp-subscriptions.php` `order_requires_saved_card()` | ストア全体の「自動支払いをオフ」しか見ていない。顧客が自動更新をオフにした個別の定期購入でも、更新の支払いでカードを保存し、「自動で課金するため」と案内する | 未起票 |
 | 2026-12-13 | fix/42-subscription-card-save R1-L6 | Low | `includes/gateways/payjp/class-payjp-token-manager.php` `save_wc_token()` | 確認してから作るので、2 つの経路が同時に保存すると WC トークンが二重にできうる（窓は数ミリ秒） | 未起票 |
 | 2026-12-13 | fix/42-subscription-card-save R1-L7 | Low | `includes/gateways/payjp/class-payjp-webhook-handler.php` `after_card_payment()` | Webhook でフローを取り直せなかったとき、カードの処理を Action Scheduler で 1 回だけ再試行する改善案（R1-1 では注文メモで可視化した） | 未起票 |
+| 2026-12-13 | fix/42-subscription-card-save R2-2 | Low | `includes/gateways/payjp/class-payjp-webhook-handler.php` `note_card_not_saved()` | Webhook の取り直しに失敗したときの注文メモは、定期購入に関わる注文すべてに付く。切り替えの注文などで定期購入がすでにカードを持っていれば以前のカードで更新が続くのに、「支払い方法の更新を依頼して」と書く | 未起票 |

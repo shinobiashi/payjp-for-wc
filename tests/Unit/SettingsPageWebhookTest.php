@@ -13,6 +13,7 @@
 namespace Payjp\Tests\Unit;
 
 use Brain\Monkey;
+use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use Payjp_Admin_Settings_Page;
 use Payjp_Settings;
@@ -55,7 +56,11 @@ class SettingsPageWebhookTest extends TestCase {
 		Functions\when( 'esc_html_e' )->echoArg( 1 );
 		Functions\when( 'esc_url' )->returnArg( 1 );
 		Functions\when( 'admin_url' )->returnArg( 1 );
-		Functions\when( 'wp_kses' )->returnArg( 1 );
+		// Keep only the allowed tags, as wp_kses() does, so a tag missing from an
+		// allow list is caught.
+		Functions\when( 'wp_kses' )->alias(
+			static fn( string $html, array $allowed ): string => strip_tags( $html, array_keys( $allowed ) )
+		);
 		Functions\when( 'rest_url' )->alias(
 			static fn( string $path ): string => 'https://example.com/wp-json/' . $path
 		);
@@ -136,8 +141,24 @@ class SettingsPageWebhookTest extends TestCase {
 	}
 
 	#[Test]
-	public function a_token_saved_before_the_rename_is_still_read(): void {
-		$this->assertSame( 'whook_saved_before_the_rename', Payjp_Settings::get_webhook_secret() );
+	public function a_token_saved_before_the_rename_is_shown_in_the_field(): void {
+		Functions\when( 'get_woocommerce_currency' )->justReturn( 'JPY' );
+
+		// output() feeds the stored values to WooCommerce's field renderer through
+		// pre_option_{field ID} filters. If the token's filter returned anything else,
+		// the field would render empty and the next save would erase the token.
+		$shown = null;
+		Filters\expectAdded( 'pre_option_payjp_webhook_secret' )
+			->once()
+			->whenHappen(
+				static function ( callable $callback ) use ( &$shown ): void {
+					$shown = $callback();
+				}
+			);
+
+		( new Payjp_Admin_Settings_Page() )->output();
+
+		$this->assertSame( 'whook_saved_before_the_rename', $shown );
 	}
 
 	#[Test]

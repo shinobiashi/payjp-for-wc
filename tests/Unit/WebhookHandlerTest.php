@@ -141,6 +141,7 @@ class WebhookHandlerTest extends TestCase {
 		$order->shouldReceive( 'payment_complete' )->once()->with( 'pflw_abc123' );
 		$order->shouldReceive( 'add_order_note' )->once();
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
+		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_paypay' );
 		$this->expect_monitor_clear( $order );
 		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
 

@@ -34,6 +34,16 @@ const Label = ( { components: { PaymentMethodLabel } } ) => (
 );
 
 /**
+ * Notice that a new card will be saved because the cart holds a subscription.
+ * The text comes from PHP (empty when the cart has no subscription), so Classic
+ * and Block Checkout show the same sentence.
+ */
+const SaveCardNotice = () =>
+	settings.saveCardNotice ? (
+		<p className="payjp-save-card-notice">{ settings.saveCardNotice }</p>
+	) : null;
+
+/**
  * Simplified content used in the block editor preview (no WC store access).
  */
 const EditContent = () => {
@@ -118,6 +128,7 @@ const Content = ( { eventRegistration, emitResponse } ) => {
 		return (
 			<div className="payjp-card-block-form">
 				<RawHTML>{ description }</RawHTML>
+				<SaveCardNotice />
 			</div>
 		);
 	}
@@ -145,7 +156,12 @@ const Content = ( { eventRegistration, emitResponse } ) => {
 				options={ options }
 				onChange={ ( val ) => setSelectedToken( val ) }
 			/>
-			{ selectedToken === 'new' && <RawHTML>{ description }</RawHTML> }
+			{ selectedToken === 'new' && (
+				<>
+					<RawHTML>{ description }</RawHTML>
+					<SaveCardNotice />
+				</>
+			) }
 		</div>
 	);
 };

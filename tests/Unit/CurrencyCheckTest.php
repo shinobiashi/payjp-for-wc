@@ -57,8 +57,13 @@ class CurrencyCheckTest extends TestCase {
 		);
 
 		Payjp_Settings::flush_cache();
-		Payjp_API::$post_calls    = [];
-		Payjp_API::$post_response = [];
+		Payjp_API::reset();
+
+		// process_payment() and receipt_page() ask whether the order belongs to a
+		// subscription (#42). Brain Monkey keeps functions it once defined, and they
+		// throw when called without a stub, so stub them here whatever ran before.
+		Functions\when( 'wcs_order_contains_subscription' )->justReturn( false );
+		Functions\when( 'wcs_is_manual_renewal_required' )->justReturn( false );
 	}
 
 	protected function tearDown(): void {
@@ -101,6 +106,7 @@ class CurrencyCheckTest extends TestCase {
 	private function make_order( string $currency ): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_currency' )->andReturn( $currency );
+		$order->shouldReceive( 'get_customer_id' )->andReturn( 0 )->byDefault();
 		return $order;
 	}
 
@@ -342,6 +348,10 @@ class CurrencyCheckTest extends TestCase {
 		$subscription = Mockery::mock( WC_Subscription::class );
 		$subscription->shouldReceive( 'get_meta' )->with( '_payjp_payment_method_id' )->andReturn( 'pm_1' );
 		Functions\when( 'wcs_get_subscriptions_for_renewal_order' )->justReturn( [ $subscription ] );
+		Payjp_API::$get_responses['/payment_methods/pm_1'] = [
+			'customer_id' => 'cus_1',
+			'detached_at' => null,
+		];
 
 		$order = $this->make_order( 'JPY' );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( 5 );

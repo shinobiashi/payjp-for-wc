@@ -61,6 +61,8 @@ class PendingPaymentMonitorTest extends TestCase {
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_flow_livemode' )->andReturn( $livemode );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_flow_poll_attempts' )->andReturn( $attempts );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_awaiting_webhook' )->andReturn( (string) ( $flagged_at ?? time() - 5 * MINUTE_IN_SECONDS ) );
+		// Not a card order, so a settled flow skips the card-saving step (covered in SubscriptionCardSaveTest).
+		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_paypay' )->byDefault();
 		return $order;
 	}
 

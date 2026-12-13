@@ -28,11 +28,55 @@ function wcs_get_subscriptions_for_renewal_order( WC_Order $renewal_order ): arr
 }
 
 /**
+ * Minimal stub for WC_Subscriptions_Cart (cart checks at checkout).
+ */
+class WC_Subscriptions_Cart {
+	/**
+	 * Whether the cart holds a subscription product (renewal carts excluded).
+	 *
+	 * @return bool
+	 */
+	public static function cart_contains_subscription() {
+		return false;
+	}
+}
+
+/**
  * Return all subscriptions associated with a given order.
  *
- * @param WC_Order|int $order WooCommerce order object or order ID.
+ * @param WC_Order|int         $order WooCommerce order object or order ID.
+ * @param array<string, mixed> $args  Query arguments, e.g. 'order_type'.
  * @return WC_Subscription[]
  */
-function wcs_get_subscriptions_for_order( WC_Order|int $order ): array {
+function wcs_get_subscriptions_for_order( WC_Order|int $order, array $args = array() ): array {
 	return [];
+}
+
+/**
+ * Whether an order belongs to a subscription in one of the given relations.
+ *
+ * @param WC_Order|int    $order      WooCommerce order object or order ID.
+ * @param string|string[] $order_type 'parent', 'renewal', 'resubscribe', 'switch' or 'any'.
+ * @return bool
+ */
+function wcs_order_contains_subscription( $order, $order_type = array( 'parent', 'resubscribe', 'switch' ) ) {
+	return false;
+}
+
+/**
+ * The cart item holding a subscription renewal, or false.
+ *
+ * @return bool|array<string, mixed>
+ */
+function wcs_cart_contains_renewal() {
+	return apply_filters( 'wcs_cart_contains_renewal', false );
+}
+
+/**
+ * Whether the store setting turns off automatic subscription payments.
+ *
+ * @return bool
+ */
+function wcs_is_manual_renewal_required() {
+	return false;
 }

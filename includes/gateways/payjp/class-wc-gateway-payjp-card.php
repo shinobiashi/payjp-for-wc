@@ -225,10 +225,19 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			echo wp_kses_post( wpautop( $this->description ) );
 		}
 
+		// A subscription saves the card anyway (#42); a checkbox would suggest a choice.
+		$force_save = $this->checkout_requires_saved_card();
+
 		if ( is_user_logged_in() && $this->supports( 'tokenization' ) ) {
 			$this->tokenization_script();
 			$this->saved_payment_methods();
-			$this->save_payment_method_checkbox();
+			if ( ! $force_save ) {
+				$this->save_payment_method_checkbox();
+			}
+		}
+
+		if ( $force_save ) {
+			$this->render_save_card_notice();
 		}
 
 		echo '<div class="wc-payment-form">';
@@ -295,7 +304,9 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			return $this->process_payment_with_token( $order, absint( $raw_token_id ) );
 		}
 
-		if ( $save_card && is_user_logged_in() ) {
+		// A subscription renews with this card, so it is saved whatever the checkbox
+		// says. Without it the renewal has no PAY.JP Customer to charge (#42).
+		if ( ( $save_card && is_user_logged_in() ) || Payjp_Subscriptions::order_requires_saved_card( $order ) ) {
 			$order->update_meta_data( '_payjp_save_card', '1' );
 		}
 
@@ -440,14 +451,40 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 	}
 
 	/**
-	 * After a successful payment, save the card if the customer opted in.
+	 * After a confirmed payment, save the card if the order is flagged for it and
+	 * record it on the order's subscriptions.
 	 *
 	 * @param WC_Order             $order WooCommerce order.
 	 * @param array<string, mixed> $flow  PAY.JP Payment Flow object.
 	 */
 	protected function after_payment_complete( WC_Order $order, array $flow ): void {
-		Payjp_Token_Manager::maybe_save_card_after_payment( $order, $flow, $this->get_api() );
-		Payjp_Subscriptions::store_payment_method_on_subscriptions( $order, $flow );
+		Payjp_Token_Manager::after_card_payment( $order, $flow, $this->get_api() );
+	}
+
+	/**
+	 * Whether the card entered on this checkout will be saved for subscription renewals.
+	 *
+	 * The order-pay page knows its order; the checkout page only has the cart.
+	 *
+	 * @return bool
+	 */
+	private function checkout_requires_saved_card(): bool {
+		if ( is_checkout_pay_page() ) {
+			$order = wc_get_order( absint( get_query_var( 'order-pay' ) ) );
+			return $order instanceof WC_Order && Payjp_Subscriptions::order_requires_saved_card( $order );
+		}
+
+		return Payjp_Subscriptions::cart_requires_saved_card();
+	}
+
+	/**
+	 * Tell the customer that the card will be saved for subscription renewals.
+	 */
+	private function render_save_card_notice(): void {
+		printf(
+			'<p class="payjp-save-card-notice">%s</p>',
+			esc_html( Payjp_Subscriptions::get_save_card_notice() )
+		);
 	}
 
 	/**
@@ -605,6 +642,11 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 				esc_html__( 'Return to checkout', 'payjp-for-wc' )
 			);
 			return;
+		}
+		// The card is entered on this page (Block Checkout shows no card form), so
+		// repeat that it will be saved for the subscription.
+		if ( Payjp_Subscriptions::order_requires_saved_card( $order ) ) {
+			$this->render_save_card_notice();
 		}
 		?>
 		<div id="payjp-card-receipt-form"></div>

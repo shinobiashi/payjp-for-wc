@@ -194,6 +194,7 @@ class Payjp_Webhook_Handler {
 		if ( class_exists( 'Payjp_Pending_Payment_Monitor' ) ) {
 			Payjp_Pending_Payment_Monitor::clear( $order );
 		}
+		self::after_card_payment( $order, $flow );
 		self::logger()->log_event(
 			'succeeded',
 			$order->get_id(),
@@ -315,6 +316,7 @@ class Payjp_Webhook_Handler {
 		if ( class_exists( 'Payjp_Pending_Payment_Monitor' ) ) {
 			Payjp_Pending_Payment_Monitor::clear( $order );
 		}
+		self::after_card_payment( $order, $flow );
 		self::logger()->log_event(
 			'authorized',
 			$order->get_id(),
@@ -455,6 +457,53 @@ class Payjp_Webhook_Handler {
 				)
 			);
 		}
+	}
+
+	/**
+	 * Save the card and record it on the order's subscriptions after the webhook
+	 * confirms a card payment.
+	 *
+	 * The return URL cannot be relied on for this: the customer may never come back,
+	 * and when this webhook arrives first the return handler stops at its is_paid()
+	 * guard (#42).
+	 *
+	 * The card comes from the Payment Flow fetched from the API, not from the payload:
+	 * it becomes the card that future renewals charge.
+	 *
+	 * @param WC_Order             $order Order whose payment was confirmed.
+	 * @param array<string, mixed> $flow  Payment Flow object from the webhook payload.
+	 */
+	private static function after_card_payment( WC_Order $order, array $flow ): void {
+		if ( 'payjp_card' !== $order->get_payment_method() || ! class_exists( 'Payjp_Token_Manager' ) ) {
+			return;
+		}
+
+		// Only an order that saves its card or belongs to a subscription needs the
+		// card, so other card orders make no extra API call.
+		$needs_card = '1' === (string) $order->get_meta( '_payjp_save_card' )
+			|| ( class_exists( 'Payjp_Subscriptions' ) && Payjp_Subscriptions::order_requires_saved_card( $order ) );
+		if ( ! $needs_card ) {
+			return;
+		}
+
+		$flow_id = isset( $flow['id'] ) && is_string( $flow['id'] ) ? $flow['id'] : '';
+		$api     = self::get_api_for_flow( $flow );
+		if ( '' === $flow_id || null === $api ) {
+			self::logger()->log_error( 'Card save after webhook skipped: no API client for the flow (flow_id=' . $flow_id . ')', $order->get_id(), null );
+			Payjp_Token_Manager::note_card_not_retrieved( $order );
+			return;
+		}
+
+		try {
+			$verified = $api->get( '/payment_flows/' . rawurlencode( $flow_id ), $order->get_id() );
+		} catch ( RuntimeException $e ) {
+			// Payjp_API already logged the request; record why the card was not saved.
+			self::logger()->log_error( 'Card save after webhook skipped: flow fetch failed (flow_id=' . $flow_id . ')', $order->get_id(), $e );
+			Payjp_Token_Manager::note_card_not_retrieved( $order );
+			return;
+		}
+
+		Payjp_Token_Manager::after_card_payment( $order, $verified, $api );
 	}
 
 	/**

@@ -24,8 +24,9 @@ if ( class_exists( 'Payjp_Subscriptions' ) ) {
  *
  * Renewal flow:
  *   1. WCS fires woocommerce_scheduled_subscription_payment_payjp_card.
- *   2. handle_scheduled_payment() resolves the PAY.JP PaymentMethod ID and
- *      Customer ID stored on the subscription.
+ *   2. handle_scheduled_payment() resolves the PAY.JP PaymentMethod ID stored on
+ *      the subscription and makes sure it is attached to the customer's PAY.JP
+ *      Customer, attaching it if it never was (#42).
  *   3. Creates a Payment Flow with confirm:true for an immediate charge.
  *   4. On success: calls payment_complete() on the renewal order.
  *   5. On failure: marks the renewal order as failed; WCS retry logic fires
@@ -102,11 +103,10 @@ class Payjp_Subscriptions {
 			return;
 		}
 
-		$pm_id       = self::resolve_payment_method_id( $subscription );
-		$user_id     = (int) $renewal_order->get_customer_id();
-		$customer_id = Payjp_Token_Manager::get_customer_id( $user_id );
+		$pm_id   = self::resolve_payment_method_id( $subscription );
+		$user_id = (int) $renewal_order->get_customer_id();
 
-		if ( ! $pm_id || ! $customer_id ) {
+		if ( ! $pm_id || ! $user_id ) {
 			/* translators: WooCommerce renewal order failure note visible in admin */
 			$renewal_order->update_status(
 				'failed',
@@ -119,6 +119,37 @@ class Payjp_Subscriptions {
 			Payjp_Settings::get_secret_key(),
 			JP4WC_Logger::get_instance( 'payjp-for-wc', static fn() => (bool) Payjp_Settings::get( 'debug_log' ) )
 		);
+
+		// The card must be attached to the customer's PAY.JP Customer to be charged
+		// with customer_id. Subscriptions bought before 1.0.2 without ticking "save card"
+		// hold a card that was never attached; attach it now (#42). A card the customer
+		// removed, or one attached to another Customer, fails here without a charge.
+		try {
+			$attached = Payjp_Token_Manager::ensure_payment_method_attached( $user_id, $pm_id, $api );
+		} catch ( RuntimeException $e ) {
+			$renewal_order->update_status(
+				'failed',
+				sprintf(
+					/* translators: %s: error message from PAY.JP */
+					__( 'PAY.JP: The saved card for this subscription could not be used. If this happens again, ask the customer to update the payment method. Error: %s', 'payjp-for-wc' ),
+					esc_html( $e->getMessage() )
+				)
+			);
+			return;
+		}
+
+		$customer_id = $attached['customer_id'];
+
+		if ( $attached['attached_now'] ) {
+			// The card is now stored on PAY.JP for this customer; list it under their
+			// saved payment methods so that they can see and remove it.
+			Payjp_Token_Manager::save_wc_token( $user_id, $pm_id, $attached['card'] );
+			$subscription->update_meta_data( '_payjp_customer_id', $customer_id );
+			$subscription->save();
+			$subscription->add_order_note(
+				__( 'PAY.JP: The card for this subscription had not been saved to the customer\'s PAY.JP account. It was saved before this renewal was charged, and now appears in the customer\'s saved payment methods.', 'payjp-for-wc' )
+			);
+		}
 
 		try {
 			$flow = $api->post(
@@ -159,10 +190,92 @@ class Payjp_Subscriptions {
 	}
 
 	/**
+	 * Whether the card used to pay this order must be saved, so that a subscription
+	 * can renew with it.
+	 *
+	 * True for an order of a registered customer that belongs to a subscription in any
+	 * way (parent, switch, resubscribe, or a renewal the customer pays at checkout),
+	 * unless the store requires manual renewals. Keep in step with
+	 * cart_requires_saved_card(), which decides what the checkout tells the customer.
+	 *
+	 * @param WC_Order $order WooCommerce order being paid.
+	 * @return bool
+	 */
+	public static function order_requires_saved_card( WC_Order $order ): bool {
+		if ( ! function_exists( 'wcs_order_contains_subscription' ) || self::is_manual_renewal_required() ) {
+			return false;
+		}
+
+		return $order->get_customer_id() > 0 && wcs_order_contains_subscription( $order, 'any' );
+	}
+
+	/**
+	 * Whether the current cart will create or pay for a subscription that renews
+	 * automatically, so the card entered at checkout will be saved.
+	 *
+	 * The cart-side counterpart of order_requires_saved_card(): a subscription product
+	 * (new, switch or resubscribe) or a renewal in the cart.
+	 *
+	 * @return bool
+	 */
+	public static function cart_requires_saved_card(): bool {
+		if ( ! class_exists( 'WC_Subscriptions_Cart' ) || self::is_manual_renewal_required() ) {
+			return false;
+		}
+
+		// WC()->cart is null where no cart is loaded (block editor, REST, cron).
+		// WooCommerce fires this action once the cart has been read from the session.
+		if ( ! did_action( 'woocommerce_cart_loaded_from_session' ) ) {
+			return false;
+		}
+
+		return WC_Subscriptions_Cart::cart_contains_subscription()
+			|| ( function_exists( 'wcs_cart_contains_renewal' ) && false !== wcs_cart_contains_renewal() );
+	}
+
+	/**
+	 * Text telling the customer that the card will be saved for renewals.
+	 * Shared by Classic Checkout, Block Checkout and the order-pay page.
+	 *
+	 * @return string Translated notice.
+	 */
+	public static function get_save_card_notice(): string {
+		return __( 'Your card will be saved to your account so that subscription renewals can be charged automatically.', 'payjp-for-wc' );
+	}
+
+	/**
+	 * Add the same note to every subscription related to an order.
+	 *
+	 * @param WC_Order $order WooCommerce order.
+	 * @param string   $note  Note text (already escaped).
+	 */
+	public static function add_note_to_subscriptions( WC_Order $order, string $note ): void {
+		if ( ! function_exists( 'wcs_get_subscriptions_for_order' ) ) {
+			return;
+		}
+
+		foreach ( wcs_get_subscriptions_for_order( $order->get_id(), array( 'order_type' => 'any' ) ) as $subscription ) {
+			$subscription->add_order_note( $note );
+		}
+	}
+
+	/**
+	 * Whether WooCommerce Subscriptions is set to turn off automatic payments.
+	 *
+	 * @return bool
+	 */
+	private static function is_manual_renewal_required(): bool {
+		return function_exists( 'wcs_is_manual_renewal_required' ) && wcs_is_manual_renewal_required();
+	}
+
+	/**
 	 * Store the PAY.JP PaymentMethod ID on all subscriptions belonging to an order.
 	 *
-	 * Called from WC_Gateway_Payjp_Card::after_payment_complete() so that the
+	 * Called through Payjp_Token_Manager::after_card_payment() so that the
 	 * PM ID is available immediately for future renewals without an extra API call.
+	 * A renewal order only gets here when the customer pays it at checkout (a failed
+	 * or early renewal); the subscription then renews with the card just used, as
+	 * WooCommerce Subscriptions expects after a failed renewal is paid.
 	 *
 	 * @param WC_Order             $order WooCommerce order that just completed payment.
 	 * @param array<string, mixed> $flow  PAY.JP Payment Flow object.
@@ -191,7 +304,10 @@ class Payjp_Subscriptions {
 		}
 
 		$customer_id   = Payjp_Token_Manager::get_customer_id( (int) $order->get_customer_id() );
-		$subscriptions = wcs_get_subscriptions_for_order( $order->get_id() );
+		$subscriptions = wcs_get_subscriptions_for_order(
+			$order->get_id(),
+			array( 'order_type' => array( 'parent', 'switch', 'resubscribe', 'renewal' ) )
+		);
 
 		foreach ( $subscriptions as $subscription ) {
 			$subscription->update_meta_data( '_payjp_payment_method_id', $pm_id );

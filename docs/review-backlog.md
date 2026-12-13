@@ -45,3 +45,4 @@
 | 2026-12-13 | fix/43-webhook-token-guide R1-L3 | Low | `docs/manual/04-settings.md` 4-2・4-7 | 4-7 の手順 5 が欄の場所（画面上部の API 設定、本番公開鍵の下）を書いていない。4-2 の表に発信元トークン欄の行が無い | 未起票 |
 | 2026-12-13 | fix/43-webhook-token-guide R1-L4 | Low | `languages/payjp-for-wc-ja.po` | msgmerge が無関係な 6 件の msgstr の改行位置だけを変えた（内容は同じ） | 対応しない |
 | 2026-12-13 | fix/43-webhook-token-guide R1-L5 | Low | `README.md:22` | 「Automatically updates order status from … `refund.created`」は不正確。`refund.created` は注文メモを足すだけ | PR #46 G1-1（Copilot）で対応 |
+| 2026-12-13 | PR #46 G2-1 | Low | `readme.txt:171`（1.0.0 の Changelog）と `docs/wporg/payjp-for-wc-stable-readme-ja.po` | 1.0.0 の機能の要約が `payment_flow.amount_capturable_updated` を挙げていない（v0.9.4 から処理している）。リリース済みの Changelog を直すかは任意。直すなら readme の PO の msgid も変える（Copilot） | 未起票 |

@@ -44,17 +44,17 @@ This plugin connects to the following external services. By using this plugin yo
 Used to create and manage Payment Flows, process payments, issue refunds, and manage saved payment methods.
 
 * **Endpoint:** `https://api.pay.jp/v2`
-* **When called:** At checkout when a payment is initiated, on order completion, on refund, and during webhook processing.
+* **When called:** When a customer pays, saves a card at checkout, or adds a card in My Account; when a saved card is removed; when an order is completed (to capture a payment that was only authorized), cancelled, or refunded; when webhooks are processed; and in the background, for subscription renewals and to check payments that are still in progress.
 * **Data sent:** The data needed to process payments on PAY.JP. When a customer saves a card, the email address of their WordPress account is also sent to create their PAY.JP customer record. Card details are **never** sent from your WordPress site.
 * **Privacy Policy:** https://pay.co.jp/privacy
 * **Terms of Service:** https://pay.jp/legal/tos
 
 === 2. PAY.JP payments.js (CDN) ===
 
-The PAY.JP payments.js script is loaded from PAY.JP's CDN to render the card entry form and the PayPay widget on the checkout page. Card details are entered in an iframe provided by PAY.JP and sent from that iframe directly to PAY.JP, so they never pass through your site.
+The PAY.JP payments.js script is loaded from PAY.JP's CDN to render the card entry form and the PayPay widget. Card details are entered in an iframe provided by PAY.JP and sent from that iframe directly to PAY.JP, so they never pass through your site.
 
 * **Script URL:** `https://js.pay.jp/payments.js`
-* **When loaded:** On any checkout page where PAY.JP is an available payment method.
+* **When loaded:** When PAY.JP is an available payment method, on the checkout page (including the order payment and order received pages) and on the **My Account > Payment methods > Add payment method** page.
 * **Data handled:** Card details entered by the customer, which are sent from PAY.JP's iframe directly to PAY.JP and are never accessible to your WordPress site. For card payments, the billing email address and phone number of the order are also passed to this script and sent to PAY.JP.
 * **Privacy Policy:** https://pay.co.jp/privacy
 * **Terms of Service:** https://pay.jp/legal/tos

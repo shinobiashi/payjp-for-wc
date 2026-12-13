@@ -19,7 +19,7 @@ PAY.JP v2 payment gateway plugin for WooCommerce. Supports credit card and PayPa
 - **WooCommerce Subscriptions** — Automatic recurring billing using saved PAY.JP Customer IDs.
 - **Block Checkout** — Full support for the WooCommerce Block Checkout (WooCommerce 8.3+).
 - **Classic Checkout** — Works with the traditional WooCommerce shortcode checkout.
-- **Webhook Processing** — Automatically updates order status from `payment_flow.succeeded`, `payment_flow.payment_failed`, and `refund.created` events.
+- **Webhook Processing** — Automatically updates order status from `payment_flow.succeeded`, `payment_flow.amount_capturable_updated`, and `payment_flow.payment_failed` events, and adds an order note for `refund.created` events.
 - **Refunds** — Full and partial refunds from the WooCommerce order admin screen.
 - **Test / Live Mode** — Toggle between PAY.JP test and live environments without code changes.
 - **HPOS Compatible** — Fully compatible with WooCommerce High-Performance Order Storage.
@@ -44,14 +44,11 @@ PAY.JP v2 payment gateway plugin for WooCommerce. Supports credit card and PayPa
 2. Search for "PAY.JP for WooCommerce" and click **Install Now**.
 3. Activate the plugin.
 4. Go to **WooCommerce > Settings > Payments > PAY.JP**.
-5. Enter your PAY.JP API keys, set the Webhook Secret, and enable the payment methods you want.
+5. Enter your PAY.JP API keys, set the Webhook Token (shown as "発信元トークン" in the Webhook section of the API settings page of the PAY.JP dashboard; it starts with `whook_` and is the same in test and live mode), and enable the payment methods you want.
 
 **Webhook URL:** `https://yoursite.com/wp-json/payjp/v2/webhook`
 
-Register this URL in the PAY.JP Dashboard under **Webhook** with the following events:
-- `payment_flow.succeeded`
-- `payment_flow.payment_failed`
-- `refund.created`
+Register this URL in the PAY.JP Dashboard under **Webhook** for each mode you use (test and live). PAY.JP sends all events to it, and the plugin processes only the ones it needs, so there are no events to select.
 
 ---
 

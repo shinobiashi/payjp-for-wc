@@ -420,6 +420,34 @@ class SubscriptionCardSaveTest extends TestCase {
 		$this->assertSame( 'pm_1', WC_Payment_Tokens::$saved[0]->get_token() );
 	}
 
+	/**
+	 * The return URL and a webhook confirm the same order at once, and both read the
+	 * flag before either clears it. The second reaches save_wc_token() after the first
+	 * saved the card (attaching it costs each path a PAY.JP request first), so it must
+	 * find that token instead of saving another.
+	 */
+	#[Test]
+	public function a_second_path_that_read_the_flag_first_saves_no_second_token(): void {
+		$this->give_customer( 'cus_1' );
+		Payjp_API::$get_responses['/payment_methods/pm_1'] = self::payment_method( null );
+
+		$first = $this->order_flagged_for_saving();
+		$first->shouldReceive( 'delete_meta_data' )->once()->with( '_payjp_save_card' );
+		$first->shouldReceive( 'save' )->once();
+		Payjp_Token_Manager::maybe_save_card_after_payment( $first, [ 'payment_method_id' => 'pm_1' ], new Payjp_API( 'sk' ) );
+
+		// The first path attached the card. The second loaded the order earlier, so it
+		// still carries the flag.
+		Payjp_API::$get_responses['/payment_methods/pm_1'] = self::payment_method( 'cus_1' );
+		$second = $this->order_flagged_for_saving();
+		$second->shouldReceive( 'delete_meta_data' )->once()->with( '_payjp_save_card' );
+		$second->shouldReceive( 'save' )->once();
+		Payjp_Token_Manager::maybe_save_card_after_payment( $second, [ 'payment_method_id' => 'pm_1' ], new Payjp_API( 'sk' ) );
+
+		$this->assertSame( [ '/payment_methods/pm_1/attach' ], self::posted_endpoints() );
+		$this->assertCount( 1, WC_Payment_Tokens::$saved );
+	}
+
 	// ── handle_scheduled_payment(): repair before charging ────────────────────
 
 	/**

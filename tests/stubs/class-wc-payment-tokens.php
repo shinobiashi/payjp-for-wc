@@ -7,7 +7,8 @@
 
 /**
  * Stub for WC_Payment_Tokens. Tokens saved through WC_Payment_Token::save() are
- * collected in $saved; get_customer_tokens() answers $customer_tokens.
+ * collected in $saved; get_customer_tokens() answers them and $customer_tokens,
+ * as WooCommerce answers the tokens it has stored.
  * Call reset() in setUp() when relying on them.
  */
 class WC_Payment_Tokens {
@@ -35,12 +36,21 @@ class WC_Payment_Tokens {
 	}
 
 	/**
+	 * The customer's tokens, including those saved during the test, filtered like
+	 * WooCommerce: by user, and by gateway when one is given.
+	 *
 	 * @param int    $customer_id WordPress user ID.
-	 * @param string $gateway_id  Gateway ID filter (ignored).
+	 * @param string $gateway_id  Gateway ID filter; '' for all gateways.
 	 * @return array<int, WC_Payment_Token>
 	 */
 	public static function get_customer_tokens( int $customer_id, string $gateway_id = '' ): array {
-		return self::$customer_tokens;
+		return array_values(
+			array_filter(
+				array_merge( array_values( self::$customer_tokens ), self::$saved ),
+				static fn( WC_Payment_Token $token ): bool => $token->get_user_id() === $customer_id
+					&& ( '' === $gateway_id || $token->get_gateway_id() === $gateway_id )
+			)
+		);
 	}
 
 	/**

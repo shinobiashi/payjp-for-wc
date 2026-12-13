@@ -45,6 +45,11 @@ msgfmt -o languages/payjp-for-wc-ja.mo languages/payjp-for-wc-ja.po
 
 `msgattrib --untranslated languages/payjp-for-wc-ja.po` で未翻訳エントリを確認できる。
 
+## ユニットテスト（Brain Monkey）の注意点
+
+- `wp_kses()` をスタブするときは素通しにせず、許可タグだけを残す（`strip_tags( $html, array_keys( $allowed ) )`）。
+  素通しだと、許可リストからタグが抜けても出力のテストが落ちない（#43 R1-2）
+
 ## wp-env の注意点
 
 - 開発環境は `http://localhost:8892`（テスト環境は `:8893`）。

@@ -79,7 +79,7 @@ defined( 'PAYJP_API_BASE' )       || define( 'PAYJP_API_BASE',       'https://ap
 
 ### 共有設定 (`class-payjp-settings.php`)
 
-API キー・テストモード・Webhook シークレット・異常通知メールアドレス（`alert_email`）は
+API キー・テストモード・Webhook トークン（PAY.JP の「発信元トークン」。保存キーは `webhook_secret`）・異常通知メールアドレス（`alert_email`）は
 **全決済手段で共有**。`Payjp_Settings::OPTION_KEY = 'payjp_settings'` に一元管理。
 個別ゲートウェイの設定画面はタイトル・説明文などの表示設定のみ。
 

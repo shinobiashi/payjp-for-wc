@@ -106,10 +106,9 @@ npm run lint:css     # CSS lint
 - オーダーメタは HPOS API（`$order->get_meta()` 等）のみ。`get_post_meta()` 禁止
 - JS: `@wordpress/scripts` ESLint 準拠。payments.js はページ内で一度だけ初期化。
   エラー表示は `role="alert" aria-live="polite"` 付き要素へ。`src/` を必ず同梱
-- i18n: テキストドメイン `payjp-for-wc`。`load_plugin_textdomain()` は `plugins_loaded` で。
-  変数の直接結合禁止 → `sprintf()` / `printf()`。
-  ユーザー向け文字列を追加・変更したら同じ PR で `languages/`（POT / ja.po / ja.mo）も更新する。
-  プラグインヘッダー（Author / Author URI 等）の変更も `wp i18n make-pot` の抽出対象なので同様（#35 の教訓）
+- i18n: テキストドメイン `payjp-for-wc`。`load_plugin_textdomain()` は `plugins_loaded` で。変数の直接結合禁止 → `sprintf()` / `printf()`。
+  ユーザー向け文字列やプラグインヘッダー（Author 等。`make-pot` の抽出対象）を変えたら、同じ PR で `languages/`（POT / ja.po / ja.mo）も更新する（#35）。
+  WP.org の配布物に po/mo は無く、言語パックが出るまでは英語の原文が出る。PAY.JP ダッシュボードの画面名（「発信元トークン」「API設定」）は原文にも日本語のまま入れる（#43）
 - `JP4WC_Logger::log_error()` に構造化 context 引数はない（`log_event()` と違う）。
   flow_id 等の識別子はメッセージ文字列に埋め込むこと（例: `'... (flow_id=' . $flow_id . ')'`）
 - Webhook ペイロードの値は truthy 判定に頼らず型を検証してから使う
@@ -122,8 +121,8 @@ npm run lint:css     # CSS lint
 
 **変更前に必ず `docs/architecture.md` の該当セクション詳細を読むこと。**
 
-1. **共有設定**: API キー・テストモード・Webhook シークレットは全決済手段で共有
-   （`Payjp_Settings::OPTION_KEY = 'payjp_settings'`）
+1. **共有設定**: API キー・テストモード・Webhook トークン（PAY.JP の「発信元トークン」。テストと本番で共通。
+   保存キーは `webhook_secret` のまま）は全決済手段で共有（`Payjp_Settings::OPTION_KEY = 'payjp_settings'`）
 2. **payments.js は CDN 読み込み**: PCI 準拠目的で wordpress.org 審査上も正当。
    `readme.txt` の External Services 開示が必須
 3. **`is_available()` の連動**: `Payjp_Settings::is_method_enabled()` が false なら
@@ -197,4 +196,5 @@ npm run lint:css     # CSS lint
   `li`・`p` だけ）。ラベル付きの箇条書きにする
 - readme.txt の文言を変えたら `docs/wporg/` の PO も同じ PR で更新し、取り込みは新しい readme の公開後に
   行う（Stable Readme の原文は stable tag の readme から作られる。Changelog も翻訳対象で、Upgrade Notice は対象外）。機能の主張は、クライアントの文面でも
-  実装で裏を取る（#37 で「金額変更」が未実装と判明）
+  実装で裏を取る（#37 で「金額変更」が未実装と判明）。設定手順は、設定画面・readme（Installation と FAQ）・README.md / README-JA.md・
+  `docs/manual/` の 5 か所にある。1 か所を変えたら残りも揃える（#43 で readme の FAQ だけが取り残された）

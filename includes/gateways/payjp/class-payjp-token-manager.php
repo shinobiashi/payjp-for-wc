@@ -233,12 +233,15 @@ class Payjp_Token_Manager {
 	/**
 	 * Return the existing PAY.JP Customer ID for the user, or create one via the API.
 	 *
-	 * @param int       $user_id WordPress user ID.
-	 * @param Payjp_API $api     Initialised API client.
+	 * @param int       $user_id         WordPress user ID.
+	 * @param Payjp_API $api             Initialised API client.
+	 * @param string    $idempotency_key Optional Idempotency-Key for creating the Customer.
+	 *                                   Callers that can run at the same time pass the same
+	 *                                   key, so PAY.JP creates one Customer for all of them.
 	 * @return string PAY.JP Customer ID, or empty string on failure.
 	 * @throws RuntimeException If the PAY.JP API returns an error.
 	 */
-	public static function get_or_create_customer( int $user_id, Payjp_API $api ): string {
+	public static function get_or_create_customer( int $user_id, Payjp_API $api, string $idempotency_key = '' ): string {
 		$customer_id = self::get_customer_id( $user_id );
 		if ( $customer_id ) {
 			return $customer_id;
@@ -250,16 +253,17 @@ class Payjp_Token_Manager {
 			$body['email'] = $user->user_email;
 		}
 
-		$customer    = $api->post( '/customers', $body );
+		$customer    = $api->post( '/customers', $body, null, $idempotency_key );
 		$customer_id = isset( $customer['id'] ) && is_string( $customer['id'] ) ? $customer['id'] : '';
 
 		if ( '' === $customer_id ) {
 			return '';
 		}
 
-		// The return URL and the webhook can confirm the same payment at once, and both
-		// may create a Customer. The first one saved wins: a card attached to the other
-		// Customer could never be charged for this user (#42).
+		// Keep a Customer that another request saved in the meantime. This is only a
+		// fallback: add_user_meta() checks and inserts in two queries, so two requests
+		// can both insert. Requests that must not create two Customers send the same
+		// idempotency key instead (see customer_idempotency_key()).
 		if ( false === add_user_meta( $user_id, self::USER_META_CUSTOMER_ID, $customer_id, true ) ) {
 			wp_cache_delete( $user_id, 'user_meta' );
 			$saved = self::get_customer_id( $user_id );
@@ -469,6 +473,25 @@ class Payjp_Token_Manager {
 	}
 
 	/**
+	 * Idempotency-Key for creating the Customer that a card is attached to.
+	 *
+	 * The return URL and the webhook can save the same card at the same time, before
+	 * either has saved a Customer. Both derive this key from the card, so PAY.JP runs
+	 * the creation once and returns that Customer to both: two Customers would leave
+	 * the card on one and the user meta on the other, and every renewal would fail
+	 * (#42). PAY.JP keeps a key for at least 24 hours; a key holds letters, digits,
+	 * '-' and '_' only, up to 255 characters.
+	 *
+	 * @param int    $user_id WordPress user ID.
+	 * @param string $pm_id   PAY.JP PaymentMethod ID.
+	 * @return string Idempotency-Key.
+	 */
+	private static function customer_idempotency_key( int $user_id, string $pm_id ): string {
+		$pm_part = (string) preg_replace( '/[^A-Za-z0-9_-]/', '', $pm_id );
+		return substr( 'payjp-for-wc-customer-' . $user_id . '-' . $pm_part, 0, 255 );
+	}
+
+	/**
 	 * Make sure a PaymentMethod is attached to the user's PAY.JP Customer, so that it
 	 * can be charged with customer_id while the customer is away (subscription renewals).
 	 *
@@ -508,7 +531,7 @@ class Payjp_Token_Manager {
 			throw new RuntimeException( self::get_attachment_error( $state ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped where displayed.
 		}
 
-		$customer_id = self::get_or_create_customer( $user_id, $api );
+		$customer_id = self::get_or_create_customer( $user_id, $api, self::customer_idempotency_key( $user_id, $pm_id ) );
 		if ( '' === $customer_id ) {
 			throw new RuntimeException( __( 'Failed to create PAY.JP customer.', 'payjp-for-wc' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped where displayed.
 		}

@@ -238,9 +238,13 @@ Customer に attach されていないと、更新は失敗する（Customer が
   detach 後も `customer_id` を残し、再 attach を拒否する（2026-12-11 テストモードで確認）。
   attach が失敗したら GET し直し、自分の Customer に付いていれば成功とみなす（webhook と
   return URL の競合）
-- **Customer は先に保存した方を使う**: webhook と return URL が同時に確定すると、両方が
-  Customer を作りうる。`get_or_create_customer()` は `add_user_meta( …, true )` で先勝ちにし、
-  負けた側は保存済みの ID を読み直して使う（作った Customer は使わずに残る）
+- **Customer の作成は冪等キーで 1 つにする**: webhook と return URL が同時に確定すると、両方が
+  Customer を作りうる。`ensure_payment_method_attached()` はカードから作った同じ
+  `Idempotency-Key`（`payjp-for-wc-customer-<user_id>-<pm_id>`）で `POST /customers` を送るので、
+  PAY.JP は 1 回だけ作り、両方に同じ Customer を返す（同時の 3 リクエストでも同じ ID になることを
+  2026-12-13 テストモードで確認。キーなしでは 2 つできた）。`add_user_meta( …, true )` で保存済みの
+  ID を優先する処理は、キーを持たない呼び出し（Setup Flow）向けの補助にすぎない。確認と挿入が別の
+  クエリなので、両方が挿入しうる
 - **更新時の修復**: `handle_scheduled_payment()` は課金の前に `ensure_payment_method_attached()`
   を呼ぶ。1.0.2 より前に保存なしで買われた定期購入はここで attach し、WC トークンを作り
   （顧客が見て削除できるように）、定期購入に注文メモを残す。顧客が削除したカードは課金せずに

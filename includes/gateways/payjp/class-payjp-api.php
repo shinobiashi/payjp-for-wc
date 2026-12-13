@@ -52,17 +52,25 @@ class Payjp_API {
 	 * @param string               $endpoint  Relative endpoint, e.g. '/payment_flows'.
 	 * @param array<string, mixed> $body      Request body (will be JSON-encoded).
 	 * @param int|null             $order_id  WooCommerce order ID for log correlation.
+	 * @param string               $idempotency_key Optional Idempotency-Key. Requests with the same
+	 *                                              key are run once by PAY.JP; the others get the
+	 *                                              first response. Letters, digits, '-' and '_' only.
 	 * @return array<string, mixed> Decoded response body.
 	 * @throws RuntimeException On HTTP error or PAY.JP API error.
 	 */
-	public function post( string $endpoint, array $body, ?int $order_id = null ): array {
+	public function post( string $endpoint, array $body, ?int $order_id = null, string $idempotency_key = '' ): array {
 		$start = hrtime( true );
 		$this->logger?->log_request( 'POST', $endpoint, $body, $order_id );
+
+		$headers = $this->build_headers();
+		if ( '' !== $idempotency_key ) {
+			$headers['Idempotency-Key'] = $idempotency_key;
+		}
 
 		$response = wp_remote_post(
 			PAYJP_API_BASE . $endpoint,
 			array(
-				'headers' => $this->build_headers(),
+				'headers' => $headers,
 				'body'    => wp_json_encode( empty( $body ) ? new \stdClass() : $body ),
 				'timeout' => 30,
 			)

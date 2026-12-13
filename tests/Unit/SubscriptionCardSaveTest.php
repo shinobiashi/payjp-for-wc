@@ -279,7 +279,9 @@ class SubscriptionCardSaveTest extends TestCase {
 		$result = Payjp_Token_Manager::ensure_payment_method_attached( self::USER_ID, 'pm_1', new Payjp_API( 'sk' ) );
 
 		$this->assertSame( [ '/customers', '/payment_methods/pm_1/attach' ], self::posted_endpoints() );
+		$this->assertSame( 'payjp-for-wc-customer-' . self::USER_ID . '-pm_1', Payjp_API::$post_calls[0]['idempotency_key'] );
 		$this->assertSame( [ 'customer_id' => 'cus_new' ], Payjp_API::$post_calls[1]['body'] );
+		$this->assertSame( '', Payjp_API::$post_calls[1]['idempotency_key'] );
 		$this->assertSame( 'cus_new', $this->user_meta[ self::USER_ID ][ Payjp_Token_Manager::USER_META_CUSTOMER_ID ] );
 		$this->assertSame( 'cus_new', $result['customer_id'] );
 		$this->assertTrue( $result['attached_now'] );
@@ -853,6 +855,68 @@ class SubscriptionCardSaveTest extends TestCase {
 		$this->assertSame( 'cus_A', $result['customer_id'] );
 		$this->assertSame( [ 'customer_id' => 'cus_A' ], Payjp_API::$post_calls[1]['body'] );
 		$this->assertSame( 'cus_A', $this->user_meta[ self::USER_ID ][ Payjp_Token_Manager::USER_META_CUSTOMER_ID ] );
+	}
+
+	/**
+	 * add_user_meta() checks and inserts in two queries, so the return URL and the
+	 * webhook can both save a Customer (Codex review on PR #45). They must still end
+	 * on one Customer: both send the same Idempotency-Key, and PAY.JP returns the
+	 * Customer of the first request to the others (checked in test mode, 2026-12-13).
+	 */
+	#[Test]
+	public function both_paths_saving_a_customer_at_once_end_on_one_customer(): void {
+		Payjp_API::$get_responses['/payment_methods/pm_1'] = self::payment_method( null );
+		// Both requests read the user meta before either saved it, and both inserts succeed.
+		Functions\when( 'get_user_meta' )->justReturn( '' );
+		Functions\when( 'add_user_meta' )->justReturn( 1 );
+		// PAY.JP: a request with a key it has seen gets the first response.
+		$api = new class( 'sk' ) extends Payjp_API {
+			/**
+			 * Customers created, by Idempotency-Key.
+			 *
+			 * @var array<string, string>
+			 */
+			public array $by_key = [];
+
+			/**
+			 * Number of Customers created.
+			 *
+			 * @var int
+			 */
+			public int $created = 0;
+
+			/**
+			 * @param string               $endpoint        Relative endpoint.
+			 * @param array<string, mixed> $body            Request body.
+			 * @param int|null             $order_id        Order ID.
+			 * @param string               $idempotency_key Idempotency-Key.
+			 * @return array<string, mixed>
+			 */
+			public function post( string $endpoint, array $body, ?int $order_id = null, string $idempotency_key = '' ): array {
+				$response = parent::post( $endpoint, $body, $order_id, $idempotency_key );
+				if ( '/customers' !== $endpoint ) {
+					return $response;
+				}
+				if ( '' === $idempotency_key || ! isset( $this->by_key[ $idempotency_key ] ) ) {
+					$id = 'cus_' . ++$this->created;
+					if ( '' !== $idempotency_key ) {
+						$this->by_key[ $idempotency_key ] = $id;
+					}
+					return [ 'id' => $id ];
+				}
+				return [ 'id' => $this->by_key[ $idempotency_key ] ];
+			}
+		};
+
+		$return_url = Payjp_Token_Manager::ensure_payment_method_attached( self::USER_ID, 'pm_1', $api );
+		$webhook    = Payjp_Token_Manager::ensure_payment_method_attached( self::USER_ID, 'pm_1', $api );
+
+		$this->assertSame( 1, $api->created );
+		$this->assertSame( 'cus_1', $return_url['customer_id'] );
+		$this->assertSame( 'cus_1', $webhook['customer_id'] );
+		$key = Payjp_API::$post_calls[0]['idempotency_key'];
+		$this->assertMatchesRegularExpression( '/^[A-Za-z0-9_-]{1,255}$/', $key );
+		$this->assertSame( [ $key, '', $key, '' ], array_column( Payjp_API::$post_calls, 'idempotency_key' ) );
 	}
 
 	/**

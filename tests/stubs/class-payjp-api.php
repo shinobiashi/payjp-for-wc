@@ -23,7 +23,7 @@ class Payjp_API {
 	/**
 	 * Calls made to post() on instances that are not mocked.
 	 *
-	 * @var array<int, array{endpoint: string, body: array<string, mixed>}>
+	 * @var array<int, array{endpoint: string, body: array<string, mixed>, idempotency_key: string}>
 	 */
 	public static array $post_calls = array();
 
@@ -90,13 +90,15 @@ class Payjp_API {
 	 * @param string               $endpoint  Relative endpoint.
 	 * @param array<string, mixed> $body      Request body.
 	 * @param int|null             $order_id  WooCommerce order ID for log correlation.
+	 * @param string               $idempotency_key Optional Idempotency-Key.
 	 * @return array<string, mixed>
 	 * @throws RuntimeException On HTTP or API error.
 	 */
-	public function post( string $endpoint, array $body, ?int $order_id = null ): array {
+	public function post( string $endpoint, array $body, ?int $order_id = null, string $idempotency_key = '' ): array {
 		self::$post_calls[] = array(
-			'endpoint' => $endpoint,
-			'body'     => $body,
+			'endpoint'        => $endpoint,
+			'body'            => $body,
+			'idempotency_key' => $idempotency_key,
 		);
 		return self::answer( self::$post_responses[ $endpoint ] ?? self::$post_response );
 	}

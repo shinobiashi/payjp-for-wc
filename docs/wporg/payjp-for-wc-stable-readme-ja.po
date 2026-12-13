@@ -66,8 +66,13 @@ msgid "Sign up or log in at <a href=\"https://console.pay.jp/d/login\">pay.jp</a
 msgstr "<a href=\"https://console.pay.jp/d/login\">pay.jp</a> で登録またはログインし、ダッシュボードの <strong>API</strong> を開くと、公開鍵と秘密鍵が表示されます。開発中はテスト用の鍵を、本番運用では本番用の鍵を使ってください。"
 
 #. Found in faq list item.
-msgid "Copy the <strong>webhook token</strong> shown in your PAY.JP dashboard as \"発信元トークン\" (it starts with <code>whook_</code>) into the plugin settings and save."
-msgstr "PAY.JP ダッシュボードに表示される<strong>発信元トークン</strong>（<code>whook_</code> で始まる文字列）を、プラグインの設定に入力して保存します。"
+msgid "Save the settings. The same token is used in test and live mode. If you change it in your PAY.JP dashboard, update the <strong>Webhook Token</strong> field too."
+msgstr "設定を保存します。発信元トークンはテストモードと本番モードで共通です。PAY.JP ダッシュボードで変更した場合は、プラグイン設定の<strong>発信元トークン</strong>欄も更新してください。"
+
+#. Found in faq list item.
+#. Found in installation list item.
+msgid "Copy the <strong>webhook token</strong> shown as \"発信元トークン\" in the <strong>Webhook</strong> section of the <strong>API設定</strong> (API settings) page of your PAY.JP dashboard (it starts with <code>whook_</code>) into the <strong>Webhook Token</strong> field in the plugin settings."
+msgstr "PAY.JP ダッシュボードの<strong>API設定</strong>ページの<strong>Webhook</strong>欄に表示される<strong>発信元トークン</strong>（<code>whook_</code> で始まる文字列）を、プラグイン設定の<strong>発信元トークン</strong>欄に入力します。"
 
 #. Found in faq list item.
 msgid "Add the webhook URL for the mode you use (test or live). PAY.JP sends all events to this URL, and the plugin processes only the ones it needs."

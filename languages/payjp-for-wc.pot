@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-13T09:08:35+00:00\n"
+"POT-Creation-Date: 2026-12-13T09:28:23+00:00\n"
 "Project-Id-Version: PAY.JP for WooCommerce 1.0.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/payjp-for-wc\n"
 "X-Domain: payjp-for-wc\n"
@@ -84,7 +84,7 @@ msgid "Webhook Token"
 msgstr ""
 
 #: includes/admin/class-payjp-admin-settings-page.php:126
-msgid "Shown as \"発信元トークン\" in the Webhook section of the API settings page (API設定) of your PAY.JP dashboard. Starts with <code>whook_</code>. The same token is used in test and live mode. If you change it in the PAY.JP dashboard, update it here too. Without it, webhooks are rejected and order statuses are not updated automatically."
+msgid "Shown as \"発信元トークン\" in the Webhook section of the API settings page (API設定) of your PAY.JP dashboard. Starts with <code>whook_</code>. The same token is used in test and live mode. If you change it in the PAY.JP dashboard, update it here too. Without it, webhooks from PAY.JP are rejected and do not update orders."
 msgstr ""
 
 #: includes/admin/class-payjp-admin-settings-page.php:129

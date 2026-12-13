@@ -123,7 +123,7 @@ class Payjp_Admin_Settings_Page extends WC_Settings_Page {
 					'default'     => '',
 					'placeholder' => 'whook_',
 					'desc_tip'    => false,
-					'desc'        => __( 'Shown as "発信元トークン" in the Webhook section of the API settings page (API設定) of your PAY.JP dashboard. Starts with <code>whook_</code>. The same token is used in test and live mode. If you change it in the PAY.JP dashboard, update it here too. Without it, webhooks are rejected and order statuses are not updated automatically.', 'payjp-for-wc' ),
+					'desc'        => __( 'Shown as "発信元トークン" in the Webhook section of the API settings page (API設定) of your PAY.JP dashboard. Starts with <code>whook_</code>. The same token is used in test and live mode. If you change it in the PAY.JP dashboard, update it here too. Without it, webhooks from PAY.JP are rejected and do not update orders.', 'payjp-for-wc' ),
 				),
 				array(
 					'title'    => __( 'Test Mode', 'payjp-for-wc' ),

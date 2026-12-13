@@ -164,6 +164,10 @@ npm run lint:css     # CSS lint
     `is_available()` だけでは足りない（Store API の既存注文の支払いには `order-pay` の
     クエリ変数が無く、ストア通貨で判定される）。`get_option( 'woocommerce_currency' )` は
     多通貨プラグインのフィルタを通らないので使わない（#38 の教訓）
+12. **カード決済の確定経路は、どれも `Payjp_Token_Manager::after_card_payment()` を呼ぶ**: 最初に届いた
+    経路だけが確定し他は `is_paid()` で止まるので、カード保存と定期購入へのカード記録は各経路で行う（#42 の教訓）
+13. **同時に走りうる PAY.JP の作成リクエストは Idempotency-Key で 1 つにする**（`Payjp_API::post()` の第 4 引数。
+    `add_user_meta( …, true )` は SELECT→INSERT で原子的でなく、排他に使えない。#42 の教訓）
 
 ---
 
@@ -179,8 +183,7 @@ npm run lint:css     # CSS lint
 
 - 配布 ZIP は `.distignore` 準拠で生成し、**生成した ZIP の展開物に対して** Plugin Check を実行する
   （wp-env に plugin-check 同梱済み。リポジトリ直下への実行は開発用ファイルのノイズが大量に出る）
-- Plugin Check の `wc` スラッグ警告は許容される（ソース上 "allowed, but shows a warning"）。
-  申請フォームの「誤検知を除く」宣言に含めてよい
+- Plugin Check の `wc` スラッグ警告は許容される（ソース上 "allowed, but shows a warning"）
 - リリースは main でタグ `vX.Y.Z` を push → `release.yml` が CI → WP.org SVN（trunk / tags / assets）
   → GitHub Release まで自動で行う。タグと `Version:` / `Stable tag:` が食い違うとデプロイ前に止まる。
   SVN 認証情報は Environment `wp-org` の secrets（リポジトリ secrets ではない）

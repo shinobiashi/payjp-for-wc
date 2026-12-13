@@ -3,7 +3,7 @@
  * PAY.JP unified admin settings page.
  *
  * Provides a single settings tab under WooCommerce > Settings > PAY.JP
- * for API keys, test/live mode, webhook secret, and enabling/disabling each
+ * for API keys, test/live mode, the webhook token, and enabling/disabling each
  * payment method. All settings are stored in a single 'payjp_settings' option
  * managed by Payjp_Settings, so output() and save() are fully overridden
  * instead of relying on WC's default per-field option storage.
@@ -114,13 +114,16 @@ class Payjp_Admin_Settings_Page extends WC_Settings_Page {
 					'desc_tip'    => false,
 					'desc'        => __( 'Found on the API keys page of your PAY.JP dashboard (live). Starts with <code>pk_live_</code>.', 'payjp-for-wc' ),
 				),
+				// The field ID and the 'webhook_secret' storage key keep their original
+				// names so tokens saved before the label change keep working.
 				array(
-					'title'    => __( 'Webhook Secret', 'payjp-for-wc' ),
-					'type'     => 'password',
-					'id'       => 'payjp_webhook_secret',
-					'default'  => '',
-					'desc_tip' => false,
-					'desc'     => __( 'The authentication token configured in PAY.JP Dashboard &gt; Webhooks. Required for receiving payment and refund events on your server. Without this, automatic order status updates via webhook will not work.', 'payjp-for-wc' ),
+					'title'       => __( 'Webhook Token', 'payjp-for-wc' ),
+					'type'        => 'password',
+					'id'          => 'payjp_webhook_secret',
+					'default'     => '',
+					'placeholder' => 'whook_',
+					'desc_tip'    => false,
+					'desc'        => __( 'Shown as "発信元トークン" in the Webhook section of the API settings page (API設定) of your PAY.JP dashboard. Starts with <code>whook_</code>. The same token is used in test and live mode. If you change it in the PAY.JP dashboard, update it here too. Without it, webhooks are rejected and order statuses are not updated automatically.', 'payjp-for-wc' ),
 				),
 				array(
 					'title'    => __( 'Test Mode', 'payjp-for-wc' ),
@@ -446,30 +449,29 @@ class Payjp_Admin_Settings_Page extends WC_Settings_Page {
 					echo wp_kses(
 						sprintf(
 							/* translators: 1: Opening <strong> tag, 2: Closing </strong> tag */
-							__( 'Register the URL above in %1$sPAY.JP Dashboard &gt; Webhooks%2$s.', 'payjp-for-wc' ),
+							__( 'Register the URL above in the %1$sWebhook%2$s settings of your PAY.JP dashboard, for each mode you use (test and live). PAY.JP sends all events to this URL, and the plugin processes only the ones it needs, so there are no events to select.', 'payjp-for-wc' ),
 							'<strong>',
 							'</strong>'
 						),
 						array( 'strong' => array() )
 					);
 					?>
-					<?php esc_html_e( 'Enable the following events:', 'payjp-for-wc' ); ?>
 				</p>
-				<ul style="margin:.4em 0 0 1.4em;list-style:disc;">
-					<li><code>payment_flow.succeeded</code></li>
-					<li><code>payment_flow.payment_failed</code></li>
-					<li><code>refund.created</code></li>
-				</ul>
 				<p class="description" style="margin-top:.6em;">
 					<?php
 					echo wp_kses(
 						sprintf(
-							/* translators: 1: Opening <strong> tag, 2: Closing </strong> tag */
-							__( 'Set the %1$sWebhook Secret%2$s from PAY.JP Dashboard into the "Webhook Secret" field above and save.', 'payjp-for-wc' ),
+							/* translators: 1: Opening <strong> tag, 2: Closing </strong> tag, 3: Opening <code> tag, 4: Closing </code> tag */
+							__( 'Then copy the %1$s発信元トークン%2$s (it starts with %3$swhook_%4$s) shown in the Webhook section of the API settings page (API設定) of your PAY.JP dashboard into the "Webhook Token" field above, and save. The token is the same in test and live mode. If you change it in the PAY.JP dashboard, update the field above too.', 'payjp-for-wc' ),
 							'<strong>',
-							'</strong>'
+							'</strong>',
+							'<code>',
+							'</code>'
 						),
-						array( 'strong' => array() )
+						array(
+							'strong' => array(),
+							'code'   => array(),
+						)
 					);
 					?>
 				</p>

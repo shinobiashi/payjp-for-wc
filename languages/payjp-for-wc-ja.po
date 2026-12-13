@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PAY.JP for WooCommerce 1.0.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/payjp-for-wc\n"
-"POT-Creation-Date: 2026-12-13T05:15:04+00:00\n"
+"POT-Creation-Date: 2026-12-13T09:08:35+00:00\n"
 "PO-Revision-Date: 2026-09-11 00:00+0000\n"
 "Last-Translator: PAY, Inc. <payjp-woocommerce@binc.jp>\n"
 "Language-Team: Japanese <ja@li.org>\n"
@@ -100,25 +100,28 @@ msgstr ""
 "PAY.JP ダッシュボード（本番環境）の API キーページで確認できます。"
 "<code>pk_live_</code> から始まる文字列です。"
 
-#: includes/admin/class-payjp-admin-settings-page.php:118
-msgid "Webhook Secret"
-msgstr "Webhook シークレット"
-
-#: includes/admin/class-payjp-admin-settings-page.php:123
-msgid ""
-"The authentication token configured in PAY.JP Dashboard &gt; Webhooks. "
-"Required for receiving payment and refund events on your server. Without "
-"this, automatic order status updates via webhook will not work."
-msgstr ""
-"PAY.JP ダッシュボード &gt; Webhook で設定した認証トークンです。決済完了・返金"
-"などのイベントをサーバーへ通知するために必要です。設定しない場合、Webhook に"
-"よるオーダーステータスの自動更新が機能しません。"
+#: includes/admin/class-payjp-admin-settings-page.php:120
+msgid "Webhook Token"
+msgstr "発信元トークン"
 
 #: includes/admin/class-payjp-admin-settings-page.php:126
+msgid ""
+"Shown as \"発信元トークン\" in the Webhook section of the API settings page "
+"(API設定) of your PAY.JP dashboard. Starts with <code>whook_</code>. The "
+"same token is used in test and live mode. If you change it in the PAY.JP "
+"dashboard, update it here too. Without it, webhooks are rejected and order "
+"statuses are not updated automatically."
+msgstr ""
+"PAY.JP ダッシュボードの「API設定」ページの「Webhook」欄に表示される発信元トー"
+"クンです。<code>whook_</code> から始まる文字列で、テストモードと本番モードで"
+"共通です。PAY.JP ダッシュボードで変更した場合は、ここも更新してください。設定"
+"しない場合、Webhook は受け付けられず、注文ステータスは自動で更新されません。"
+
+#: includes/admin/class-payjp-admin-settings-page.php:129
 msgid "Test Mode"
 msgstr "テストモード"
 
-#: includes/admin/class-payjp-admin-settings-page.php:131
+#: includes/admin/class-payjp-admin-settings-page.php:134
 msgid ""
 "When enabled, test API keys are used and no real payments are processed. "
 "Uncheck this and use live API keys for production."
@@ -126,19 +129,19 @@ msgstr ""
 "チェックを入れると、テスト用 API キーで動作し実際の決済は発生しません。本番運"
 "用時はチェックを外して本番用 API キーを使用してください。"
 
-#: includes/admin/class-payjp-admin-settings-page.php:143
+#: includes/admin/class-payjp-admin-settings-page.php:146
 msgid "Payment Methods"
 msgstr "決済手段"
 
-#: includes/admin/class-payjp-admin-settings-page.php:157
+#: includes/admin/class-payjp-admin-settings-page.php:160
 msgid "Notifications"
 msgstr "通知"
 
-#: includes/admin/class-payjp-admin-settings-page.php:162
+#: includes/admin/class-payjp-admin-settings-page.php:165
 msgid "Alert Email Address"
 msgstr "異常通知メールアドレス"
 
-#: includes/admin/class-payjp-admin-settings-page.php:168
+#: includes/admin/class-payjp-admin-settings-page.php:171
 msgid ""
 "Receives alerts when a payment anomaly is detected, such as a PAY.JP payment "
 "confirmed for an already-cancelled order. Leave blank to use the site "
@@ -148,11 +151,11 @@ msgstr ""
 "発生した際に通知メールを受け取ります。空欄の場合はサイト管理者のメールアドレ"
 "スが使用されます。"
 
-#: includes/admin/class-payjp-admin-settings-page.php:176
+#: includes/admin/class-payjp-admin-settings-page.php:179
 msgid "Debug"
 msgstr "デバッグ"
 
-#: includes/admin/class-payjp-admin-settings-page.php:179
+#: includes/admin/class-payjp-admin-settings-page.php:182
 msgid ""
 "Useful for diagnosing payment issues during development. Do not leave "
 "enabled in production."
@@ -160,16 +163,16 @@ msgstr ""
 "決済処理の問題調査や開発時に役立つオプションです。本番環境での常時有効化は避"
 "けてください。"
 
-#: includes/admin/class-payjp-admin-settings-page.php:182
+#: includes/admin/class-payjp-admin-settings-page.php:185
 msgid "Debug Log"
 msgstr "デバッグログ"
 
-#: includes/admin/class-payjp-admin-settings-page.php:186
+#: includes/admin/class-payjp-admin-settings-page.php:189
 msgid "Enable logging"
 msgstr "ロギングを有効にする"
 
 #. translators: 1: Opening <a> tag linking to WooCommerce log viewer, 2: Closing </a> tag
-#: includes/admin/class-payjp-admin-settings-page.php:190
+#: includes/admin/class-payjp-admin-settings-page.php:193
 #, php-format
 msgid ""
 "Logs PAY.JP API requests, responses, payment events, and received webhooks. "
@@ -181,24 +184,24 @@ msgstr ""
 "オフにしてください。ログは %1$sWooCommerce &gt; ステータス &gt; ログ%2$s で確"
 "認できます。"
 
-#: includes/admin/class-payjp-admin-settings-page.php:201
+#: includes/admin/class-payjp-admin-settings-page.php:204
 msgid "Webhook"
 msgstr "Webhook"
 
 #. translators: 1: Store currency code, e.g. USD, 2: Opening <a> tag linking to the WooCommerce general settings, 3: Closing </a> tag
-#: includes/admin/class-payjp-admin-settings-page.php:275
+#: includes/admin/class-payjp-admin-settings-page.php:278
 #, php-format
 msgid ""
 "PAY.JP supports only Japanese yen (JPY). PAY.JP payment methods are hidden "
 "at checkout because the store currency is %1$s. To use them, change the "
 "currency in %2$sWooCommerce &gt; Settings &gt; General%3$s."
 msgstr ""
-"PAY.JP は日本円（JPY）のみに対応しています。ストアの通貨が %1$s のため、チェッ"
-"クアウトに PAY.JP の決済手段は表示されません。利用するには、%2$sWooCommerce "
-"&gt; 設定 &gt; 一般%3$s で通貨を変更してください。"
+"PAY.JP は日本円（JPY）のみに対応しています。ストアの通貨が %1$s のため、"
+"チェックアウトに PAY.JP の決済手段は表示されません。利用するには、"
+"%2$sWooCommerce &gt; 設定 &gt; 一般%3$s で通貨を変更してください。"
 
 #. translators: %s: URL to PAY.JP test mode documentation
-#: includes/admin/class-payjp-admin-settings-page.php:315
+#: includes/admin/class-payjp-admin-settings-page.php:318
 #, php-format
 msgid ""
 "Test mode is active. <a href=\"%s\" target=\"_blank\" rel=\"noopener "
@@ -208,7 +211,7 @@ msgstr ""
 "noreferrer\">テストカード番号とテストアカウントを確認する &rarr;</a>"
 
 #. translators: %s: URL to PAY.JP PayPay test documentation
-#: includes/admin/class-payjp-admin-settings-page.php:328
+#: includes/admin/class-payjp-admin-settings-page.php:331
 #, php-format
 msgid ""
 "PayPay is enabled. <a href=\"%s\" target=\"_blank\" rel=\"noopener "
@@ -217,41 +220,41 @@ msgstr ""
 "PayPay が有効です。<a href=\"%s\" target=\"_blank\" rel=\"noopener "
 "noreferrer\">PayPay テストアカウントと手順を確認する &rarr;</a>"
 
-#: includes/admin/class-payjp-admin-settings-page.php:353
+#: includes/admin/class-payjp-admin-settings-page.php:356
 msgid "Open PAY.JP Dashboard"
 msgstr "PAY.JP ダッシュボードを開く"
 
-#: includes/admin/class-payjp-admin-settings-page.php:354
+#: includes/admin/class-payjp-admin-settings-page.php:357
 msgid "Manage API keys, webhooks, and payments on the PAY.JP Dashboard."
 msgstr "PAY.JP ダッシュボードで API キー・Webhook・決済を管理できます。"
 
-#: includes/admin/class-payjp-admin-settings-page.php:358
+#: includes/admin/class-payjp-admin-settings-page.php:361
 msgid "Create a PAY.JP Account"
 msgstr "PAY.JP アカウントを作成する"
 
-#: includes/admin/class-payjp-admin-settings-page.php:359
+#: includes/admin/class-payjp-admin-settings-page.php:362
 msgid "You need a PAY.JP account to accept payments. Sign up for free."
 msgstr "決済を受け付けるには PAY.JP アカウントが必要です。無料で登録できます。"
 
-#: includes/admin/class-payjp-admin-settings-page.php:390
+#: includes/admin/class-payjp-admin-settings-page.php:393
 #: src/blocks/checkout/payment-method-card.js:23
 msgid "Credit Card (PAY.JP)"
 msgstr "クレジットカード（PAY.JP）"
 
-#: includes/admin/class-payjp-admin-settings-page.php:391
+#: includes/admin/class-payjp-admin-settings-page.php:394
 #: src/blocks/checkout/payment-method-paypay.js:13
 msgid "PayPay (PAY.JP)"
 msgstr "PayPay（PAY.JP）"
 
-#: includes/admin/class-payjp-admin-settings-page.php:395
+#: includes/admin/class-payjp-admin-settings-page.php:398
 msgid "Payment Method"
 msgstr "決済手段"
 
-#: includes/admin/class-payjp-admin-settings-page.php:399
+#: includes/admin/class-payjp-admin-settings-page.php:402
 msgid "Enable Payment Methods"
 msgstr "有効にする決済手段"
 
-#: includes/admin/class-payjp-admin-settings-page.php:414
+#: includes/admin/class-payjp-admin-settings-page.php:417
 msgid ""
 "Checked payment methods will appear on the checkout page. API keys must also "
 "be configured for them to be available."
@@ -259,43 +262,50 @@ msgstr ""
 "チェックを入れた決済手段がチェックアウト画面に表示されます。表示するには API "
 "キーの設定も必要です。"
 
-#: includes/admin/class-payjp-admin-settings-page.php:433
+#: includes/admin/class-payjp-admin-settings-page.php:436
 msgid "Webhook URL"
 msgstr "Webhook URL"
 
 #. translators: 1: Opening <strong> tag, 2: Closing </strong> tag
-#: includes/admin/class-payjp-admin-settings-page.php:449
-#, php-format
-msgid "Register the URL above in %1$sPAY.JP Dashboard &gt; Webhooks%2$s."
-msgstr ""
-"上記の URL を %1$sPAY.JP ダッシュボード &gt; Webhooks%2$s に登録してくださ"
-"い。"
-
-#: includes/admin/class-payjp-admin-settings-page.php:456
-msgid "Enable the following events:"
-msgstr "以下のイベントを有効にしてください："
-
-#. translators: 1: Opening <strong> tag, 2: Closing </strong> tag
-#: includes/admin/class-payjp-admin-settings-page.php:468
+#: includes/admin/class-payjp-admin-settings-page.php:452
 #, php-format
 msgid ""
-"Set the %1$sWebhook Secret%2$s from PAY.JP Dashboard into the \"Webhook "
-"Secret\" field above and save."
+"Register the URL above in the %1$sWebhook%2$s settings of your PAY.JP "
+"dashboard, for each mode you use (test and live). PAY.JP sends all events to "
+"this URL, and the plugin processes only the ones it needs, so there are no "
+"events to select."
 msgstr ""
-"PAY.JP ダッシュボードの %1$sWebhook Secret%2$s を上の「Webhook シークレット」"
-"フィールドに入力して保存してください。"
+"上記の URL を、PAY.JP ダッシュボードの %1$sWebhook%2$s の設定に、利用するモー"
+"ド（テスト / 本番）ごとに登録してください。PAY.JP からはすべてのイベントがこ"
+"の URL に送られ、プラグインは必要なイベントだけを処理するため、イベントを選ぶ"
+"必要はありません。"
 
-#: includes/gateways/payjp/class-payjp-api.php:143
+#. translators: 1: Opening <strong> tag, 2: Closing </strong> tag, 3: Opening <code> tag, 4: Closing </code> tag
+#: includes/admin/class-payjp-admin-settings-page.php:465
+#, php-format
+msgid ""
+"Then copy the %1$s発信元トークン%2$s (it starts with %3$swhook_%4$s) shown "
+"in the Webhook section of the API settings page (API設定) of your PAY.JP "
+"dashboard into the \"Webhook Token\" field above, and save. The token is the "
+"same in test and live mode. If you change it in the PAY.JP dashboard, update "
+"the field above too."
+msgstr ""
+"続いて、PAY.JP ダッシュボードの「API設定」ページの「Webhook」欄に表示される"
+"%1$s発信元トークン%2$s（%3$swhook_%4$s から始まる文字列）を、上の「発信元トー"
+"クン」欄に入力して保存してください。発信元トークンはテストモードと本番モード"
+"で共通です。PAY.JP ダッシュボードで変更した場合は、上の欄も更新してください。"
+
+#: includes/gateways/payjp/class-payjp-api.php:151
 msgid "PAY.JP returned an unexpected non-JSON response."
 msgstr "PAY.JP から予期しない非 JSON レスポンスが返されました。"
 
-#: includes/gateways/payjp/class-payjp-api.php:152
-#: includes/gateways/payjp/class-payjp-api.php:174
+#: includes/gateways/payjp/class-payjp-api.php:160
+#: includes/gateways/payjp/class-payjp-api.php:182
 msgid "An unknown PAY.JP error occurred."
 msgstr "PAY.JP で不明なエラーが発生しました。"
 
 #. translators: %d: HTTP status code
-#: includes/gateways/payjp/class-payjp-api.php:183
+#: includes/gateways/payjp/class-payjp-api.php:191
 #, php-format
 msgid "PAY.JP API returned HTTP %d."
 msgstr "PAY.JP API が HTTP %d を返しました。"
@@ -337,8 +347,8 @@ msgid ""
 "PAY.JP: This renewal was not charged because PAY.JP supports only Japanese "
 "yen (JPY). The order currency is %s."
 msgstr ""
-"PAY.JP: PAY.JP は日本円（JPY）のみに対応しているため、この更新は課金されません"
-"でした。注文の通貨は %s です。"
+"PAY.JP: PAY.JP は日本円（JPY）のみに対応しているため、この更新は課金されませ"
+"んでした。注文の通貨は %s です。"
 
 #: includes/gateways/payjp/class-payjp-subscriptions.php:101
 msgid "PAY.JP: No subscription found for this renewal order."
@@ -359,8 +369,8 @@ msgid ""
 "PAY.JP: The saved card for this subscription could not be used. If this "
 "happens again, ask the customer to update the payment method. Error: %s"
 msgstr ""
-"PAY.JP: このサブスクリプションの保存済みカードを使えませんでした。繰り返し発生"
-"する場合は、お客様に支払い方法の更新を依頼してください。エラー: %s"
+"PAY.JP: このサブスクリプションの保存済みカードを使えませんでした。繰り返し発"
+"生する場合は、お客様に支払い方法の更新を依頼してください。エラー: %s"
 
 #: includes/gateways/payjp/class-payjp-subscriptions.php:150
 msgid ""
@@ -368,9 +378,9 @@ msgid ""
 "PAY.JP account. It was saved before this renewal was charged, and now "
 "appears in the customer's saved payment methods."
 msgstr ""
-"PAY.JP: このサブスクリプションのカードは、お客様の PAY.JP アカウントに保存され"
-"ていませんでした。この更新の課金前に保存したため、お客様の保存済みの支払い方法"
-"に表示されるようになりました。"
+"PAY.JP: このサブスクリプションのカードは、お客様の PAY.JP アカウントに保存さ"
+"れていませんでした。この更新の課金前に保存したため、お客様の保存済みの支払い"
+"方法に表示されるようになりました。"
 
 #: includes/gateways/payjp/class-payjp-subscriptions.php:188
 msgid "PAY.JP: Renewal payment failed or requires additional authentication."
@@ -385,7 +395,7 @@ msgstr ""
 "す。"
 
 #: includes/gateways/payjp/class-payjp-token-manager.php:81
-#: includes/gateways/payjp/class-payjp-token-manager.php:513
+#: includes/gateways/payjp/class-payjp-token-manager.php:536
 msgid "Failed to create PAY.JP customer."
 msgstr "PAY.JP 顧客の作成に失敗しました。"
 
@@ -410,24 +420,24 @@ msgstr "カードの設定は完了しましたが、支払い方法が返され
 msgid "Card saved successfully."
 msgstr "カードを保存しました。"
 
-#: includes/gateways/payjp/class-payjp-token-manager.php:403
+#: includes/gateways/payjp/class-payjp-token-manager.php:407
 msgid ""
 "PAY.JP: The card used for this payment could not be saved for subscription "
 "renewals, because its details could not be retrieved from PAY.JP. Ask the "
 "customer to update the payment method of the subscription."
 msgstr ""
-"PAY.JP: PAY.JP からカードの詳細を取得できなかったため、この支払いに使われたカ"
-"ードをサブスクリプションの更新用に保存できませんでした。お客様にサブスクリプシ"
-"ョンの支払い方法の更新を依頼してください。"
+"PAY.JP: PAY.JP からカードの詳細を取得できなかったため、この支払いに使われた"
+"カードをサブスクリプションの更新用に保存できませんでした。お客様にサブスクリ"
+"プションの支払い方法の更新を依頼してください。"
 
 #. translators: 1: PAY.JP PaymentMethod ID, 2: error message
-#: includes/gateways/payjp/class-payjp-token-manager.php:446
+#: includes/gateways/payjp/class-payjp-token-manager.php:450
 #, php-format
 msgid "PAY.JP: Failed to save card %1$s after payment: %2$s"
 msgstr "PAY.JP: 支払い後にカード %1$s の保存に失敗しました: %2$s"
 
 #. translators: %s: error message from PAY.JP
-#: includes/gateways/payjp/class-payjp-token-manager.php:458
+#: includes/gateways/payjp/class-payjp-token-manager.php:462
 #, php-format
 msgid ""
 "PAY.JP: The card used for this payment could not be saved for subscription "
@@ -435,19 +445,20 @@ msgid ""
 "that also fails, ask the customer to update the payment method of the "
 "subscription. Error: %s"
 msgstr ""
-"PAY.JP: この支払いに使われたカードを、サブスクリプションの更新用に保存できませ"
-"んでした。次回の更新では、課金の前にもう一度保存を試みます。それも失敗した場合"
-"は、お客様にサブスクリプションの支払い方法の更新を依頼してください。エラー: %s"
+"PAY.JP: この支払いに使われたカードを、サブスクリプションの更新用に保存できま"
+"せんでした。次回の更新では、課金の前にもう一度保存を試みます。それも失敗した"
+"場合は、お客様にサブスクリプションの支払い方法の更新を依頼してください。エ"
+"ラー: %s"
 
-#: includes/gateways/payjp/class-payjp-token-manager.php:578
+#: includes/gateways/payjp/class-payjp-token-manager.php:601
 msgid "The card was removed from the customer's account."
 msgstr "カードはお客様のアカウントから削除されています。"
 
-#: includes/gateways/payjp/class-payjp-token-manager.php:582
+#: includes/gateways/payjp/class-payjp-token-manager.php:605
 msgid "PAY.JP returned card details in an unexpected format."
 msgstr "PAY.JP から返されたカード情報の形式が想定と異なります。"
 
-#: includes/gateways/payjp/class-payjp-token-manager.php:585
+#: includes/gateways/payjp/class-payjp-token-manager.php:608
 msgid "The card belongs to a different PAY.JP customer."
 msgstr "カードは別の PAY.JP 顧客に登録されています。"
 
@@ -793,7 +804,8 @@ msgid ""
 "PAY.JP supports only Japanese yen (JPY). Please choose another payment "
 "method."
 msgstr ""
-"PAY.JP は日本円（JPY）のみに対応しています。別の支払い方法を選択してください。"
+"PAY.JP は日本円（JPY）のみに対応しています。別の支払い方法を選択してくださ"
+"い。"
 
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:367
 msgid "This order can no longer be paid."
@@ -936,6 +948,35 @@ msgstr "新しい支払い方法を使用する"
 #: src/blocks/checkout/payment-method-paypay.js:45
 msgid "You will be redirected to PayPay to complete your payment."
 msgstr "PayPay に移動して支払いを完了します。"
+
+#~ msgid "Webhook Secret"
+#~ msgstr "Webhook シークレット"
+
+#~ msgid ""
+#~ "The authentication token configured in PAY.JP Dashboard &gt; Webhooks. "
+#~ "Required for receiving payment and refund events on your server. Without "
+#~ "this, automatic order status updates via webhook will not work."
+#~ msgstr ""
+#~ "PAY.JP ダッシュボード &gt; Webhook で設定した認証トークンです。決済完了・"
+#~ "返金などのイベントをサーバーへ通知するために必要です。設定しない場合、"
+#~ "Webhook によるオーダーステータスの自動更新が機能しません。"
+
+#, php-format
+#~ msgid "Register the URL above in %1$sPAY.JP Dashboard &gt; Webhooks%2$s."
+#~ msgstr ""
+#~ "上記の URL を %1$sPAY.JP ダッシュボード &gt; Webhooks%2$s に登録してくださ"
+#~ "い。"
+
+#~ msgid "Enable the following events:"
+#~ msgstr "以下のイベントを有効にしてください："
+
+#, php-format
+#~ msgid ""
+#~ "Set the %1$sWebhook Secret%2$s from PAY.JP Dashboard into the \"Webhook "
+#~ "Secret\" field above and save."
+#~ msgstr ""
+#~ "PAY.JP ダッシュボードの %1$sWebhook Secret%2$s を上の「Webhook シークレッ"
+#~ "ト」フィールドに入力して保存してください。"
 
 #~ msgid "Use test environment API keys"
 #~ msgstr "テスト環境の API キーを使用する"

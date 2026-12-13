@@ -23,6 +23,7 @@ use Payjp_Settings;
 use Payjp_Subscriptions;
 use Payjp_Token_Manager;
 use Payjp_Webhook_Handler;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -837,9 +838,18 @@ class SubscriptionCardSaveTest extends TestCase {
 				return false;
 			}
 		);
+		// The user meta read before the POST is cached; it must be read again.
+		$cache_deletes = new \ArrayObject();
+		Functions\when( 'wp_cache_delete' )->alias(
+			static function ( ...$args ) use ( $cache_deletes ): bool {
+				$cache_deletes[] = $args;
+				return true;
+			}
+		);
 
 		$result = Payjp_Token_Manager::ensure_payment_method_attached( self::USER_ID, 'pm_1', new Payjp_API( 'sk' ) );
 
+		$this->assertSame( [ [ self::USER_ID, 'user_meta' ] ], $cache_deletes->getArrayCopy() );
 		$this->assertSame( 'cus_A', $result['customer_id'] );
 		$this->assertSame( [ 'customer_id' => 'cus_A' ], Payjp_API::$post_calls[1]['body'] );
 		$this->assertSame( 'cus_A', $this->user_meta[ self::USER_ID ][ Payjp_Token_Manager::USER_META_CUSTOMER_ID ] );
@@ -859,6 +869,40 @@ class SubscriptionCardSaveTest extends TestCase {
 		try {
 			Payjp_Token_Manager::ensure_payment_method_attached( self::USER_ID, 'pm_1', new Payjp_API( 'sk' ) );
 			$this->fail( 'A PaymentMethod without customer_id must be refused.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertStringContainsString( 'unexpected format', $e->getMessage() );
+		}
+
+		$this->assertSame( [], Payjp_API::$post_calls );
+	}
+
+	/**
+	 * @return array<string, array{mixed}>
+	 */
+	public static function malformed_customer_id_provider(): array {
+		return [
+			'empty string' => [ '' ],
+			'integer'      => [ 123 ],
+		];
+	}
+
+	/**
+	 * A customer_id that is neither null nor a non-empty string is refused before
+	 * hash_equals(), which would throw a TypeError on an integer (R2-1).
+	 *
+	 * @param mixed $customer_id customer_id in the PaymentMethod response.
+	 */
+	#[Test]
+	#[DataProvider( 'malformed_customer_id_provider' )]
+	public function payment_method_with_a_malformed_customer_id_is_refused_without_any_post( mixed $customer_id ): void {
+		$this->give_customer( 'cus_1' );
+		$pm                = self::payment_method( null );
+		$pm['customer_id'] = $customer_id;
+		Payjp_API::$get_responses['/payment_methods/pm_1'] = $pm;
+
+		try {
+			Payjp_Token_Manager::ensure_payment_method_attached( self::USER_ID, 'pm_1', new Payjp_API( 'sk' ) );
+			$this->fail( 'A malformed customer_id must be refused.' );
 		} catch ( RuntimeException $e ) {
 			$this->assertStringContainsString( 'unexpected format', $e->getMessage() );
 		}
@@ -912,6 +956,44 @@ class SubscriptionCardSaveTest extends TestCase {
 
 		$this->assertSame( [], Payjp_API::$post_calls );
 		$this->assertSame( [], WC_Payment_Tokens::$saved );
+	}
+
+	/**
+	 * Without a boolean livemode the webhook has no API client to fetch the flow
+	 * with, so it cannot save the card either; the merchant must see that (R2-1).
+	 */
+	#[Test]
+	public function webhook_without_an_api_client_leaves_notes_on_a_subscription_order(): void {
+		Functions\when( 'wcs_order_contains_subscription' )->justReturn( true );
+		Payjp_Webhook_Handler::set_api_factory( static fn( string $key ) => new Payjp_API( $key ) );
+
+		$subscription = Mockery::mock( WC_Subscription::class );
+		$subscription->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/could not be retrieved/' ) );
+		self::record_subscription_queries( [ $subscription ] );
+
+		$order = $this->order_flagged_for_saving();
+		$order->shouldReceive( 'is_paid' )->andReturn( false );
+		$order->shouldReceive( 'has_status' )->andReturn( true );
+		$order->shouldReceive( 'payment_complete' )->once()->with( 'pflw_card' );
+		$order->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/webhook/' ) );
+		$order->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/could not be retrieved/' ) );
+		$order->shouldReceive( 'delete_meta_data' );
+		$order->shouldReceive( 'save' );
+		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
+
+		$payload  = [
+			'type' => 'payment_flow.succeeded',
+			'data' => [
+				'id'     => 'pflw_card',
+				'status' => 'succeeded',
+			],
+		];
+		$request  = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
+		$response = Payjp_Webhook_Handler::handle_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( [], Payjp_API::$get_calls );
+		$this->assertSame( [], Payjp_API::$post_calls );
 	}
 
 	/**

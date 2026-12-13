@@ -44,4 +44,4 @@
 | 2026-12-13 | fix/43-webhook-token-guide R1-L2 | Low | `README.md:47` ほか | README.md の手順 5 だけ「API settings page」に「API設定」が付いていない。表記順も UI は「API settings page (API設定)」、readme は「**API設定** (API settings) page」。API キーの場所（「API」ページ / 「API keys page」）とトークンの場所（「API設定」ページ）が同じページかは未確認 | 未起票 |
 | 2026-12-13 | fix/43-webhook-token-guide R1-L3 | Low | `docs/manual/04-settings.md` 4-2・4-7 | 4-7 の手順 5 が欄の場所（画面上部の API 設定、本番公開鍵の下）を書いていない。4-2 の表に発信元トークン欄の行が無い | 未起票 |
 | 2026-12-13 | fix/43-webhook-token-guide R1-L4 | Low | `languages/payjp-for-wc-ja.po` | msgmerge が無関係な 6 件の msgstr の改行位置だけを変えた（内容は同じ） | 対応しない |
-| 2026-12-13 | fix/43-webhook-token-guide R1-L5 | Low | `README.md:22` | 「Automatically updates order status from … `refund.created`」は不正確。`refund.created` は注文メモを足すだけ | 未起票 |
+| 2026-12-13 | fix/43-webhook-token-guide R1-L5 | Low | `README.md:22` | 「Automatically updates order status from … `refund.created`」は不正確。`refund.created` は注文メモを足すだけ | PR #46 G1-1（Copilot）で対応 |

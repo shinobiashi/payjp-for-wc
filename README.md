@@ -19,7 +19,7 @@ PAY.JP v2 payment gateway plugin for WooCommerce. Supports credit card and PayPa
 - **WooCommerce Subscriptions** — Automatic recurring billing using saved PAY.JP Customer IDs.
 - **Block Checkout** — Full support for the WooCommerce Block Checkout (WooCommerce 8.3+).
 - **Classic Checkout** — Works with the traditional WooCommerce shortcode checkout.
-- **Webhook Processing** — Automatically updates order status from `payment_flow.succeeded`, `payment_flow.amount_capturable_updated`, `payment_flow.payment_failed`, and `refund.created` events.
+- **Webhook Processing** — Automatically updates order status from `payment_flow.succeeded`, `payment_flow.amount_capturable_updated`, and `payment_flow.payment_failed` events, and adds an order note for `refund.created` events.
 - **Refunds** — Full and partial refunds from the WooCommerce order admin screen.
 - **Test / Live Mode** — Toggle between PAY.JP test and live environments without code changes.
 - **HPOS Compatible** — Fully compatible with WooCommerce High-Performance Order Storage.

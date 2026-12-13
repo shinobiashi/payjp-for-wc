@@ -75,8 +75,8 @@ msgid "Copy the <strong>webhook token</strong> shown as \"発信元トークン\
 msgstr "PAY.JP ダッシュボードの<strong>API設定</strong>ページの<strong>Webhook</strong>欄に表示される<strong>発信元トークン</strong>（<code>whook_</code> で始まる文字列）を、プラグイン設定の<strong>発信元トークン</strong>欄に入力します。"
 
 #. Found in faq list item.
-msgid "Add the webhook URL for the mode you use (test or live). PAY.JP sends all events to this URL, and the plugin processes only the ones it needs."
-msgstr "利用するモード（テスト / 本番）を選んで Webhook URL を追加します。PAY.JP からはすべてのイベントが送られ、プラグインは必要なイベントだけを処理します。"
+msgid "Add the webhook URL for each mode you use (test and live). PAY.JP sends all events to this URL, and the plugin processes only the ones it needs."
+msgstr "利用するモード（テスト / 本番）ごとに Webhook URL を追加します。PAY.JP からはすべてのイベントが送られ、プラグインは必要なイベントだけを処理します。"
 
 #. Found in faq list item.
 msgid "Log in to your PAY.JP dashboard and go to <strong>Webhook</strong>."

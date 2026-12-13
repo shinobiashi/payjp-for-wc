@@ -118,7 +118,7 @@ Yes. Customers can save cards to their account during checkout. Saved cards are 
 
 1. In the PAY.JP for WooCommerce settings, copy the **Webhook URL** (`https://yoursite.com/wp-json/payjp/v2/webhook`).
 2. Log in to your PAY.JP dashboard and go to **Webhook**.
-3. Add the webhook URL for the mode you use (test or live). PAY.JP sends all events to this URL, and the plugin processes only the ones it needs.
+3. Add the webhook URL for each mode you use (test and live). PAY.JP sends all events to this URL, and the plugin processes only the ones it needs.
 4. Copy the **webhook token** shown as "発信元トークン" in the **Webhook** section of the **API設定** (API settings) page of your PAY.JP dashboard (it starts with `whook_`) into the **Webhook Token** field in the plugin settings.
 5. Save the settings. The same token is used in test and live mode. If you change it in your PAY.JP dashboard, update the **Webhook Token** field too.
 

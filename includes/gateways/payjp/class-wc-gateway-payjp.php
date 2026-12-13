@@ -411,6 +411,7 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			$order->update_status( 'processing', __( 'PAY.JP authorised. Payment will be captured when the order is marked Completed.', 'payjp-for-wc' ) );
 			Payjp_Pending_Payment_Monitor::clear( $order );
 			$logger->log_event( 'authorized', $order_id, array( 'flow_id' => $flow_id ) );
+			$this->after_payment_complete( $order, $flow );
 			wp_safe_redirect( $order->get_checkout_order_received_url() );
 			exit;
 		}
@@ -450,8 +451,11 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	}
 
 	/**
-	 * Called after $order->payment_complete() when the Payment Flow status is 'succeeded'.
-	 * Subclasses may override to perform post-payment actions such as saving a card token.
+	 * Called once the Payment Flow is confirmed: after $order->payment_complete() for
+	 * 'succeeded', and after the order moves to processing for 'requires_capture'
+	 * (manual capture). Subclasses may override to perform post-payment actions such
+	 * as saving a card token. The webhook and the poller confirm payments without this
+	 * method and call Payjp_Token_Manager::after_card_payment() themselves.
 	 *
 	 * @param WC_Order             $order WooCommerce order.
 	 * @param array<string, mixed> $flow  PAY.JP Payment Flow object.

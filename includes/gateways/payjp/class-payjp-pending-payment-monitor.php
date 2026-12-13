@@ -218,6 +218,7 @@ class Payjp_Pending_Payment_Monitor {
 		if ( 'succeeded' === $status ) {
 			$order->payment_complete( $flow_id );
 			$order->add_order_note( __( 'PAY.JP: Payment confirmed via status polling.', 'payjp-for-wc' ) );
+			self::after_card_payment( $order, $flow, $api );
 			self::logger()->log_event(
 				'poll_settled',
 				$order_id,
@@ -238,6 +239,7 @@ class Payjp_Pending_Payment_Monitor {
 				/* translators: PAY.JP order note shown in WooCommerce admin for manual-capture orders confirmed via status polling. */
 				__( 'PAY.JP authorised via status polling. Payment will be captured when the order is marked Completed.', 'payjp-for-wc' )
 			);
+			self::after_card_payment( $order, $flow, $api );
 			self::logger()->log_event(
 				'poll_settled',
 				$order_id,
@@ -408,6 +410,21 @@ class Payjp_Pending_Payment_Monitor {
 		}
 
 		return new Payjp_API( $key, self::logger() );
+	}
+
+	/**
+	 * Save the card and record it on the order's subscriptions after polling
+	 * confirms a card payment. The customer did not come back through the return
+	 * URL, which would otherwise do this (#42).
+	 *
+	 * @param WC_Order             $order Order whose payment was confirmed.
+	 * @param array<string, mixed> $flow  Payment Flow object fetched from the API.
+	 * @param Payjp_API            $api   API client for the flow's environment.
+	 */
+	private static function after_card_payment( WC_Order $order, array $flow, Payjp_API $api ): void {
+		if ( class_exists( 'Payjp_Token_Manager' ) ) {
+			Payjp_Token_Manager::after_card_payment( $order, $flow, $api );
+		}
 	}
 
 	/**

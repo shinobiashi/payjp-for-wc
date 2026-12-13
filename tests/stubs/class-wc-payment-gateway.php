@@ -98,9 +98,11 @@ abstract class WC_Payment_Gateway {
 	public function saved_payment_methods(): void {}
 
 	/**
-	 * Output the save-payment-method checkbox HTML (no-op in stub).
+	 * Output the save-payment-method checkbox (a bare input, so tests can find it).
 	 */
-	public function save_payment_method_checkbox(): void {}
+	public function save_payment_method_checkbox(): void {
+		echo '<input id="wc-' . $this->id . '-new-payment-method" type="checkbox" />';
+	}
 
 	/**
 	 * @return WC_Payment_Token[]
@@ -174,9 +176,11 @@ class WC_Payment_Token {
 	}
 
 	/**
-	 * Persist the token (no-op in stub).
+	 * Persist the token: recorded in WC_Payment_Tokens::$saved.
 	 */
-	public function save(): void {}
+	public function save(): void {
+		WC_Payment_Tokens::$saved[] = $this;
+	}
 }
 
 /**

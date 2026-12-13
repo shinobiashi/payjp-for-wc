@@ -253,7 +253,19 @@ class Payjp_Token_Manager {
 		$customer    = $api->post( '/customers', $body );
 		$customer_id = isset( $customer['id'] ) && is_string( $customer['id'] ) ? $customer['id'] : '';
 
-		if ( $customer_id ) {
+		if ( '' === $customer_id ) {
+			return '';
+		}
+
+		// The return URL and the webhook can confirm the same payment at once, and both
+		// may create a Customer. The first one saved wins: a card attached to the other
+		// Customer could never be charged for this user (#42).
+		if ( false === add_user_meta( $user_id, self::USER_META_CUSTOMER_ID, $customer_id, true ) ) {
+			wp_cache_delete( $user_id, 'user_meta' );
+			$saved = self::get_customer_id( $user_id );
+			if ( '' !== $saved ) {
+				return $saved;
+			}
 			self::save_customer_id( $user_id, $customer_id );
 		}
 
@@ -334,11 +346,38 @@ class Payjp_Token_Manager {
 	}
 
 	/**
-	 * Attach the payment method from a completed order to the customer's saved cards,
-	 * if the customer opted to save their card at checkout.
+	 * Run the card steps that follow a confirmed payment: save the card when the
+	 * order is flagged for it, and record the PaymentMethod on the order's subscriptions.
 	 *
-	 * Called by WC_Gateway_Payjp_Card::after_payment_complete() which is triggered
-	 * from WC_Gateway_Payjp::handle_return() after payment_complete().
+	 * Every path that confirms a card payment calls this: the return URL
+	 * (WC_Gateway_Payjp_Card::after_payment_complete()), the payment_flow.succeeded and
+	 * amount_capturable_updated webhooks, and the pending-payment poller. Whichever
+	 * arrives first marks the order paid and the others stop at their is_paid() guards,
+	 * so each path must run these steps itself (#42).
+	 *
+	 * @param WC_Order             $order WooCommerce order whose payment was confirmed.
+	 * @param array<string, mixed> $flow  PAY.JP Payment Flow object.
+	 * @param Payjp_API            $api   API client for the flow's environment.
+	 */
+	public static function after_card_payment( WC_Order $order, array $flow, Payjp_API $api ): void {
+		if ( 'payjp_card' !== $order->get_payment_method() ) {
+			return;
+		}
+
+		self::maybe_save_card_after_payment( $order, $flow, $api );
+
+		if ( class_exists( 'Payjp_Subscriptions' ) ) {
+			Payjp_Subscriptions::store_payment_method_on_subscriptions( $order, $flow );
+		}
+	}
+
+	/**
+	 * Attach the payment method from a completed order to the customer's saved cards,
+	 * if the order is flagged for it: the customer ticked "save card", or the order
+	 * belongs to a subscription that renews automatically (process_payment() forces it).
+	 *
+	 * Called through after_card_payment(). The flag is removed once the card is saved,
+	 * so a second confirming path does nothing.
 	 *
 	 * @param WC_Order             $order WooCommerce order that just completed.
 	 * @param array<string, mixed> $flow  PAY.JP Payment Flow object returned by the API.
@@ -363,18 +402,8 @@ class Payjp_Token_Manager {
 		}
 
 		try {
-			$pm          = $api->get( '/payment_methods/' . rawurlencode( $pm_id ) );
-			$customer_id = self::get_or_create_customer( $user_id, $api );
-
-			if ( $customer_id ) {
-				$api->post(
-					'/payment_methods/' . rawurlencode( $pm_id ) . '/attach',
-					array( 'customer_id' => $customer_id )
-				);
-			}
-
-			$card = isset( $pm['card'] ) && is_array( $pm['card'] ) ? $pm['card'] : array();
-			self::save_wc_token( $user_id, $pm_id, $card );
+			$attached = self::ensure_payment_method_attached( $user_id, $pm_id, $api );
+			self::save_wc_token( $user_id, $pm_id, $attached['card'] );
 		} catch ( RuntimeException $e ) {
 			if ( function_exists( 'wc_get_logger' ) ) {
 				wc_get_logger()->warning(
@@ -387,10 +416,138 @@ class Payjp_Token_Manager {
 					array( 'source' => 'payjp-for-wc' )
 				);
 			}
+
+			// A subscription renews with this card, so the merchant must see the failure.
+			if ( class_exists( 'Payjp_Subscriptions' ) && Payjp_Subscriptions::order_requires_saved_card( $order ) ) {
+				$note = sprintf(
+					/* translators: %s: error message from PAY.JP */
+					__( 'PAY.JP: The card used for this payment could not be saved for subscription renewals. The next renewal will try to save it again before charging. If that also fails, ask the customer to update the payment method of the subscription. Error: %s', 'payjp-for-wc' ),
+					esc_html( $e->getMessage() )
+				);
+				$order->add_order_note( $note );
+				Payjp_Subscriptions::add_note_to_subscriptions( $order, $note );
+			}
 			return;
 		}
 
 		$order->delete_meta_data( '_payjp_save_card' );
 		$order->save();
+	}
+
+	/**
+	 * Make sure a PaymentMethod is attached to the user's PAY.JP Customer, so that it
+	 * can be charged with customer_id while the customer is away (subscription renewals).
+	 *
+	 * The PaymentMethod's state decides what happens:
+	 *   - Never attached: create the Customer if needed and attach the PaymentMethod.
+	 *   - Attached to the user's Customer: nothing to do.
+	 *   - Detached (the customer removed the card) or attached to another Customer:
+	 *     throw. PAY.JP keeps customer_id after a detach and refuses to attach the
+	 *     PaymentMethod again, so neither can be repaired.
+	 *   - A response whose customer_id is missing or malformed: throw.
+	 *
+	 * If the attach call fails, the PaymentMethod is fetched again: another confirming
+	 * path (webhook or return URL) may have attached it in the meantime.
+	 *
+	 * @param int       $user_id WordPress user ID.
+	 * @param string    $pm_id   PAY.JP PaymentMethod ID.
+	 * @param Payjp_API $api     Initialised API client.
+	 * @return array{customer_id: string, card: array<string, mixed>, attached_now: bool}
+	 *         The Customer ID, the card details, and whether this call attached the PaymentMethod.
+	 * @throws RuntimeException If the PaymentMethod cannot be used with the user's Customer.
+	 */
+	public static function ensure_payment_method_attached( int $user_id, string $pm_id, Payjp_API $api ): array {
+		$endpoint = '/payment_methods/' . rawurlencode( $pm_id );
+		$pm       = $api->get( $endpoint );
+		$card     = isset( $pm['card'] ) && is_array( $pm['card'] ) ? $pm['card'] : array();
+		$state    = self::get_attachment_state( $pm, self::get_customer_id( $user_id ) );
+
+		if ( 'attached' === $state ) {
+			return array(
+				'customer_id'  => self::get_customer_id( $user_id ),
+				'card'         => $card,
+				'attached_now' => false,
+			);
+		}
+
+		if ( 'unattached' !== $state ) {
+			throw new RuntimeException( self::get_attachment_error( $state ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped where displayed.
+		}
+
+		$customer_id = self::get_or_create_customer( $user_id, $api );
+		if ( '' === $customer_id ) {
+			throw new RuntimeException( __( 'Failed to create PAY.JP customer.', 'payjp-for-wc' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped where displayed.
+		}
+
+		try {
+			$api->post( $endpoint . '/attach', array( 'customer_id' => $customer_id ) );
+		} catch ( RuntimeException $e ) {
+			if ( 'attached' !== self::get_attachment_state( $api->get( $endpoint ), $customer_id ) ) {
+				throw $e;
+			}
+		}
+
+		return array(
+			'customer_id'  => $customer_id,
+			'card'         => $card,
+			'attached_now' => true,
+		);
+	}
+
+	/**
+	 * Classify a PaymentMethod against the user's PAY.JP Customer.
+	 *
+	 * Fails closed: a PaymentMethod counts as attached only when its customer_id is a
+	 * string equal to the user's Customer ID and it has not been detached. Only an
+	 * explicit null customer_id means "never attached"; a missing or malformed field
+	 * is 'invalid', so that nothing is attached or charged on a response we do not
+	 * understand.
+	 *
+	 * @param array<string, mixed> $pm          PaymentMethod object from the PAY.JP API.
+	 * @param string               $customer_id The user's PAY.JP Customer ID, or empty string.
+	 * @return string 'attached', 'unattached', 'detached', 'other_customer' or 'invalid'.
+	 */
+	private static function get_attachment_state( array $pm, string $customer_id ): string {
+		// PAY.JP sets detached_at when the card is detached; any value but null counts.
+		if ( isset( $pm['detached_at'] ) ) {
+			return 'detached';
+		}
+
+		if ( ! array_key_exists( 'customer_id', $pm ) ) {
+			return 'invalid';
+		}
+
+		$owner = $pm['customer_id'];
+		if ( null === $owner ) {
+			return 'unattached';
+		}
+
+		if ( ! is_string( $owner ) || '' === $owner ) {
+			return 'invalid';
+		}
+
+		if ( '' !== $customer_id && hash_equals( $customer_id, $owner ) ) {
+			return 'attached';
+		}
+
+		return 'other_customer';
+	}
+
+	/**
+	 * Message for a PaymentMethod that cannot be attached to the user's Customer.
+	 *
+	 * @param string $state 'detached', 'other_customer' or 'invalid' from get_attachment_state().
+	 * @return string Translated message.
+	 */
+	private static function get_attachment_error( string $state ): string {
+		if ( 'detached' === $state ) {
+			return __( 'The card was removed from the customer\'s account.', 'payjp-for-wc' );
+		}
+
+		if ( 'invalid' === $state ) {
+			return __( 'PAY.JP returned card details in an unexpected format.', 'payjp-for-wc' );
+		}
+
+		return __( 'The card belongs to a different PAY.JP customer.', 'payjp-for-wc' );
 	}
 }

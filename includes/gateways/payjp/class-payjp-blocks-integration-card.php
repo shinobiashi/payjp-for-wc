@@ -45,14 +45,19 @@ class Payjp_Blocks_Integration_Card extends Payjp_Blocks_Integration {
 	 * omitted: the Content component renders saved cards inline itself so
 	 * WC Blocks' global saved-token section is suppressed (showSavedCards: false).
 	 *
+	 * When the cart holds a subscription, the card is saved whatever the customer
+	 * chooses (#42): the checkbox is hidden and saveCardNotice says so instead.
+	 *
 	 * @return array<string, mixed>
 	 */
 	public function get_payment_method_data(): array {
 		$save_enabled = null !== $this->gateway && $this->gateway->supports( 'tokenization' );
+		$force_save   = Payjp_Subscriptions::cart_requires_saved_card();
 		return array_merge(
 			parent::get_payment_method_data(),
 			array(
-				'showSaveOption' => $save_enabled,
+				'showSaveOption' => $save_enabled && ! $force_save,
+				'saveCardNotice' => $force_save ? Payjp_Subscriptions::get_save_card_notice() : '',
 			)
 		);
 	}

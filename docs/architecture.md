@@ -65,6 +65,7 @@ defined( 'PAYJP_API_BASE' )       || define( 'PAYJP_API_BASE',       'https://ap
 | `_payjp_refund_processed_{id}` | string `'1'` | 処理済み返金 ID ごとに 1 エントリ（複数部分返金対応）|
 | `_payjp_cancel_refund_processed` | string `'1'` | 注文キャンセル時の自動返金済みフラグ（二重返金防止）|
 | `_payjp_customer_id` | string | PAY.JP Customer ID（トークン保存・Subscriptions 用）|
+| `_payjp_save_card` | string `'1'` | 決済の確定後にカードを保存するフラグ。チェックボックス、または定期購入の注文で強制（#42）。保存に成功すると削除 |
 | `_payjp_payment_method_id` | string | 保存カードの PaymentMethod ID |
 | `_payjp_alerted_late_succeeded` | string `'1'` | 確定済み注文への遅延 `payment_flow.succeeded` webhook 通知済みフラグ（メール二重送信防止）|
 | `_payjp_alerted_late_capturable` | string `'1'` | 同上（`payment_flow.amount_capturable_updated` イベント用）|
@@ -203,3 +204,47 @@ WooCommerce の未払い注文自動クリーンアップ（`wc_cancel_unpaid_or
   ならない（`function_exists` ガード）
 
 詳細な設計判断（D-1〜D-8）は `docs/plans/issue-25-prevent-autocancel-inflight.md` を参照。
+
+### 定期購入のカードは必ず保存し、決済を確定する全経路で保存する（#42）
+
+自動更新は `customer_id` と PaymentMethod で課金する。初回のカードが PAY.JP の
+Customer に attach されていないと、更新は失敗する（Customer が無ければ API を呼ばずに
+失敗、あれば PAY.JP が `Payment method … is not owned by customer …` で拒否）。
+
+- **保存の強制**: `process_payment()` は、`Payjp_Subscriptions::order_requires_saved_card()`
+  が真の注文に、チェックボックスと関係なく `_payjp_save_card` を立てる。真になるのは、
+  登録顧客の注文が `wcs_order_contains_subscription( $order, 'any' )` で、ストアが
+  「自動支払いをオフ」（`wcs_is_manual_renewal_required()`）でないとき。保存済みカードでの
+  支払いはフラグを立てない（attach 済みのため）
+- **画面の案内**: チェックアウトは `cart_requires_saved_card()`（カートに定期購入商品か
+  更新がある）で判定し、チェックボックスを隠して案内文を出す。Classic は `payment_fields()`、
+  Block は `showSaveOption: false` と `saveCardNotice`、カードを入力する order-pay は
+  `receipt_page()`。注文側の判定と食い違わないように保つ。`WC()->cart` は stub 上 non-null
+  なので、読み込み済みかは `did_action( 'woocommerce_cart_loaded_from_session' )` で確かめる
+- **確定する全経路で保存する**: `Payjp_Token_Manager::after_card_payment()` を、return URL
+  （`succeeded`・`requires_capture`）、webhook（`succeeded`・`amount_capturable_updated`）、
+  ポーラーの 3 経路から呼ぶ。webhook が先に届くと `handle_return()` は `is_paid()` で止まる
+  ので、return URL だけでは保存が抜ける。フラグは保存に成功すると消えるので、後から来た経路は
+  何もしない。webhook はペイロードの `payment_method_id` を使わず、フローを API から取り直して
+  渡す（以後の更新で課金するカードになるため）。保存フラグも定期購入も無いカード注文では
+  取り直さない。取り直しに失敗したら、定期購入の注文では注文と定期購入に注文メモを残す
+  （ほかの経路は `is_paid()` で止まるので、誰もカードを記録しない）
+- **attach の状態を見てから動く**: `ensure_payment_method_attached()` は PaymentMethod を GET し、
+  `detached_at` と `customer_id` で分類する。未 attach（`customer_id` が null）なら Customer を
+  作って attach、自分の Customer ならそのまま、detach 済み（`detached_at` が null 以外）・他人の
+  Customer・`customer_id` の欠落や不正な型なら例外（課金しない。fail-closed）。PAY.JP は
+  detach 後も `customer_id` を残し、再 attach を拒否する（2026-12-11 テストモードで確認）。
+  attach が失敗したら GET し直し、自分の Customer に付いていれば成功とみなす（webhook と
+  return URL の競合）
+- **Customer は先に保存した方を使う**: webhook と return URL が同時に確定すると、両方が
+  Customer を作りうる。`get_or_create_customer()` は `add_user_meta( …, true )` で先勝ちにし、
+  負けた側は保存済みの ID を読み直して使う（作った Customer は使わずに残る）
+- **更新時の修復**: `handle_scheduled_payment()` は課金の前に `ensure_payment_method_attached()`
+  を呼ぶ。1.0.2 より前に保存なしで買われた定期購入はここで attach し、WC トークンを作り
+  （顧客が見て削除できるように）、定期購入に注文メモを残す。顧客が削除したカードは課金せずに
+  失敗させる
+- **保存の失敗を見せる**: 定期購入の注文で保存に失敗したら、注文と定期購入の両方に注文メモを
+  残す（ログだけにしない）
+- **更新注文にもカードを記録する**: `store_payment_method_on_subscriptions()` は parent・
+  switch・resubscribe・renewal の定期購入にカードを記録する。renewal の注文がここに来るのは、
+  失敗した更新や早期更新を顧客がチェックアウトで支払ったときで、以後はそのカードで更新する

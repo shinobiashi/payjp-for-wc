@@ -90,23 +90,19 @@ WooCommerce 向けの PAY.JP v2 決済プラグインです。クレジットカ
 3. 以下を入力して保存:
    - **公開鍵**（`pk_live_xxx` または `pk_test_xxx`）
    - **秘密鍵**（`sk_live_xxx` または `sk_test_xxx`）
-   - **Webhook シークレット**（PAY.JP ダッシュボードで発行）
+   - **発信元トークン**（PAY.JP ダッシュボードの「API設定」ページの「Webhook」欄に表示。`whook_` から始まり、テスト・本番で共通）
    - テストモードの ON/OFF
 4. 利用する決済手段（カード・PayPay）を個別に有効化
 
 #### Webhook URL の設定
 
-PAY.JP ダッシュボード → **Webhooks** に以下の URL を登録してください:
+PAY.JP ダッシュボードの **Webhook** の設定に、利用するモード（テスト / 本番）ごとに以下の URL を登録してください:
 
 ```
 https://your-store.example.com/wp-json/payjp/v2/webhook
 ```
 
-受信するイベントとして少なくとも以下を選択してください:
-
-- `payment_flow.succeeded`
-- `payment_flow.payment_failed`
-- `refund.created`
+PAY.JP からはすべてのイベントが送られ、プラグインは必要なイベントだけを処理します。イベントを選ぶ必要はありません。
 
 ---
 

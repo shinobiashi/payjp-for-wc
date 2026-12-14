@@ -123,8 +123,9 @@ npm run lint:css     # CSS lint
 
 1. **共有設定**: API キー・テストモード・Webhook トークン（PAY.JP の「発信元トークン」。テストと本番で共通。
    保存キーは `webhook_secret` のまま）は全決済手段で共有（`Payjp_Settings::OPTION_KEY = 'payjp_settings'`）
-2. **payments.js は CDN 読み込み**: PCI 準拠目的で wordpress.org 審査上も正当。
-   `readme.txt` の External Services 開示が必須
+2. **payments.js は CDN 読み込み**: PCI 準拠目的で wordpress.org 審査上も正当。`readme.txt` の External Services 開示が必須。
+   PAY.JP API を呼ぶ経路・payments.js を読み込むページ・PAY.JP へ送る個人データを足したら、When called / When loaded / Data sent も
+   同じ PR で直す（`is_checkout()` は注文完了ページでも真。「決済方法を追加」はページを開いた時点で API を呼ぶ。#44）
 3. **`is_available()` の連動**: `Payjp_Settings::is_method_enabled()` が false なら
    ゲートウェイもチェックアウトから非表示。通貨が JPY 以外のときも同じ（#11）
 4. **支払い方法変更の正当性判定**: `class-payjp-loader.php` のガード群は

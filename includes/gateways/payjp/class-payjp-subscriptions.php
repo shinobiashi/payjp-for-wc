@@ -30,8 +30,9 @@ if ( class_exists( 'Payjp_Subscriptions' ) ) {
  *   3. Creates a Payment Flow with confirm:true for an immediate charge.
  *   4. On success: calls payment_complete() on the renewal order.
  *   5. On failure: marks the renewal order as failed; WCS retry logic fires
- *      automatically via the woocommerce_order_status_failed hook. An order that
- *      is already failed (an admin retry) only receives the note (#47).
+ *      automatically via the woocommerce_order_status_failed hook. A renewal
+ *      order that is already failed, as when an admin retries it, only receives
+ *      the note (#47).
  */
 class Payjp_Subscriptions {
 
@@ -195,10 +196,10 @@ class Payjp_Subscriptions {
 	 *
 	 * WooCommerce keeps the note passed to update_status() only when the status
 	 * changes (WC_Order::set_status()). The admin "Retry Renewal Payment" action of
-	 * WooCommerce Subscriptions runs on an order that is already failed, so the note
-	 * is added on its own there (#47). Otherwise the status changes as before, which
-	 * fires woocommerce_order_status_failed for the WooCommerce Subscriptions retry
-	 * system.
+	 * WooCommerce Subscriptions can run on an order that is already failed, so the
+	 * note is added on its own there (#47). Otherwise the status changes as before:
+	 * WooCommerce Subscriptions records the failed renewal and applies its retry
+	 * rules from that change (woocommerce_order_status_changed).
 	 *
 	 * @param WC_Order $renewal_order WooCommerce renewal order.
 	 * @param string   $note          Note text (already escaped).

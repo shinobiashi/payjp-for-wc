@@ -45,6 +45,21 @@ msgfmt -o languages/payjp-for-wc-ja.mo languages/payjp-for-wc-ja.po
 
 `msgattrib --untranslated languages/payjp-for-wc-ja.po` で未翻訳エントリを確認できる。
 
+## WooCommerce Subscriptions の更新・リトライを確かめる
+
+wp-env の WooCommerce Subscriptions は `.wp-env.json` に含まれていない。更新の経路はプラグインのメソッドを直接呼ばず、
+WCS の入口から `wp eval-file` で動かす（#41・#47）。
+
+- 更新: `do_action( 'woocommerce_scheduled_subscription_payment', $subscription_id )`
+- 自動リトライ: `do_action( 'woocommerce_scheduled_subscription_payment_retry', $order_id )`
+- 管理者の「Retry Renewal Payment」: `do_action( 'woocommerce_order_action_wcs_retry_renewal_payment', $order )`
+- 同じリクエストで `pre_http_request` に api.pay.jp を記録・遮断するフィルターを足すと、課金せずに PAY.JP へ届いたかを確かめられる
+- リトライの設定（`woocommerce_subscriptions_enable_retry`）は、確かめるリクエストより前に `wp option update` で変える。
+  `WCS_Retry_Manager` は読み込み時にフックを登録するので、リクエストの中で変えても効かない
+- 非 JPY の分岐は、既存の定期購入の通貨を一時的に USD にして作る（新規の定期購入はゲートウェイが隠れるので作れない）。
+  終わったら通貨・状態・リトライ設定を戻し、残ったリトライの予約を取り消す
+- スクリプトはプラグインのディレクトリ（コンテナの `wp-content/plugins/payjp-for-wc/`）に置くと `wp eval-file` から読める。終わったら消す
+
 ## ユニットテスト（Brain Monkey）の注意点
 
 - `wp_kses()` をスタブするときは素通しにせず、許可タグだけを残す（`strip_tags( $html, array_keys( $allowed ) )`）。

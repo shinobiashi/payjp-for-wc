@@ -168,6 +168,9 @@ npm run lint:css     # CSS lint
     経路だけが確定し他は `is_paid()` で止まるので、カード保存と定期購入へのカード記録は各経路で行う（#42 の教訓）
 13. **同時に走りうる PAY.JP の作成リクエストは Idempotency-Key で 1 つにする**（`Payjp_API::post()` の第 4 引数。
     `add_user_meta( …, true )` は SELECT→INSERT で原子的でなく、排他に使えない。#42 の教訓）
+14. **失敗の理由を `update_status()` のメモだけで残さない**: WC は状態が変わるときしかメモを残さない（failed → failed では
+    捨てる）。同じ状態のまま走りうる経路（WCS の管理者「Retry Renewal Payment」は `failed` のまま決済フックを呼ぶ）では
+    `add_order_note()` で足す。WCS は更新の失敗を `woocommerce_order_status_changed` で記録する（#47 の教訓）
 
 ---
 

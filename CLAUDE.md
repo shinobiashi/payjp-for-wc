@@ -195,7 +195,7 @@ npm run lint:css     # CSS lint
   置くと、WP.org のパーサーが Description を空と判定し、Short Description を先頭に補ってしまう（#37 の教訓）
 - readme に表は使わない。WP.org の kses で除去され、翻訳対象にもならない（抽出されるのは見出し・`dt`・
   `li`・`p` だけ）。ラベル付きの箇条書きにする
-- readme.txt の文言を変えたら `docs/wporg/` の PO も同じ PR で更新し、取り込みは新しい readme の公開後に
-  行う（Stable Readme の原文は stable tag の readme から作られる。Changelog も翻訳対象で、Upgrade Notice は対象外）。機能の主張は、クライアントの文面でも
+- readme.txt の文言を変えたら `docs/wporg/` の PO も同じ PR で更新し（手順と照合は `update-i18n` スキルの `check-readme-po.py`）、
+  取り込みは新しい readme の公開後に行う（Stable Readme の原文は stable tag の readme から作られる）。機能の主張は、クライアントの文面でも
   実装で裏を取る（#37 で「金額変更」が未実装と判明）。設定手順は、設定画面・readme（Installation と FAQ）・README.md / README-JA.md・
   `docs/manual/` の 5 か所にある。1 か所を変えたら残りも揃える（#43 で readme の FAQ だけが取り残された）

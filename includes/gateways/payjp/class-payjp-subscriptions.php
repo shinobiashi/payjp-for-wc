@@ -29,10 +29,11 @@ if ( class_exists( 'Payjp_Subscriptions' ) ) {
  *      Customer, attaching it if it never was (#42).
  *   3. Creates a Payment Flow with confirm:true for an immediate charge.
  *   4. On success: calls payment_complete() on the renewal order.
- *   5. On failure: marks the renewal order as failed; WCS retry logic fires
- *      automatically via the woocommerce_order_status_failed hook. A renewal
- *      order that is already failed, as when an admin retries it, only receives
- *      the note (#47).
+ *   5. On failure: marks the renewal order as failed. WCS records the failed
+ *      renewal and applies its retry rules from that status change
+ *      (woocommerce_order_status_changed → woocommerce_subscription_renewal_payment_failed).
+ *      A renewal order that is already failed, as when an admin retries it, only
+ *      receives the note (#47).
  */
 class Payjp_Subscriptions {
 
@@ -183,8 +184,10 @@ class Payjp_Subscriptions {
 		}
 
 		// Automatic renewals cannot redirect for 3DS — treat any non-success as a failure.
-		// WCS's WCS_Retry_Manager hooks woocommerce_order_status_failed and schedules
-		// a retry automatically; no explicit retry call is needed here.
+		// WCS records the change to failed as a failed renewal
+		// (woocommerce_order_status_changed → woocommerce_subscription_renewal_payment_failed),
+		// and WCS_Retry_Manager applies its retry rules from there; no explicit retry
+		// call is needed here.
 		self::fail_renewal(
 			$renewal_order,
 			__( 'PAY.JP: Renewal payment failed or requires additional authentication.', 'payjp-for-wc' )

@@ -1,0 +1,16 @@
+# dev-cycle 状態: docs/52-renewal-retry-comments
+- CI: あり
+- 記録: docs/reviews/docs/52-renewal-retry-comments/
+- タスク: issue #52 定期購入の更新失敗とリトライの説明コメントを WCS の実装に合わせる
+- 開始: 2026-12-14
+- モード: auto-commit（Step 7 の確認ゲートを飛ばす）
+- PR: 未作成
+- 現在のステップ: 3（review-loop）
+- Copilot: 依頼 0 回 / 未収束
+- Codex: 依頼 0 回 / 未収束（--request-codex で依頼する）
+
+## ログ
+| 日時(JST) | ステップ | 内容 |
+|---|---|---|
+| 2026-12-14 21:45 | 1 | 計画承認（クラス DocBlock の手順 5 と `handle_scheduled_payment()` 末尾のコメントを `fail_renewal()` の DocBlock に揃える / backlog の R1-X1 を更新 / テスト追加なし）。WCS 9.4.1 のソースで経路を確認（`woocommerce_order_status_changed` → `maybe_record_subscription_payment()` → `payment_failed()` → `woocommerce_subscription_renewal_payment_failed` → `WCS_Retry_Manager::maybe_apply_retry_rule()`） |
+| 2026-12-14 21:50 | 2 | 実装。PHPCS 0・PHPStan 0・PHPUnit 186 件 green。PHP の差分はコメント行だけ、`includes/` に `woocommerce_order_status_failed` の記述 0 件 |

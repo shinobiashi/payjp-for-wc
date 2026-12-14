@@ -170,7 +170,8 @@ npm run lint:css     # CSS lint
     `add_user_meta( …, true )` は SELECT→INSERT で原子的でなく、排他に使えない。#42 の教訓）
 14. **失敗の理由を `update_status()` のメモだけで残さない**: WC は状態が変わるときしかメモを残さない（failed → failed では
     捨てる）。同じ状態のまま走りうる経路（WCS の管理者「Retry Renewal Payment」は `failed` のまま決済フックを呼ぶ）では
-    `add_order_note()` で足す。WCS は更新の失敗を `woocommerce_order_status_changed` で記録する（#47 の教訓）
+    `add_order_note()` で足す。WCS は更新の失敗を `woocommerce_order_status_changed` で記録し（最新の更新注文のときだけ）、
+    リトライのルールは、リトライが有効で定期の試行の最中のときにしか当てない。`woocommerce_order_status_failed` ではない（#47・#52 の教訓）
 
 ---
 

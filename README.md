@@ -171,7 +171,7 @@ vendor/bin/phpcs --standard=phpcs.xml .
 vendor/bin/phpcbf --standard=phpcs.xml .
 
 # Static analysis (level 5)
-vendor/bin/phpstan analyse --memory-limit=1G
+vendor/bin/phpstan analyse --memory-limit=2G
 
 # JavaScript lint
 npm run lint:js
@@ -244,7 +244,7 @@ The `.github/workflows/ci.yml` workflow runs on every push and pull request:
 | Job | Command |
 |-----|---------|
 | PHPCS | `vendor/bin/phpcs --standard=phpcs.xml .` |
-| PHPStan | `vendor/bin/phpstan analyse --memory-limit=1G` |
+| PHPStan | `vendor/bin/phpstan analyse --memory-limit=2G` |
 | JS Lint | `npm run lint:js` |
 | CSS Lint | `npm run lint:css` |
 

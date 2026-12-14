@@ -64,7 +64,7 @@ jobs:
           COMPOSER_AUTH: '{}'
 
       - name: Run PHPStan
-        run: vendor/bin/phpstan analyse --memory-limit=1G
+        run: vendor/bin/phpstan analyse --memory-limit=2G
 
   js-lint:
     name: JS / CSS Lint

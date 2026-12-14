@@ -99,7 +99,7 @@ Tested up to の更新とは別軸 — ユーザーから明示的な変更指�
 
 ```bash
 vendor/bin/phpcs --standard=phpcs.xml payjp-for-wc.php
-vendor/bin/phpstan analyse --memory-limit=1G payjp-for-wc.php
+vendor/bin/phpstan analyse --memory-limit=2G payjp-for-wc.php
 ```
 
 ### 6. i18n の更新漏れがないか確認する

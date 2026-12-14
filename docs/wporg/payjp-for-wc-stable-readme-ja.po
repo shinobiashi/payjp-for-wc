@@ -2,7 +2,7 @@
 # This file is distributed under the same license as the Plugins - PAY.JP for WooCommerce - Stable Readme (latest release) package.
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-13 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -247,8 +247,8 @@ msgid "<strong>Privacy Policy:</strong> https://pay.co.jp/privacy"
 msgstr "<strong>プライバシーポリシー:</strong> https://pay.co.jp/privacy"
 
 #. Found in description list item.
-msgid "<strong>Data sent:</strong> The data needed to process payments on PAY.JP. When a customer saves a card, the email address of their WordPress account is also sent to create their PAY.JP customer record. Card details are <strong>never</strong> sent from your WordPress site."
-msgstr "<strong>送信するデータ:</strong> PAY.JP での決済の処理に必要なデータ。お客様がカードを保存する場合は、PAY.JP の顧客情報を作成するため、お客様の WordPress アカウントのメールアドレスも送信します。カード情報が WordPress サイトから送信されることは<strong>ありません</strong>。"
+msgid "<strong>Data sent:</strong> The data needed to process payments on PAY.JP. The email address of the customer's WordPress account is also sent, but only when their PAY.JP customer record is created. The record is created at the first of these: the plugin starts saving a card at checkout (when the customer chooses to save it, and always for a subscription that renews automatically); the customer opens the Add payment method page in My Account (even if they leave without adding a card); or a subscription renewal payment is attempted with a card that was not saved at checkout. Card details are <strong>never</strong> sent from your WordPress site."
+msgstr "<strong>送信するデータ:</strong> PAY.JP での決済の処理に必要なデータ。お客様の WordPress アカウントのメールアドレスも送信しますが、PAY.JP の顧客情報を作成するときだけです。顧客情報は、次のうち最初に起きた時点で作成します。チェックアウトでカードの保存を始めたとき（お客様が保存を選んだときと、自動更新のサブスクリプションでは常に）。マイアカウントの「決済方法を追加」ページを開いたとき（カードを登録せずにページを離れた場合も含みます）。チェックアウトで保存されなかったカードで、サブスクリプションの更新の決済を試みるとき。カード情報が WordPress サイトから送信されることは<strong>ありません</strong>。"
 
 #. Found in description list item.
 msgid "<strong>When called:</strong> When a customer pays, saves a card at checkout, or adds a card in My Account (starting when the Add payment method page is opened); when a saved card is removed; when an order is completed (to capture a payment that was only authorized), cancelled, or refunded; for subscription renewal payments (usually made in the background); when webhooks are processed; and in the background, to check payments that are still in progress."

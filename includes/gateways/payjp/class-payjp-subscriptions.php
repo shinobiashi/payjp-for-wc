@@ -30,7 +30,9 @@ if ( class_exists( 'Payjp_Subscriptions' ) ) {
  *   3. Creates a Payment Flow with confirm:true for an immediate charge.
  *   4. On success: calls payment_complete() on the renewal order.
  *   5. On failure: marks the renewal order as failed; WCS retry logic fires
- *      automatically via the woocommerce_order_status_failed hook.
+ *      automatically via the woocommerce_order_status_failed hook. A renewal
+ *      order that is already failed, as when an admin retries it, only receives
+ *      the note (#47).
  */
 class Payjp_Subscriptions {
 
@@ -77,8 +79,8 @@ class Payjp_Subscriptions {
 
 		// The amount would otherwise be charged as yen, unconverted.
 		if ( ! Payjp_Settings::is_supported_currency( $renewal_order->get_currency() ) ) {
-			$renewal_order->update_status(
-				'failed',
+			self::fail_renewal(
+				$renewal_order,
 				sprintf(
 					/* translators: %s: Currency code of the renewal order, e.g. USD. */
 					__( 'PAY.JP: This renewal was not charged because PAY.JP supports only Japanese yen (JPY). The order currency is %s.', 'payjp-for-wc' ),
@@ -96,8 +98,8 @@ class Payjp_Subscriptions {
 		$subscription = ! empty( $subscriptions ) ? reset( $subscriptions ) : false;
 
 		if ( ! $subscription ) {
-			$renewal_order->update_status(
-				'failed',
+			self::fail_renewal(
+				$renewal_order,
 				__( 'PAY.JP: No subscription found for this renewal order.', 'payjp-for-wc' )
 			);
 			return;
@@ -108,8 +110,8 @@ class Payjp_Subscriptions {
 
 		if ( ! $pm_id || ! $user_id ) {
 			/* translators: WooCommerce renewal order failure note visible in admin */
-			$renewal_order->update_status(
-				'failed',
+			self::fail_renewal(
+				$renewal_order,
 				__( 'PAY.JP: No saved payment method found for this subscription. Please update the payment method.', 'payjp-for-wc' )
 			);
 			return;
@@ -127,8 +129,8 @@ class Payjp_Subscriptions {
 		try {
 			$attached = Payjp_Token_Manager::ensure_payment_method_attached( $user_id, $pm_id, $api );
 		} catch ( RuntimeException $e ) {
-			$renewal_order->update_status(
-				'failed',
+			self::fail_renewal(
+				$renewal_order,
 				sprintf(
 					/* translators: %s: error message from PAY.JP */
 					__( 'PAY.JP: The saved card for this subscription could not be used. If this happens again, ask the customer to update the payment method. Error: %s', 'payjp-for-wc' ),
@@ -164,7 +166,7 @@ class Payjp_Subscriptions {
 				)
 			);
 		} catch ( RuntimeException $e ) {
-			$renewal_order->update_status( 'failed', esc_html( $e->getMessage() ) );
+			self::fail_renewal( $renewal_order, esc_html( $e->getMessage() ) );
 			return;
 		}
 
@@ -183,10 +185,32 @@ class Payjp_Subscriptions {
 		// Automatic renewals cannot redirect for 3DS — treat any non-success as a failure.
 		// WCS's WCS_Retry_Manager hooks woocommerce_order_status_failed and schedules
 		// a retry automatically; no explicit retry call is needed here.
-		$renewal_order->update_status(
-			'failed',
+		self::fail_renewal(
+			$renewal_order,
 			__( 'PAY.JP: Renewal payment failed or requires additional authentication.', 'payjp-for-wc' )
 		);
+	}
+
+	/**
+	 * Mark a renewal order as failed and leave the reason as an order note.
+	 *
+	 * WooCommerce keeps the note passed to update_status() only when the status
+	 * changes (WC_Order::set_status()). The admin "Retry Renewal Payment" action of
+	 * WooCommerce Subscriptions can run on an order that is already failed, so the
+	 * note is added on its own there (#47). Otherwise the status changes as before:
+	 * WooCommerce Subscriptions records the failed renewal and applies its retry
+	 * rules from that change (woocommerce_order_status_changed).
+	 *
+	 * @param WC_Order $renewal_order WooCommerce renewal order.
+	 * @param string   $note          Note text (already escaped).
+	 */
+	private static function fail_renewal( WC_Order $renewal_order, string $note ): void {
+		if ( $renewal_order->has_status( 'failed' ) ) {
+			$renewal_order->add_order_note( $note );
+			return;
+		}
+
+		$renewal_order->update_status( 'failed', $note );
 	}
 
 	/**

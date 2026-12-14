@@ -23,7 +23,9 @@ if ( class_exists( 'Payjp_Subscriptions' ) ) {
  * All hooks are registered only when WooCommerce Subscriptions is installed.
  *
  * Renewal flow:
- *   1. WCS fires woocommerce_scheduled_subscription_payment_payjp_card.
+ *   1. WCS fires woocommerce_scheduled_subscription_payment_payjp_card. A renewal
+ *      order that is not pending, failed or on hold is neither charged nor
+ *      completed; it only receives a note and keeps its status (#53).
  *   2. handle_scheduled_payment() resolves the PAY.JP PaymentMethod ID stored on
  *      the subscription and makes sure it is attached to the customer's PAY.JP
  *      Customer, attaching it if it never was (#42).
@@ -68,11 +70,31 @@ class Payjp_Subscriptions {
 	 * Called by WCS when a scheduled renewal is due. 3DS redirects cannot be
 	 * completed during automatic renewals, so any non-immediate status is
 	 * treated as a failure. See fail_renewal() for what WCS does with it.
+	 * Only a renewal order that is pending, failed or on hold is charged and
+	 * completed; any other order only receives a note (#53).
 	 *
 	 * @param float    $amount        Amount to charge in the renewal order's currency.
 	 * @param WC_Order $renewal_order WooCommerce renewal order.
 	 */
 	public static function handle_scheduled_payment( float $amount, WC_Order $renewal_order ): void {
+		// WooCommerce lets payment_complete() move a cancelled order to processing (#22).
+		// The callers in WooCommerce Subscriptions reach here only for a renewal order
+		// that still needs payment, but the hook is public: charge nothing and leave
+		// the status of any other order as it is (#53). One check here is enough:
+		// payment_complete() below runs on the same object, so checking it again there
+		// gives the same answer, and reading the order again to stop there would leave
+		// a charged renewal unpaid.
+		if ( ! $renewal_order->has_status( array( 'pending', 'failed', 'on-hold' ) ) ) {
+			$renewal_order->add_order_note(
+				sprintf(
+					/* translators: %s: Current status of the renewal order, e.g. Cancelled. */
+					__( 'PAY.JP: This renewal payment was not processed because the order status is %s. Only renewal orders that are pending payment, failed or on hold are processed.', 'payjp-for-wc' ),
+					esc_html( wc_get_order_status_name( $renewal_order->get_status() ) )
+				)
+			);
+			return;
+		}
+
 		// Free trials or $0 renewals: complete immediately without charging.
 		if ( $amount <= 0.0 ) {
 			$renewal_order->payment_complete();

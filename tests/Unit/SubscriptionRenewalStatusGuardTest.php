@@ -152,7 +152,8 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 
 	/**
 	 * The check comes before the currency check: a cancelled renewal in USD is not
-	 * moved to failed, which WooCommerce Subscriptions would record and retry.
+	 * moved to failed. For the latest renewal order, WooCommerce Subscriptions would
+	 * record that change as a failed renewal and put the subscription on hold.
 	 */
 	#[Test]
 	public function cancelled_renewal_in_another_currency_is_not_failed(): void {

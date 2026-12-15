@@ -138,6 +138,7 @@ class WebhookHandlerTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( true );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'payment_complete' )->once()->with( 'pflw_abc123' );
 		$order->shouldReceive( 'add_order_note' )->once();
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
@@ -153,6 +154,177 @@ class WebhookHandlerTest extends TestCase {
 		$response = Payjp_Webhook_Handler::handle_request( $request );
 
 		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
+	 * Add a status to the WooCommerce status filters, as a quote plugin (or
+	 * WooCommerce Blocks, for checkout-draft) does (#58).
+	 *
+	 * @param string $status      Order status without the wc- prefix.
+	 * @param bool   $completable Whether it is also added to
+	 *                            woocommerce_valid_order_statuses_for_payment_complete.
+	 */
+	private function add_payable_status( string $status, bool $completable = true ): void {
+		Functions\when( 'apply_filters' )->alias(
+			static fn( string $hook, mixed $value ): mixed => match ( $hook ) {
+				'woocommerce_valid_order_statuses_for_payment' => [ 'pending', 'failed', $status ],
+				'woocommerce_valid_order_statuses_for_payment_complete' => $completable
+					? [ 'on-hold', 'pending', 'failed', 'cancelled', $status ]
+					: [ 'on-hold', 'pending', 'failed', 'cancelled' ],
+				default => $value,
+			}
+		);
+	}
+
+	/**
+	 * Mock an unpaid order in the given status whose has_status() answers as the
+	 * real WC_Order does.
+	 *
+	 * @param string $status Order status without the wc- prefix.
+	 * @return Mockery\MockInterface&WC_Order
+	 */
+	private function unpaid_order_in( string $status ) {
+		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
+		$order->shouldReceive( 'has_status' )->atLeast()->once()->andReturnUsing(
+			static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true )
+		);
+		return $order;
+	}
+
+	#[Test]
+	public function payment_flow_succeeded_completes_order_in_a_status_the_store_makes_payable(): void {
+		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
+		$this->add_payable_status( 'quote-accepted' );
+
+		$order = $this->unpaid_order_in( 'quote-accepted' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
+		$order->shouldReceive( 'payment_complete' )->once()->with( 'pflw_quote' );
+		$order->shouldReceive( 'add_order_note' )->once();
+		$order->shouldReceive( 'get_id' )->andReturn( 1 );
+		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_paypay' );
+		$this->expect_monitor_clear( $order );
+		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
+
+		$payload = [
+			'type' => 'payment_flow.succeeded',
+			'data' => [ 'id' => 'pflw_quote', 'status' => 'succeeded' ],
+		];
+		$request  = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
+		$response = Payjp_Webhook_Handler::handle_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
+	 * payment_complete() can move an order to a status the store adds to both
+	 * filters, which is_paid() does not count. The webhook for the same flow must
+	 * not complete it a second time (#58).
+	 */
+	#[Test]
+	public function payment_flow_succeeded_skips_order_already_completed_by_this_flow(): void {
+		$this->expectNotToPerformAssertions();
+
+		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
+		$this->add_payable_status( 'partial-payment' );
+
+		$order = $this->unpaid_order_in( 'partial-payment' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( 'pflw_done' );
+		$order->shouldReceive( 'get_date_paid' )->andReturn( new \DateTimeImmutable() );
+		$order->shouldNotReceive( 'payment_complete' );
+		$order->shouldNotReceive( 'add_order_note' );
+		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
+
+		$payload = [
+			'type' => 'payment_flow.succeeded',
+			'data' => [ 'id' => 'pflw_done', 'status' => 'succeeded' ],
+		];
+		$request = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
+		Payjp_Webhook_Handler::handle_request( $request );
+	}
+
+	/**
+	 * An authorised order has the flow as its transaction ID and a paid date
+	 * (set when it moved to processing). Put back on hold, it is still completed
+	 * when its capture succeeds: the check above is for store-added statuses only.
+	 */
+	#[Test]
+	public function payment_flow_succeeded_completes_on_hold_order_that_holds_this_flow(): void {
+		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
+
+		$order = $this->unpaid_order_in( 'on-hold' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( 'pflw_held' );
+		$order->shouldReceive( 'get_date_paid' )->andReturn( new \DateTimeImmutable() );
+		$order->shouldReceive( 'payment_complete' )->once()->with( 'pflw_held' );
+		$order->shouldReceive( 'add_order_note' )->once();
+		$order->shouldReceive( 'get_id' )->andReturn( 1 );
+		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_paypay' );
+		$this->expect_monitor_clear( $order );
+		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
+
+		$payload = [
+			'type' => 'payment_flow.succeeded',
+			'data' => [ 'id' => 'pflw_held', 'status' => 'succeeded' ],
+		];
+		$request  = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
+		$response = Payjp_Webhook_Handler::handle_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	/**
+	 * A status in the payment filter only would not be completed by
+	 * payment_complete(), so the payment is reported as one on a closed order
+	 * (#23), as before #58.
+	 */
+	#[Test]
+	public function payment_flow_succeeded_alerts_on_order_in_a_status_only_the_payment_filter_lists(): void {
+		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret', 'alert_email' => 'ops@example.com' ] );
+		$this->add_payable_status( 'quote-accepted', false );
+
+		$order = $this->unpaid_order_in( 'quote-accepted' );
+		$order->shouldNotReceive( 'payment_complete' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed' )->andReturn( '' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_succeeded' )->andReturn( '' );
+		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_succeeded', '1' );
+		$order->shouldReceive( 'save' )->once();
+		$order->shouldReceive( 'add_order_note' )->once();
+		$order->shouldReceive( 'get_status' )->andReturn( 'quote-accepted' );
+		$order->shouldReceive( 'get_order_number' )->andReturn( '100' );
+		$order->shouldReceive( 'get_id' )->andReturn( 1 );
+		$order->shouldReceive( 'get_edit_order_url' )->andReturn( 'https://example.com/order/100' );
+		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
+		Functions\expect( 'wp_mail' )->once()->andReturn( true );
+
+		$payload = [
+			'type' => 'payment_flow.succeeded',
+			'data' => [ 'id' => 'pflw_quote', 'status' => 'succeeded', 'amount' => 1000 ],
+		];
+		$request  = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
+		$response = Payjp_Webhook_Handler::handle_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+	}
+
+	#[Test]
+	public function payment_flow_succeeded_does_not_complete_checkout_draft_listed_by_the_filters(): void {
+		$this->expectNotToPerformAssertions();
+
+		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
+		// WooCommerce Blocks adds checkout-draft to both filters in every store.
+		$this->add_payable_status( 'checkout-draft' );
+
+		$order = $this->unpaid_order_in( 'checkout-draft' );
+		$order->shouldNotReceive( 'payment_complete' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed' )->andReturn( '1' );
+		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
+
+		$payload = [
+			'type' => 'payment_flow.succeeded',
+			'data' => [ 'id' => 'pflw_draft', 'status' => 'succeeded' ],
+		];
+		$request = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
+		Payjp_Webhook_Handler::handle_request( $request );
 	}
 
 	#[Test]

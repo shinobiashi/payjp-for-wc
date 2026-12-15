@@ -462,6 +462,8 @@ class SubscriptionCardSaveTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
+		// WooCommerce Subscriptions does not copy the transaction ID to a renewal order.
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'has_status' )->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( true )->byDefault();
 		$order->shouldReceive( 'has_status' )->with( 'failed' )->andReturn( false )->byDefault();
 		return $order;
@@ -645,6 +647,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		$order = $this->order_flagged_for_saving();
 		$order->shouldReceive( 'is_paid' )->andReturn( false );
 		$order->shouldReceive( 'has_status' )->andReturn( true );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'payment_complete' )->once()->with( 'pflw_card' );
 		$order->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/webhook/' ) );
 		$order->shouldReceive( 'delete_meta_data' );
@@ -673,6 +676,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_save_card' )->andReturn( '' );
 		$order->shouldReceive( 'is_paid' )->andReturn( false );
 		$order->shouldReceive( 'has_status' )->andReturn( true );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'payment_complete' )->once();
 		$order->shouldReceive( 'add_order_note' )->once();
 		$order->shouldReceive( 'delete_meta_data' );
@@ -1039,6 +1043,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		$order = $this->order_flagged_for_saving();
 		$order->shouldReceive( 'is_paid' )->andReturn( false );
 		$order->shouldReceive( 'has_status' )->andReturn( true );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'payment_complete' )->once()->with( 'pflw_card' );
 		$order->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/webhook/' ) );
 		$order->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/could not be retrieved/' ) );
@@ -1068,6 +1073,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		$order = $this->order_flagged_for_saving();
 		$order->shouldReceive( 'is_paid' )->andReturn( false );
 		$order->shouldReceive( 'has_status' )->andReturn( true );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'payment_complete' )->once()->with( 'pflw_card' );
 		$order->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/webhook/' ) );
 		$order->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/could not be retrieved/' ) );

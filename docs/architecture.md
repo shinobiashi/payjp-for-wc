@@ -146,8 +146,47 @@ WooCommerce コアの `payment_complete()` はデフォルトで `cancelled` も
 `cancel_payment_flow()` による自動返金後も PAY.JP の Payment Flow
 ステータス自体は `succeeded` のまま変わらないため、この穴は悪用可能
 （#22）。`payment_complete()` を呼ぶ前は必ず
-`$order->has_status( array( 'pending', 'failed', 'on-hold' ) )` の
-明示的な許可リストで守ること。
+`Payjp_Settings::is_payable_status( $order )` の許可リストで守ること。
+許可リストは `Payjp_Settings::get_payable_statuses()` が次の 3 つの規則で作る（#58）。
+
+1. `pending`・`failed`・`on-hold` は常に含める。フィルターが外しても今の動きを狭めない
+   （`failed` は「失敗のあと再試行で成功」の Webhook に要る。#30）
+2. ストアが独自に足した状態は、WooCommerce の 2 つのフィルターの両方に入っているときだけ足す。
+   `WC_Order::needs_payment()` が読む `woocommerce_valid_order_statuses_for_payment` と、
+   `WC_Order::payment_complete()` が読む `woocommerce_valid_order_statuses_for_payment_complete` で、
+   どちらにも WC と同じ既定値と注文を渡す。見積もり系のプラグインなどが独自の支払い待ちの状態を
+   足すストアでも、その注文の支払いを確定できる。片方にしか無い状態は #58 の前と同じく拒否する。
+   `payment_complete()` は後者に無い状態の注文を何も変えないので、受け付けると課金済みの注文が
+   未払いのまま残り、遅延 Webhook の通知（#23）も出なくなる（wp-env で確認）。配列でない値と、
+   文字列でない要素は捨てる
+3. `cancelled`・`refunded`・`processing`・`completed`・`checkout-draft`・`trash` は、フィルターが
+   何を返しても除く。`checkout-draft` は WooCommerce Blocks の `DraftOrders` が両方のフィルターに
+   優先度 999 で必ず足すので、除かないと独自の状態が無いストアでも下書き注文が許可に入る
+
+このヘルパーを使うのは `handle_return()`・`payment_flow.succeeded` Webhook・
+`handle_scheduled_payment()` の 3 経路。`payment_flow.amount_capturable_updated` Webhook と
+`Payjp_Pending_Payment_Monitor::poll_flow()` は `pending`・`on-hold` の固定値のままにしている
+（`failed` を含まない別の規則。#23 の自動 void、#25 のポーリング）。独自の状態の注文では、
+オーソリの Webhook が戻りより先に届くと誤った通知が出る、PayPay の Webhook が届かないと
+ポーリングで救済されない、という食い違いが残る（`docs/review-backlog.md`）。
+
+規則 2 で受け付けた状態には、`payment_complete()` が移す先の状態（`woocommerce_payment_complete_order_status`
+でストアが変えたもの）もなりうる。その状態は `wc_get_is_paid_statuses()` に無ければ `is_paid()` が数えないので、
+同じフローのもう 1 つの経路（戻りと `payment_flow.succeeded` Webhook）が `payment_complete()` をもう一度呼び、
+支払い後の状態を当て直して `woocommerce_payment_complete` をもう一度発火させる。そのため 2 つの経路は、
+`is_payable_status()` の後に `Payjp_Settings::is_completed_by_flow( $order, $flow_id )` で止める
+（戻りは注文完了ページへ送り、Webhook は何もしない）。真になるのは、注文が `pending`・`failed`・`on-hold` 以外の
+状態にあり、支払い日があり、取引 ID がこのフローのとき。許可リストの後で呼ぶので、実際に当たるのはストアの足した状態だけ
+（前で呼ぶと、このフローで支払った `cancelled`・`processing` の注文にも当たり、#22・#23 の処理を飛ばす）。
+`pending`・`failed`・`on-hold` では偽にして、独自の状態の無いストアの動きを変えない（オーソリの注文は取引 ID がフローで、
+`processing` に移したときに支払い日も入るので、`on-hold` に戻ってからキャプチャーの Webhook が届いても確定させる必要がある）。
+オーソリの注文を管理者がストアの足した状態に手で移し、PAY.JP のダッシュボードでキャプチャーした場合は、Webhook が何もしない
+（プラグインのキャプチャーは `completed` への変更で動き、そこでは `is_paid()` が先に止める。`docs/review-backlog.md`）。
+
+独自の状態のうち `woocommerce_valid_order_statuses_for_payment` にだけあるものは、
+`process_payment()` が状態を確かめないので、課金してから戻りで拒否される（保存カードでは
+`payment_complete()` が何もせず、未払いのまま注文完了ページへ進む）。#58 の範囲外として
+`docs/review-backlog.md` に送ってある。
 
 定期購入の更新（`Payjp_Subscriptions::handle_scheduled_payment()`）は、メソッドの
 先頭でこの許可リストを確かめる。$0 の更新の分岐と PAY.JP へのリクエストより前なので、
@@ -158,7 +197,17 @@ WooCommerce コアの `payment_complete()` はデフォルトで `cancelled` も
 「Retry Renewal Payment」が `needs_payment()` を確かめた注文、自動リトライが直前に `pending` に
 戻した注文、早期更新が作ったばかりの `pending` の注文でしか呼ばないが、フック
 `woocommerce_scheduled_subscription_payment_payjp_card` は公開なので、他のプラグインが
-どの状態の注文でも発火できる（#53）。判定は先頭の 1 回だけでよい。課金成功後の
+どの状態の注文でも発火できる（#53）。`needs_payment()` はフィルターを読むので、独自の
+支払い待ちの状態の更新注文も管理者の操作で届く。これも上の規則 2 で受け付ける（#58。
+`payment_complete` 側のフィルターに無い状態は、課金の前に拒否する）。
+ストアが `payment_complete()` の移す先を両方のフィルターにある状態にしていると、支払い済みの更新注文も
+`needs_payment()` が真のままで許可リストを通り、管理者の「Retry Renewal Payment」で二度課金されうる。
+そのため許可リストの後で `Payjp_Settings::is_completed_by_flow( $renewal_order, 取引 ID )` を確かめ、
+真ならメモだけ残す。WooCommerce Subscriptions は取引 ID と支払い日を新しい更新注文に写さない
+（`WCS_Subscriptions_Data_Copier::DEFAULT_EXCLUDED_META_KEYS`）ので、当たるのはその後に支払われた注文だけ。
+拒否のメモは、独自の状態が両方のフィルターに要ることも書く（片方だけだと `needs_payment()` は真で、
+WCS は Retry を出すため）。
+判定は先頭の 1 回だけでよい。課金成功後の
 `payment_complete()` は同じ注文オブジェクトに対して呼ぶので直前に確かめても結果は同じで、
 注文を読み直して止めると課金済みのまま未払いの注文が残る。
 

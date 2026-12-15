@@ -24,8 +24,11 @@ if ( class_exists( 'Payjp_Subscriptions' ) ) {
  *
  * Renewal flow:
  *   1. WCS fires woocommerce_scheduled_subscription_payment_payjp_card. A renewal
- *      order that is not pending, failed or on hold is neither charged nor
- *      completed; it only receives a note and keeps its status (#53).
+ *      order that is neither awaiting payment nor on hold
+ *      (Payjp_Settings::is_payable_status()), or that is already paid in a
+ *      status the store adds (Payjp_Settings::is_completed_by_flow()), is
+ *      neither charged nor completed; it only receives a note and keeps its
+ *      status (#53, #58).
  *   2. handle_scheduled_payment() resolves the PAY.JP PaymentMethod ID stored on
  *      the subscription and makes sure it is attached to the customer's PAY.JP
  *      Customer, attaching it if it never was (#42).
@@ -70,8 +73,10 @@ class Payjp_Subscriptions {
 	 * Called by WCS when a scheduled renewal is due. 3DS redirects cannot be
 	 * completed during automatic renewals, so any non-immediate status is
 	 * treated as a failure. See fail_renewal() for what WCS does with it.
-	 * Only a renewal order that is pending, failed or on hold is charged and
-	 * completed; any other order only receives a note (#53).
+	 * Only a renewal order that is awaiting payment or on hold is charged and
+	 * completed (see Payjp_Settings::get_payable_statuses()); any other order,
+	 * and one already paid in a status the store adds, only receives a note
+	 * (#53, #58).
 	 *
 	 * @param float    $amount        Amount to charge in the renewal order's currency.
 	 * @param WC_Order $renewal_order WooCommerce renewal order.
@@ -83,13 +88,33 @@ class Payjp_Subscriptions {
 		// the status of any other order as it is (#53). One check here is enough:
 		// payment_complete() below runs on the same object, so checking it again there
 		// gives the same answer, and reading the order again to stop there would leave
-		// a charged renewal unpaid.
-		if ( ! $renewal_order->has_status( array( 'pending', 'failed', 'on-hold' ) ) ) {
+		// a charged renewal unpaid. A status the store adds to both WooCommerce
+		// payment status filters is accepted too, as WooCommerce Subscriptions
+		// fires the hook for it (#58).
+		if ( ! Payjp_Settings::is_payable_status( $renewal_order ) ) {
 			$renewal_order->add_order_note(
 				sprintf(
 					/* translators: %s: Current status of the renewal order, e.g. Cancelled. */
-					__( 'PAY.JP: This renewal payment was not processed because the order status is %s. Only renewal orders that are pending payment, failed or on hold are processed.', 'payjp-for-wc' ),
+					__( 'PAY.JP: This renewal payment was not processed because the order status is %s. Only renewal orders that are pending, failed or on hold are processed, and orders in another status only when that status is in both the woocommerce_valid_order_statuses_for_payment and woocommerce_valid_order_statuses_for_payment_complete filters.', 'payjp-for-wc' ),
 					esc_html( wc_get_order_status_name( $renewal_order->get_status() ) )
+				)
+			);
+			return;
+		}
+
+		// A store can make payment_complete() move the renewal to a status it adds to
+		// both filters, so the check above accepts a renewal that is already paid. The
+		// hook fired again for it (WooCommerce Subscriptions offers "Retry Renewal
+		// Payment" while needs_payment() is true) would charge the customer twice.
+		// WooCommerce Subscriptions does not copy the transaction ID or the paid date
+		// to a new renewal order, so this matches only an order paid since (#58).
+		$transaction_id = (string) $renewal_order->get_transaction_id();
+		if ( Payjp_Settings::is_completed_by_flow( $renewal_order, $transaction_id ) ) {
+			$renewal_order->add_order_note(
+				sprintf(
+					/* translators: %s: Transaction ID of the payment, e.g. a PAY.JP Payment Flow ID. */
+					__( 'PAY.JP: This renewal payment was not processed because the order has already been paid (transaction ID: %s).', 'payjp-for-wc' ),
+					esc_html( $transaction_id )
 				)
 			);
 			return;

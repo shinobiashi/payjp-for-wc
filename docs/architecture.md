@@ -200,6 +200,13 @@ WooCommerce コアの `payment_complete()` はデフォルトで `cancelled` も
 どの状態の注文でも発火できる（#53）。`needs_payment()` はフィルターを読むので、独自の
 支払い待ちの状態の更新注文も管理者の操作で届く。これも上の規則 2 で受け付ける（#58。
 `payment_complete` 側のフィルターに無い状態は、課金の前に拒否する）。
+ストアが `payment_complete()` の移す先を両方のフィルターにある状態にしていると、支払い済みの更新注文も
+`needs_payment()` が真のままで許可リストを通り、管理者の「Retry Renewal Payment」で二度課金されうる。
+そのため許可リストの後で `Payjp_Settings::is_completed_by_flow( $renewal_order, 取引 ID )` を確かめ、
+真ならメモだけ残す。WooCommerce Subscriptions は取引 ID と支払い日を新しい更新注文に写さない
+（`WCS_Subscriptions_Data_Copier::DEFAULT_EXCLUDED_META_KEYS`）ので、当たるのはその後に支払われた注文だけ。
+拒否のメモは、独自の状態が両方のフィルターに要ることも書く（片方だけだと `needs_payment()` は真で、
+WCS は Retry を出すため）。
 判定は先頭の 1 回だけでよい。課金成功後の
 `payment_complete()` は同じ注文オブジェクトに対して呼ぶので直前に確かめても結果は同じで、
 注文を読み直して止めると課金済みのまま未払いの注文が残る。

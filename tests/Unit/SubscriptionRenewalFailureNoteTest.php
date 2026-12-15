@@ -119,6 +119,8 @@ class SubscriptionRenewalFailureNoteTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_currency' )->andReturn( 'currency' === $failure ? 'USD' : 'JPY' );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
+		// WooCommerce Subscriptions does not copy the transaction ID to a renewal order.
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'has_status' )->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( true );
 		$order->shouldReceive( 'has_status' )->with( 'failed' )->andReturn( $already_failed );
 		$order->shouldNotReceive( 'payment_complete' );

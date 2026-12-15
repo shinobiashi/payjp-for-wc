@@ -89,6 +89,8 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 		);
 		$order->shouldReceive( 'get_currency' )->andReturn( $currency );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
+		// WooCommerce Subscriptions does not copy the transaction ID to a renewal order.
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' )->byDefault();
 		return $order;
 	}
 
@@ -258,6 +260,44 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 	}
 
 	/**
+	 * payment_complete() can leave a paid renewal in a status the store adds to
+	 * both filters, where needs_payment() is still true. Fired again for it, as
+	 * "Retry Renewal Payment" does, the hook must not charge it a second time (#58).
+	 *
+	 * @param float $amount Amount of the renewal.
+	 */
+	#[Test]
+	#[DataProvider( 'amount_provider' )]
+	public function renewal_already_paid_in_a_status_the_store_makes_payable_is_not_charged_again( float $amount ): void {
+		$this->add_payable_status( 'partial-payment' );
+		$this->arrange_successful_charge();
+		$order = $this->renewal_order( 'partial-payment' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( 'pflw_paid' );
+		$order->shouldReceive( 'get_date_paid' )->andReturn( new \DateTimeImmutable() );
+		$order->shouldReceive( 'add_order_note' )->once()->with(
+			'PAY.JP: This renewal payment was not processed because the order has already been paid (transaction ID: pflw_paid).'
+		);
+		$order->shouldNotReceive( 'payment_complete' );
+		$order->shouldNotReceive( 'update_status' );
+
+		Payjp_Subscriptions::handle_scheduled_payment( $amount, $order );
+
+		$this->assertSame( [], Payjp_API::$post_calls );
+	}
+
+	/**
+	 * A $0 and a charged renewal.
+	 *
+	 * @return array<string, array{float}>
+	 */
+	public static function amount_provider(): array {
+		return [
+			'0 yen'    => [ 0.0 ],
+			'1000 yen' => [ 1000.0 ],
+		];
+	}
+
+	/**
 	 * A $0 renewal in such a status is completed without a charge (#58).
 	 */
 	#[Test]
@@ -282,7 +322,7 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 		$this->arrange_successful_charge();
 		$order = $this->renewal_order( 'quote-accepted' );
 		$order->shouldReceive( 'add_order_note' )->once()->with(
-			'PAY.JP: This renewal payment was not processed because the order status is Quote Accepted. Only renewal orders that are awaiting payment or on hold are processed.'
+			'PAY.JP: This renewal payment was not processed because the order status is Quote Accepted. Only renewal orders that are pending, failed or on hold are processed, and orders in another status only when that status is in both the woocommerce_valid_order_statuses_for_payment and woocommerce_valid_order_statuses_for_payment_complete filters.'
 		);
 		$order->shouldNotReceive( 'payment_complete' );
 		$order->shouldNotReceive( 'update_status' );

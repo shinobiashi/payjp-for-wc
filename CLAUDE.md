@@ -139,6 +139,7 @@ npm run lint:css     # CSS lint
    更新の課金（`handle_scheduled_payment()`）も、フックが公開なので先頭で守る。止めた注文は状態を変えず、メモだけ残す（#53）。
    PAY.JP へのリクエストの後に確定する経路（戻り・ポーリング・更新・保存カード）は、`Payjp_Settings::reload_order()` で注文を読み直してから
    同じガードを当てる（`wc_get_order()` だけでは同じリクエストのキャッシュが返る。払えなくなった更新・保存カードの課金は返金する。#56）。
+   戻りとポーリングは、読み直した後は `is_completed_by_flow()` を先に見る（後だと、このフローで確定済みの注文を返金する）。
    確かめてから課金する形は、同時の課金には排他にならない（#57）。詳細は `docs/architecture.md` の該当節
 6. **遅延 Webhook はステータスを変えず通知する**: 確定済み注文への `succeeded` /
    `amount_capturable_updated` 到着時は `processing`/`refunded` へ遷移させず、
@@ -152,7 +153,7 @@ npm run lint:css     # CSS lint
    `Payjp_Pending_Payment_Monitor` が `_payjp_awaiting_webhook`（保留 30 分）で
    WC の未払い自動キャンセルを抑止し、Action Scheduler（+5/10/15 分・最大 3 回）で
    フロー状態を照合して確定する。**注文を確定させる経路（webhook / handle_return /
-   ポーラー）を追加・変更したら、確定成功後に必ず
+   ポーラー / 更新の課金 / 保存カード）を追加・変更したら、確定成功後に必ず
    `Payjp_Pending_Payment_Monitor::clear( $order )` を呼ぶこと**。`start()` は冪等
    （ウィンドウ内の再訪問では再アンカーしない）。`woocommerce_cancel_unpaid_order`
    フィルター内では API を呼ばずメタ参照のみで判定する（#25 の教訓）

@@ -22,6 +22,7 @@ require_once __DIR__ . '/stubs/class-wp-error.php';
 require_once __DIR__ . '/stubs/class-wp-rest-request.php';
 require_once __DIR__ . '/stubs/class-wp-rest-response.php';
 require_once __DIR__ . '/stubs/class-wc-order.php';
+require_once __DIR__ . '/stubs/class-wc-order-cache.php';
 require_once __DIR__ . '/stubs/class-wc-payment-gateway.php';
 require_once __DIR__ . '/stubs/class-wc-payment-tokens.php';
 require_once __DIR__ . '/stubs/class-wc-settings-page.php';

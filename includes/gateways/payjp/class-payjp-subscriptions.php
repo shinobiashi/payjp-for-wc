@@ -33,7 +33,10 @@ if ( class_exists( 'Payjp_Subscriptions' ) ) {
  *      the subscription and makes sure it is attached to the customer's PAY.JP
  *      Customer, attaching it if it never was (#42).
  *   3. Creates a Payment Flow with confirm:true for an immediate charge.
- *   4. On success: calls payment_complete() on the renewal order.
+ *   4. On success: reads the renewal order again and, if it can still be paid,
+ *      calls payment_complete() on it. If it was cancelled or paid in another
+ *      way during the charge, the charge is refunded and the order keeps its
+ *      status (#56).
  *   5. On failure: marks the renewal order as failed. When it is the subscription's
  *      latest renewal order, WCS records the failure from that status change
  *      (woocommerce_order_status_changed → woocommerce_subscription_renewal_payment_failed)
@@ -85,12 +88,10 @@ class Payjp_Subscriptions {
 		// WooCommerce lets payment_complete() move a cancelled order to processing (#22).
 		// The callers in WooCommerce Subscriptions reach here only for a renewal order
 		// that still needs payment, but the hook is public: charge nothing and leave
-		// the status of any other order as it is (#53). One check here is enough:
-		// payment_complete() below runs on the same object, so checking it again there
-		// gives the same answer, and reading the order again to stop there would leave
-		// a charged renewal unpaid. A status the store adds to both WooCommerce
-		// payment status filters is accepted too, as WooCommerce Subscriptions
-		// fires the hook for it (#58).
+		// the status of any other order as it is (#53). The order is read again and
+		// checked the same way after the charge, as it can change during it (#56).
+		// A status the store adds to both WooCommerce payment status filters is
+		// accepted too, as WooCommerce Subscriptions fires the hook for it (#58).
 		if ( ! Payjp_Settings::is_payable_status( $renewal_order ) ) {
 			$renewal_order->add_order_note(
 				sprintf(
@@ -223,11 +224,27 @@ class Payjp_Subscriptions {
 		$status  = isset( $flow['status'] ) && is_string( $flow['status'] ) ? $flow['status'] : '';
 
 		if ( 'succeeded' === $status && $flow_id ) {
-			$renewal_order->update_meta_data( '_payjp_payment_flow_id', $flow_id );
-			$renewal_order->update_meta_data( '_payjp_payment_method', 'card' );
-			$renewal_order->update_meta_data( '_payjp_capture_method', 'automatic' );
-			$renewal_order->save();
-			$renewal_order->payment_complete( $flow_id );
+			// The checks at the start ran before the charge. Meanwhile the renewal can
+			// have been cancelled, or paid in another way, and completing the copy
+			// passed to this hook would undo that (#56). Read it again and check it
+			// the same way; a charge the order can no longer take is refunded.
+			$stored = Payjp_Settings::reload_order( $renewal_order );
+			if ( null === $stored
+				|| ! Payjp_Settings::is_payable_status( $stored )
+				|| Payjp_Settings::is_completed_by_flow( $stored, (string) $stored->get_transaction_id() )
+			) {
+				WC_Gateway_Payjp::refund_unapplied_payment( $stored ?? $renewal_order, $flow_id, $api, 'PAY.JP' );
+				return;
+			}
+
+			$stored->update_meta_data( '_payjp_payment_flow_id', $flow_id );
+			$stored->update_meta_data( '_payjp_payment_method', 'card' );
+			$stored->update_meta_data( '_payjp_capture_method', 'automatic' );
+			$stored->save();
+			$stored->payment_complete( $flow_id );
+			// An earlier payment attempt on the order-pay page can have left the
+			// renewal under watch.
+			Payjp_Pending_Payment_Monitor::clear( $stored );
 			return;
 		}
 

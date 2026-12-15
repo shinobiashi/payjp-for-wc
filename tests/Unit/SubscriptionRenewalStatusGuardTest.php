@@ -7,6 +7,8 @@
  * WooCommerce Subscriptions fires the renewal hook only for an order that still needs
  * payment, but the hook is public, so Payjp_Subscriptions::handle_scheduled_payment()
  * checks the status itself before the $0 branch and before any PAY.JP request.
+ * A status the store adds to both woocommerce_valid_order_statuses_for_payment and
+ * woocommerce_valid_order_statuses_for_payment_complete is accepted too (#58).
  *
  * @package Payjp_For_WooCommerce
  */
@@ -14,6 +16,7 @@
 namespace Payjp\Tests\Unit;
 
 use Brain\Monkey;
+use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
@@ -106,6 +109,21 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 			'id'     => 'pflw_r',
 			'status' => 'succeeded',
 		];
+	}
+
+	/**
+	 * Add a status to the WooCommerce status filters, as a quote plugin (or
+	 * WooCommerce Blocks, for checkout-draft) does (#58).
+	 *
+	 * @param string $status      Order status without the wc- prefix.
+	 * @param bool   $completable Whether it is also added to
+	 *                            woocommerce_valid_order_statuses_for_payment_complete.
+	 */
+	private function add_payable_status( string $status, bool $completable = true ): void {
+		Filters\expectApplied( 'woocommerce_valid_order_statuses_for_payment' )->andReturn( [ 'pending', 'failed', $status ] );
+		Filters\expectApplied( 'woocommerce_valid_order_statuses_for_payment_complete' )->andReturn(
+			$completable ? [ 'on-hold', 'pending', 'failed', 'cancelled', $status ] : [ 'on-hold', 'pending', 'failed', 'cancelled' ]
+		);
 	}
 
 	/**
@@ -217,5 +235,96 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
 
 		$this->assertSame( [ '/payment_flows' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+	}
+
+	/**
+	 * A renewal order in a status that the store adds to both WooCommerce status
+	 * filters is charged and completed, as WooCommerce Subscriptions accepts it (#58).
+	 */
+	#[Test]
+	public function renewal_in_a_status_the_store_makes_payable_is_charged_and_completed(): void {
+		$this->add_payable_status( 'quote-accepted' );
+		$this->arrange_successful_charge();
+		$order = $this->renewal_order( 'quote-accepted' );
+		$order->shouldReceive( 'update_meta_data' );
+		$order->shouldReceive( 'save' );
+		$order->shouldReceive( 'payment_complete' )->once()->with( 'pflw_r' );
+		$order->shouldNotReceive( 'add_order_note' );
+		$order->shouldNotReceive( 'update_status' );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [ '/payment_flows' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+	}
+
+	/**
+	 * A $0 renewal in such a status is completed without a charge (#58).
+	 */
+	#[Test]
+	public function zero_amount_renewal_in_a_status_the_store_makes_payable_is_completed(): void {
+		$this->add_payable_status( 'quote-accepted' );
+		$order = $this->renewal_order( 'quote-accepted' );
+		$order->shouldReceive( 'payment_complete' )->once()->withNoArgs();
+		$order->shouldNotReceive( 'add_order_note' );
+		$order->shouldNotReceive( 'update_status' );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 0.0, $order );
+
+		$this->assertSame( [], Payjp_API::$post_calls );
+	}
+
+	/**
+	 * A custom status that the store does not make payable is refused, and the
+	 * note says which renewal orders are processed.
+	 */
+	#[Test]
+	public function renewal_in_a_custom_status_without_the_filter_is_refused(): void {
+		$this->arrange_successful_charge();
+		$order = $this->renewal_order( 'quote-accepted' );
+		$order->shouldReceive( 'add_order_note' )->once()->with(
+			'PAY.JP: This renewal payment was not processed because the order status is Quote Accepted. Only renewal orders that are awaiting payment or on hold are processed.'
+		);
+		$order->shouldNotReceive( 'payment_complete' );
+		$order->shouldNotReceive( 'update_status' );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [], Payjp_API::$post_calls );
+	}
+
+	/**
+	 * A status in the payment filter only is refused before the charge:
+	 * payment_complete() would leave the charged renewal order unpaid (#58).
+	 */
+	#[Test]
+	public function renewal_in_a_status_only_the_payment_filter_lists_is_refused(): void {
+		$this->add_payable_status( 'quote-accepted', false );
+		$this->arrange_successful_charge();
+		$order = $this->renewal_order( 'quote-accepted' );
+		$order->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/order status is Quote Accepted\./' ) );
+		$order->shouldNotReceive( 'payment_complete' );
+		$order->shouldNotReceive( 'update_status' );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [], Payjp_API::$post_calls );
+	}
+
+	/**
+	 * WooCommerce Blocks adds checkout-draft to both filters in every store. A
+	 * renewal order in it is still refused (#58).
+	 */
+	#[Test]
+	public function renewal_in_checkout_draft_is_refused_even_when_the_filter_lists_it(): void {
+		$this->add_payable_status( 'checkout-draft' );
+		$this->arrange_successful_charge();
+		$order = $this->renewal_order( 'checkout-draft' );
+		$order->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/order status is Checkout Draft\./' ) );
+		$order->shouldNotReceive( 'payment_complete' );
+		$order->shouldNotReceive( 'update_status' );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [], Payjp_API::$post_calls );
 	}
 }

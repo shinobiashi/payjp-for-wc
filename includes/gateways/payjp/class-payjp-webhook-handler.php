@@ -183,8 +183,9 @@ class Payjp_Webhook_Handler {
 		// A delayed/retried 'succeeded' event for an order that was since cancelled
 		// (and possibly refunded — the PAY.JP Payment Flow itself stays 'succeeded'
 		// after a refund) must not revive it, since WooCommerce's default
-		// payment-complete status list includes 'cancelled'.
-		if ( ! $order->has_status( array( 'pending', 'failed', 'on-hold' ) ) ) {
+		// payment-complete status list includes 'cancelled'. A status the store
+		// adds to both WooCommerce payment status filters is accepted too (#58).
+		if ( ! Payjp_Settings::is_payable_status( $order ) ) {
 			self::alert_succeeded_after_final( $order, $flow_id, $flow );
 			return;
 		}

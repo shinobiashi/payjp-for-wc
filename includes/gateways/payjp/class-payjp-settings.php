@@ -45,6 +45,38 @@ class Payjp_Settings {
 	const SUPPORTED_CURRENCY = 'JPY';
 
 	/**
+	 * Order statuses from which a PAY.JP payment is always allowed to complete
+	 * the order, whatever the WooCommerce status filters return.
+	 *
+	 * Failed stays here because a flow that failed once can still succeed on a
+	 * retry (#30).
+	 *
+	 * @var string[]
+	 */
+	const ALWAYS_PAYABLE_STATUSES = array( 'pending', 'failed', 'on-hold' );
+
+	/**
+	 * Order statuses from which a PAY.JP payment never completes the order, even
+	 * when the WooCommerce status filters list them.
+	 *
+	 * WooCommerce lets payment_complete() move a cancelled order to processing,
+	 * so these must be refused before it is called (#22). WooCommerce Blocks adds
+	 * checkout-draft to both filters for every store; such an order has not been
+	 * placed yet.
+	 *
+	 * @var string[]
+	 */
+	const NEVER_PAYABLE_STATUSES = array( 'cancelled', 'refunded', 'processing', 'completed', 'checkout-draft', 'trash' );
+
+	/**
+	 * Default of woocommerce_valid_order_statuses_for_payment_complete, as
+	 * WC_Order::payment_complete() passes it (OrderStatus::PAYMENT_COMPLETE_STATUSES).
+	 *
+	 * @var string[]
+	 */
+	const WC_PAYMENT_COMPLETE_STATUSES = array( 'on-hold', 'pending', 'failed', 'cancelled' );
+
+	/**
 	 * Whether PAY.JP can charge the given currency.
 	 *
 	 * An empty value is rejected: it means the currency is unknown, not that
@@ -54,6 +86,58 @@ class Payjp_Settings {
 	 */
 	public static function is_supported_currency( string $currency ): bool {
 		return self::SUPPORTED_CURRENCY === strtoupper( $currency );
+	}
+
+	/**
+	 * Order statuses from which a PAY.JP payment may complete the order.
+	 *
+	 * Pending, failed and on-hold are always included. A status that the store
+	 * adds is included too (#58) when it is in both WooCommerce status filters:
+	 * woocommerce_valid_order_statuses_for_payment, which WC_Order::needs_payment()
+	 * reads, and woocommerce_valid_order_statuses_for_payment_complete, without
+	 * which WC_Order::payment_complete() leaves the order as it is. A status in
+	 * only one of them is refused as before #58, so the late-webhook alert (#23)
+	 * still reports a payment on such an order. A closed, paid or draft status
+	 * is never included (see NEVER_PAYABLE_STATUSES).
+	 *
+	 * @param WC_Order $order Order the payment is for. Passed to the filters.
+	 * @return string[] Statuses without the wc- prefix.
+	 */
+	public static function get_payable_statuses( WC_Order $order ): array {
+		$payable = self::string_list(
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WooCommerce core filter, applied with the default and arguments of WC_Order::needs_payment().
+			apply_filters( 'woocommerce_valid_order_statuses_for_payment', array( 'pending', 'failed' ), $order )
+		);
+		$completable = self::string_list(
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WooCommerce core filter, applied with the default and arguments of WC_Order::payment_complete().
+			apply_filters( 'woocommerce_valid_order_statuses_for_payment_complete', self::WC_PAYMENT_COMPLETE_STATUSES, $order )
+		);
+
+		$statuses = array_unique( array_merge( self::ALWAYS_PAYABLE_STATUSES, array_intersect( $payable, $completable ) ) );
+
+		return array_values( array_diff( $statuses, self::NEVER_PAYABLE_STATUSES ) );
+	}
+
+	/**
+	 * Keep the strings of a filtered status list; anything that is not an array
+	 * gives an empty list.
+	 *
+	 * @param mixed $value Value returned by a status filter.
+	 * @return string[]
+	 */
+	private static function string_list( mixed $value ): array {
+		return is_array( $value ) ? array_filter( $value, 'is_string' ) : array();
+	}
+
+	/**
+	 * Whether a PAY.JP payment may complete the order in its current status.
+	 *
+	 * Every path that calls payment_complete() checks this first (#22, #58).
+	 *
+	 * @param WC_Order $order Order the payment is for.
+	 */
+	public static function is_payable_status( WC_Order $order ): bool {
+		return $order->has_status( self::get_payable_statuses( $order ) );
 	}
 
 	/**

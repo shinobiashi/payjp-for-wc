@@ -362,8 +362,9 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 		// which cannot change the PAY.JP Payment Flow status away from 'succeeded')
 		// would fall through to payment_complete() below — reviving a cancelled
 		// order to 'processing', since WooCommerce's default payment-complete
-		// status list includes 'cancelled'.
-		if ( ! $order->has_status( array( 'pending', 'failed', 'on-hold' ) ) ) {
+		// status list includes 'cancelled'. A status the store adds to both
+		// WooCommerce payment status filters is accepted too (#58).
+		if ( ! Payjp_Settings::is_payable_status( $order ) ) {
 			wc_add_notice( __( 'This order can no longer be paid.', 'payjp-for-wc' ), 'error' );
 			wp_safe_redirect( wc_get_checkout_url() );
 			exit;

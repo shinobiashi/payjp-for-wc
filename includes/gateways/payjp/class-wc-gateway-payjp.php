@@ -534,12 +534,12 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			$cancelled
 				? sprintf(
 					/* translators: %s: PAY.JP Payment Flow ID. */
-					__( 'PAY.JP: The payment was confirmed after the order was cancelled, so the order was not completed. Cancelling the order cancels or refunds the payment. (Payment Flow ID: %s)', 'payjp-for-wc' ),
+					__( 'PAY.JP: The payment was confirmed after the order was cancelled, so the order was not completed. The cancellation of the order cancels or refunds the payment; its notes show the result. (Payment Flow ID: %s)', 'payjp-for-wc' ),
 					esc_html( $flow_id )
 				)
 				: sprintf(
 					/* translators: 1: Current status of the order, e.g. Refunded. 2: PAY.JP Payment Flow ID. */
-					__( 'PAY.JP: The payment was confirmed after the order status changed to %1$s, so the order was not completed, and the payment is cancelled or refunded. (Payment Flow ID: %2$s)', 'payjp-for-wc' ),
+					__( 'PAY.JP: The payment was confirmed after the order status changed to %1$s, so the order was not completed. The payment is cancelled or refunded next; the notes that follow show the result. (Payment Flow ID: %2$s)', 'payjp-for-wc' ),
 					esc_html( wc_get_order_status_name( $order->get_status() ) ),
 					esc_html( $flow_id )
 				)

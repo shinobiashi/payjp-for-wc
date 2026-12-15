@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-15T09:41:21+00:00\n"
+"POT-Creation-Date: 2026-12-15T09:45:42+00:00\n"
 "Project-Id-Version: PAY.JP for WooCommerce 1.0.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/payjp-for-wc\n"
 "X-Domain: payjp-for-wc\n"
@@ -643,13 +643,13 @@ msgstr ""
 #. translators: %s: PAY.JP Payment Flow ID.
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:537
 #, php-format
-msgid "PAY.JP: The payment was confirmed after the order was cancelled, so the order was not completed. Cancelling the order cancels or refunds the payment. (Payment Flow ID: %s)"
+msgid "PAY.JP: The payment was confirmed after the order was cancelled, so the order was not completed. The cancellation of the order cancels or refunds the payment; its notes show the result. (Payment Flow ID: %s)"
 msgstr ""
 
 #. translators: 1: Current status of the order, e.g. Refunded. 2: PAY.JP Payment Flow ID.
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:542
 #, php-format
-msgid "PAY.JP: The payment was confirmed after the order status changed to %1$s, so the order was not completed, and the payment is cancelled or refunded. (Payment Flow ID: %2$s)"
+msgid "PAY.JP: The payment was confirmed after the order status changed to %1$s, so the order was not completed. The payment is cancelled or refunded next; the notes that follow show the result. (Payment Flow ID: %2$s)"
 msgstr ""
 
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:591

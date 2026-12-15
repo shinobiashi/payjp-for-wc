@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PAY.JP for WooCommerce 1.0.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/payjp-for-wc\n"
-"POT-Creation-Date: 2026-12-15T09:41:21+00:00\n"
+"POT-Creation-Date: 2026-12-15T09:45:42+00:00\n"
 "PO-Revision-Date: 2026-09-11 00:00+0000\n"
 "Last-Translator: PAY, Inc. <payjp-woocommerce@binc.jp>\n"
 "Language-Team: Japanese <ja@li.org>\n"
@@ -872,23 +872,24 @@ msgstr "支払いが完了しませんでした。もう一度お試しくださ
 #, php-format
 msgid ""
 "PAY.JP: The payment was confirmed after the order was cancelled, so the "
-"order was not completed. Cancelling the order cancels or refunds the "
-"payment. (Payment Flow ID: %s)"
+"order was not completed. The cancellation of the order cancels or refunds "
+"the payment; its notes show the result. (Payment Flow ID: %s)"
 msgstr ""
 "PAY.JP: 注文のキャンセル後に決済の確定が確認されたため、注文は完了にしません"
-"でした。この決済は、注文のキャンセルにより取り消しまたは返金されます。"
-"（Payment Flow ID: %s）"
+"でした。決済は注文のキャンセル処理で取り消しまたは返金されます。結果はその処"
+"理の注文メモを確認してください。（Payment Flow ID: %s）"
 
 #. translators: 1: Current status of the order, e.g. Refunded. 2: PAY.JP Payment Flow ID.
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:542
 #, php-format
 msgid ""
 "PAY.JP: The payment was confirmed after the order status changed to %1$s, so "
-"the order was not completed, and the payment is cancelled or refunded. "
-"(Payment Flow ID: %2$s)"
+"the order was not completed. The payment is cancelled or refunded next; the "
+"notes that follow show the result. (Payment Flow ID: %2$s)"
 msgstr ""
 "PAY.JP: 注文ステータスが %1$s に変わった後で決済の確定が確認されたため、注文"
-"は完了にせず、決済を取り消しまたは返金します。（Payment Flow ID: %2$s）"
+"は完了にしませんでした。続けて決済を取り消しまたは返金します。結果はこの後の"
+"注文メモを確認してください。（Payment Flow ID: %2$s）"
 
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:591
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:725

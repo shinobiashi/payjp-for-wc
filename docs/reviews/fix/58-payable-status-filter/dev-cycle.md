@@ -5,7 +5,7 @@
 - 開始: 2026-12-15
 - モード: 確認ゲートあり
 - PR: 未作成
-- 現在のステップ: 3（review-loop R2 へ）
+- 現在のステップ: 4（push と PR 作成）
 - Copilot: 依頼 0 回 / 未収束
 - Codex: 依頼 0 回 / 未収束（--request-codex で依頼）
 
@@ -16,3 +16,4 @@
 | 2026-12-15 12:15 | 2 | wp-env（WC 11.3.2・WCS 9.4.1・HPOS、api.pay.jp は mu-plugin で応答を差し替え・他は遮断）で、計画外の問題を発見。`WC_Order::payment_complete()` は `woocommerce_valid_order_statuses_for_payment_complete` に無い状態の注文を何も変えない。支払いのフィルターだけに足した状態を受け付けると、戻りは注文完了ページへ進むのに注文は未払いのまま残り、Webhook も #23 の通知を出さなくなる（修正前より後退）。人間に確認 →「両方のフィルターに入る状態だけ受け付ける」。ヘルパーを `array_intersect()` で絞る形に変更 |
 | 2026-12-15 12:40 | 2 | 実装完了。PHPCS 0・PHPStan 0・PHPUnit 231 件 green。新しいテストは、修正を外すと独自の状態を受け付ける 3 件とメモの文の 1 件が落ち、両方のフィルターで絞る部分を外すと片方だけの 7 件が落ちる。wp-env: 実際のフィルターの値は `["pending","failed","checkout-draft"]`、ヘルパーは `["pending","failed","on-hold"]`。戻り: 片方のフィルターだけ → API を呼ばずにチェックアウトへ戻り注文は不変、両方 → 注文完了ページへ進み completed・取引 ID あり、`checkout-draft` → 拒否。更新: 両方 → 課金して processing、片方だけ → `needs_payment()` は真だが課金前に止まり日本語のメモ（PAY.JP へ 0 件）。**更新の 1 回目はトランザクションでのロールバックが効かず（HPOS のデータストアが内側でトランザクションを始め、外側がコミットされた）、ユーザー 4 の `_payjp_customer_id`・定期購入 90 の `_payjp_payment_method_id`・更新注文 106/107 が残った。元の値（`cus_26921b88…`・`pm_1c65b659…`）を同じユーザーの注文メタから確かめて戻し、注文 106/107 と追加されたメモ 2 件を削除。最終支払日も 2026-12-11 に戻ったことを確認**。一時注文 100〜105・108、mu-plugin、オプションも削除 |
 | 2026-12-15 13:40 | 3 | review-loop R1: 自己レビュー + 独立サブエージェント。Medium 2 件を修正（R1-1 ストアの足した状態で同じフローを二度確定しない `is_completed_by_flow()`。取引 ID と支払い日だけではオーソリの注文のキャプチャーを止めるので `pending`・`failed`・`on-hold` は除外／R1-2 `handle_return()` のテスト）。差分外 2 件（R1-X1 Medium：`process_payment()` が状態を確かめずに課金する、R1-X2 Low）と Low 3 件を backlog へ。PHPUnit 245 件、ミューテーション 7/7 CAUGHT。コミット db721e9・66fcb0a |
+| 2026-12-15 14:00 | 3 | review-loop R2: APPROVE（R1-1・R1-2 とも解消、ミューテーションで確認。新規は Low 2 件: R2-1 は backlog、R2-2 は説明の誤りなので DocBlock・docs を直した）。review-loop 完了（R1: 指摘 Medium 2・差分外 2・Low 3、修正 2、backlog 5 / R2: Low 2、backlog 1） |

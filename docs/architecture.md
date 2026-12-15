@@ -164,8 +164,9 @@ WooCommerce コアの `payment_complete()` はデフォルトで `cancelled` も
    優先度 999 で必ず足すので、除かないと独自の状態が無いストアでも下書き注文が許可に入る
 
 このヘルパーを使うのは `handle_return()`・`payment_flow.succeeded` Webhook・
-`handle_scheduled_payment()` の 3 経路。`payment_flow.amount_capturable_updated` Webhook と
-`Payjp_Pending_Payment_Monitor::poll_flow()` は `pending`・`on-hold` の固定値のままにしている
+`handle_scheduled_payment()` の 3 経路と、PAY.JP へのリクエストの後に注文を読み直す判定（#56。下の節。
+保存カードの課金とポーリングもここで使う）。`payment_flow.amount_capturable_updated` Webhook と
+`Payjp_Pending_Payment_Monitor::poll_flow()` の確定の条件は `pending`・`on-hold` の固定値のままにしている
 （`failed` を含まない別の規則。#23 の自動 void、#25 のポーリング）。独自の状態の注文では、
 オーソリの Webhook が戻りより先に届くと誤った通知が出る、PayPay の Webhook が届かないと
 ポーリングで救済されない、という食い違いが残る（`docs/review-backlog.md`）。
@@ -184,8 +185,8 @@ WooCommerce コアの `payment_complete()` はデフォルトで `cancelled` も
 （プラグインのキャプチャーは `completed` への変更で動き、そこでは `is_paid()` が先に止める。`docs/review-backlog.md`）。
 
 独自の状態のうち `woocommerce_valid_order_statuses_for_payment` にだけあるものは、
-`process_payment()` が状態を確かめないので、課金してから戻りで拒否される（保存カードでは
-`payment_complete()` が何もせず、未払いのまま注文完了ページへ進む）。#58 の範囲外として
+`process_payment()` が状態を確かめないので、課金してから戻りで拒否される（保存カードでは、
+課金の後の読み直しで拒否して返金する。#56）。課金の前に止める対応は #58 の範囲外として
 `docs/review-backlog.md` に送ってある。
 
 定期購入の更新（`Payjp_Subscriptions::handle_scheduled_payment()`）は、メソッドの
@@ -207,9 +208,81 @@ WooCommerce コアの `payment_complete()` はデフォルトで `cancelled` も
 （`WCS_Subscriptions_Data_Copier::DEFAULT_EXCLUDED_META_KEYS`）ので、当たるのはその後に支払われた注文だけ。
 拒否のメモは、独自の状態が両方のフィルターに要ることも書く（片方だけだと `needs_payment()` は真で、
 WCS は Retry を出すため）。
-判定は先頭の 1 回だけでよい。課金成功後の
-`payment_complete()` は同じ注文オブジェクトに対して呼ぶので直前に確かめても結果は同じで、
-注文を読み直して止めると課金済みのまま未払いの注文が残る。
+先頭の判定は課金の前の 1 回なので、課金している間に変わった注文は見えない。課金の後に注文を読み直し、
+同じ判定をもう一度当てる（#56。次の節）。
+
+### PAY.JP に問い合わせた後は、注文を読み直してから確定する（#56）
+
+次の 4 経路は、注文を確かめてから PAY.JP にリクエストし（数秒）、その結果で注文を確定する。
+
+- 戻り（`WC_Gateway_Payjp::handle_return()`）: `GET /payment_flows/{id}` の後に確定する
+- ポーリング（`Payjp_Pending_Payment_Monitor::poll_flow()`）: 同じく `GET` の後に確定する
+- 更新の課金（`Payjp_Subscriptions::handle_scheduled_payment()`）: `confirm:true` の課金の後に確定する
+- 保存カード（`WC_Gateway_Payjp_Card::process_payment_with_token()`）: 同じく課金の後に確定する
+
+#56 までは、リクエストの前に読んだ `WC_Order` オブジェクトでそのまま確定していた。リクエストの間に管理者が
+注文をキャンセルしても、WooCommerce は `cancelled` からの `payment_complete()` を許すので（#22）、キャンセルが
+黙って取り消される。戻りでは、キャンセルのフックが返金した後に注文が `processing` に戻る。更新の課金では、
+キャンセルのフック（`cancel_payment_flow()`）がまだ保存されていない新しい課金を知らないので、返金もされない。
+
+**`wc_get_order()` を呼び直すだけでは足りない**（wp-env、WC 11.3.2 で実測）。同じリクエストの中では、HPOS だと
+WooCommerce の注文キャッシュ（`OrderCache`）から古い注文が返る。HPOS のデータストアのキャッシュ（オプション
+`woocommerce_hpos_datastore_caching_enabled`。既定は無効）を有効にすると、そちらにも古い値が残る。CPT
+（HPOS 無効）では、投稿とメタがオブジェクトキャッシュから返る。`read_meta_data( true )` が新しくするのはメタだけで、
+状態は古いまま。そこで `Payjp_Settings::reload_order()` は、まずキャッシュを消す（WooCommerce が注文の保存時に
+消すものと同じ）。
+
+1. `clean_post_cache()` を呼ぶ
+2. 注文キャッシュを使っているときは、`OrderCache::remove()` を呼ぶ
+3. データストアの `clear_cached_data()` を呼ぶ。このメソッドを持つのは HPOS のデータストアだけで、データストアの
+   キャッシュが無効なら何もしない
+
+その後で `wc_get_order()` と `read_meta_data( true )` を呼ぶ。読めなければ `null` を返す。2 つのプロセスを使った
+実測（片方が注文を読んで待ち、その間にもう片方が状態とメタを変えて保存する）では、HPOS・HPOS とデータストアの
+キャッシュ・CPT の 3 通りとも、`wc_get_order()` は古い状態を返し、`reload_order()` は新しい状態とメタを返した。
+`reload_order()` は何もロックしない。読み直してから確定するまでの間に保存された変更は見えない（この間に
+API の呼び出しは無いので、窓は短い。Webhook の確定も同じ形）。
+
+読み直した注文は、リクエストの前と同じガードでもう一度確かめる。
+
+| 経路 | 読み直した注文 | 処理 |
+|---|---|---|
+| 戻り・ポーリング（フローが `succeeded` か `requires_capture`） | 読めない | 確定しない。ログを残す（戻りはチェックアウトへ戻す） |
+| | 支払い済み（Webhook が先に確定した） | 戻りは注文完了ページへ送る。ポーリングは `clear()` する |
+| | 支払い待ちでない（`is_payable_status()` が偽） | 確定せず、`release_flow_of_closed_order()` に渡す。`clear()` も呼ぶ（ポーリング）。戻りはチェックアウトへ戻す |
+| | 戻り: このフローで確定済み（`is_completed_by_flow()`） | 注文完了ページへ送る |
+| | ポーリング: `pending`・`on-hold` 以外（`failed`、ストアの足した状態） | 確定せず `clear()` する。先頭の判定と同じく、Webhook に任せる |
+| | それ以外 | 読み直した注文で確定する |
+| 更新・保存カード（`confirm:true` の課金が `succeeded`） | 読めない、支払い待ちでない、別の決済で確定済み（`is_completed_by_flow()` を注文の取引 ID で） | 確定せず、`WC_Gateway_Payjp::refund_unapplied_payment()` でこのフローを返金する。保存カードは、注文が支払い済みなら注文完了ページへ送り、それ以外は失敗を返して「This order can no longer be paid.」を出す |
+| | それ以外 | 読み直した注文にフローのメタ（保存カードは支払い方法も）を書いて確定する |
+
+`release_flow_of_closed_order()` は、注文メモとログを残してから、次のように分ける。
+
+- `cancelled` の注文には何もしない。キャンセルのフック（`cancel_order()` → `cancel_payment_flow()`）が、このフローを
+  void か返金している（#24）。ここでもう一度呼ぶと、フックの返金の最中に二度目の返金を送りうる
+  （`_payjp_cancel_refund_processed` のガードは排他にならない）
+- それ以外（手で `refunded` にした・ゴミ箱に入れた・ストアの足した状態）には、そうしたフックが無い。ゲートウェイの
+  `cancel_order()` を呼んで、同じ void と返金を行う。ポーリングはゲートウェイを `WC()->payment_gateways()` から取る
+
+`refund_unapplied_payment()` は `POST /payment_refunds`（`payment_flow_id` を指定）を送る。成功したら、フロー ID と
+返金 ID を注文メモに書き、ログを残す。失敗したら注文メモと管理者メール（`Payjp_Admin_Notifier::send_alert()`）と
+ログで知らせる。どちらでも注文の状態は変えない。次の 2 つを、意図して決めている。
+
+- **フロー ID を注文に保存しない**。別の決済で支払われた注文では、その決済への参照（`_payjp_payment_flow_id`）を
+  上書きしてしまう。保存すると、キャンセルのフックと `succeeded` Webhook も同じフローを見るので、返金の直前に
+  Webhook が誤って #23 の「要対応」の通知を出しうる。保存しなければ、このフローの Webhook は注文が見つからずに
+  無視される
+- **返金に Idempotency-Key を付けない**（CLAUDE.md の決定 13 は、同時に走りうる作成リクエストが対象で、この返金は当たらない）。更新・保存カードのフローを知っているのは、
+  課金したこのリクエストだけで、同時に同じフローを返金するリクエストは無い。戻り・ポーリングの `cancelled` は
+  フックに任せるので、そちらでも返金は重ならない。また、PAY.JP がエラーの応答を同じキーで再現するかは文書に無い。
+  キーを付けると、失敗した後のやり直しを止めるおそれがある
+
+wp-env では、mu-plugin で api.pay.jp への応答を差し替え、課金とフローの取得を 8 秒遅らせた。その間に別のプロセスから
+注文をキャンセルし、次の結果を確かめた（HPOS）。
+
+- 更新の課金: 注文は `cancelled` のまま残り、返金の POST は 1 回、注文メモも残る。修正前のコードでは、同じ手順で
+  更新注文が `processing` になり、返金もされない
+- 戻り: 注文は `cancelled` のままでチェックアウトへ戻り、返金はキャンセルのフックの 1 回だけ
 
 ### 遅延 Webhook はステータスを変えず通知する（#23）
 

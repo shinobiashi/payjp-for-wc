@@ -137,7 +137,9 @@ npm run lint:css     # CSS lint
    未払いのまま残る。#58）。そうした状態は `is_paid()` が数えないことがあるので、二度目の確定・課金は
    `is_payable_status()` の後の `Payjp_Settings::is_completed_by_flow()` で止める（`pending`・`failed`・`on-hold` では偽）。
    更新の課金（`handle_scheduled_payment()`）も、フックが公開なので先頭で守る。止めた注文は状態を変えず、メモだけ残す（#53）。
-   確かめてから課金する形は排他にならない（課金中のキャンセルは #56、同時の課金は #57）。詳細は `docs/architecture.md` の該当節
+   PAY.JP へのリクエストの後に確定する経路（戻り・ポーリング・更新・保存カード）は、`Payjp_Settings::reload_order()` で注文を読み直してから
+   同じガードを当てる（`wc_get_order()` だけでは同じリクエストのキャッシュが返る。払えなくなった更新・保存カードの課金は返金する。#56）。
+   確かめてから課金する形は、同時の課金には排他にならない（#57）。詳細は `docs/architecture.md` の該当節
 6. **遅延 Webhook はステータスを変えず通知する**: 確定済み注文への `succeeded` /
    `amount_capturable_updated` 到着時は `processing`/`refunded` へ遷移させず、
    注文メモ + 管理者メール（`Payjp_Admin_Notifier`）+ ログで可視化する（#23 の教訓）

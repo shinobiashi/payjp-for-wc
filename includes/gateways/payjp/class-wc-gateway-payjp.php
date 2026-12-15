@@ -25,6 +25,7 @@ if ( class_exists( 'WC_Gateway_Payjp' ) ) {
  *   - get_script_i18n()
  *   - receipt_page()
  *   - process_payment()
+ *   - cancel_order()
  *
  * Extends WC_Payment_Gateway (not _CC): tokenization helpers live on
  * WC_Payment_Gateway since WC 2.6; WC_Payment_Gateway_CC only adds the
@@ -399,6 +400,37 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 
 		$status = (string) ( $flow['status'] ?? '' );
 
+		if ( in_array( $status, array( 'succeeded', 'requires_capture' ), true ) ) {
+			// The checks above ran before PAY.JP was asked. Meanwhile the order can
+			// have been cancelled, and completing the copy loaded above would undo
+			// that (#56): read it again and check it the same way.
+			$stored = Payjp_Settings::reload_order( $order );
+			if ( null === $stored ) {
+				$logger->log_error( 'handle_return: the order could not be read again (flow_id=' . $flow_id . ')', $order_id, null );
+				wc_add_notice( __( 'This order can no longer be paid.', 'payjp-for-wc' ), 'error' );
+				wp_safe_redirect( wc_get_checkout_url() );
+				exit;
+			}
+			$order = $stored;
+
+			// The webhook completed the order while PAY.JP was asked. Unlike the
+			// checks above, completion by this flow is looked at before the
+			// payable statuses: payment_complete() can move the order to a status
+			// the store adds that is neither paid nor payable, and releasing the
+			// flow of such an order would refund a payment it took.
+			if ( $order->is_paid() || Payjp_Settings::is_completed_by_flow( $order, $flow_id ) ) {
+				wp_safe_redirect( $order->get_checkout_order_received_url() );
+				exit;
+			}
+
+			if ( ! Payjp_Settings::is_payable_status( $order ) ) {
+				$this->release_flow_of_closed_order( $order, $flow_id );
+				wc_add_notice( __( 'This order can no longer be paid.', 'payjp-for-wc' ), 'error' );
+				wp_safe_redirect( wc_get_checkout_url() );
+				exit;
+			}
+		}
+
 		if ( 'succeeded' === $status ) {
 			$order->payment_complete( $flow_id );
 			Payjp_Pending_Payment_Monitor::clear( $order );
@@ -469,6 +501,157 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	 * @param array<string, mixed> $flow  PAY.JP Payment Flow object.
 	 */
 	protected function after_payment_complete( WC_Order $order, array $flow ): void {}
+
+	/**
+	 * Cancel or refund the PAY.JP payment of a cancelled order.
+	 * Registered on woocommerce_order_status_cancelled by each subclass.
+	 *
+	 * @param int $order_id WooCommerce order ID.
+	 */
+	abstract public function cancel_order( int $order_id ): void;
+
+	/**
+	 * Leave an order that stopped awaiting payment while PAY.JP was asked about
+	 * its payment, and keep that payment from staying taken (#56).
+	 *
+	 * Called by the return URL and the poller when PAY.JP reports the order's
+	 * flow as succeeded or authorised but the order, read again, is neither paid
+	 * nor payable. The order is not completed. A cancelled order is left to its
+	 * cancellation: cancel_order() ran on woocommerce_order_status_cancelled and
+	 * tried to cancel or refund this flow (#24), and running it again here could
+	 * send a second refund while that one is in progress. Any other status
+	 * (refunded or trashed by hand, or a status the store adds) has no such hook,
+	 * so the same cancellation or refund runs here. The note does not state the
+	 * result: the cancellation can end without cancelling or refunding (CLAUDE.md
+	 * decision 7).
+	 *
+	 * @param WC_Order $order   The order as stored now.
+	 * @param string   $flow_id PAY.JP Payment Flow ID of the order.
+	 */
+	public function release_flow_of_closed_order( WC_Order $order, string $flow_id ): void {
+		$cancelled = $order->has_status( 'cancelled' );
+
+		$order->add_order_note(
+			$cancelled
+				? sprintf(
+					/* translators: %s: PAY.JP Payment Flow ID. */
+					__( 'PAY.JP: The payment was confirmed after the order was cancelled, so the order was not completed. The cancellation of the order tries to cancel or refund the payment: check the notes for the result, and if it was neither cancelled nor refunded, refund it on the PAY.JP dashboard. (Payment Flow ID: %s)', 'payjp-for-wc' ),
+					esc_html( $flow_id )
+				)
+				: sprintf(
+					/* translators: 1: Current status of the order, e.g. Refunded. 2: PAY.JP Payment Flow ID. */
+					__( 'PAY.JP: The payment was confirmed after the order status changed to %1$s, so the order was not completed. Cancelling or refunding the payment is tried next: check the notes that follow for the result, and if it was neither cancelled nor refunded, refund it on the PAY.JP dashboard. (Payment Flow ID: %2$s)', 'payjp-for-wc' ),
+					esc_html( wc_get_order_status_name( $order->get_status() ) ),
+					esc_html( $flow_id )
+				)
+		);
+		$this->get_logger()->log_event(
+			'payment_after_final',
+			$order->get_id(),
+			array(
+				'flow_id'      => $flow_id,
+				'order_status' => $order->get_status(),
+			)
+		);
+
+		if ( ! $cancelled ) {
+			$this->cancel_order( $order->get_id() );
+		}
+	}
+
+	/**
+	 * Refund a payment that PAY.JP took but that was not applied to its order (#56).
+	 *
+	 * A renewal or a saved card is charged with confirm:true, and the order is
+	 * read again before it is completed. When it is no longer payable by then
+	 * (cancelled during the charge, or paid in another way), the charge is
+	 * refunded here by its flow ID. The flow is not saved to the order: no other
+	 * request knows it, so the cancellation hook and the webhook leave it alone,
+	 * and an order paid in another way keeps the flow of that payment. The order
+	 * keeps its status. When the refund fails, the administrator is alerted.
+	 *
+	 * @param WC_Order  $order      The order as stored now.
+	 * @param string    $flow_id    PAY.JP Payment Flow ID of the charge.
+	 * @param Payjp_API $api        API client the charge was made with.
+	 * @param string    $note_label Gateway label for the order note, e.g. "PAY.JP".
+	 */
+	public static function refund_unapplied_payment( WC_Order $order, string $flow_id, Payjp_API $api, string $note_label ): void {
+		$order_id = $order->get_id();
+		$status   = wc_get_order_status_name( $order->get_status() );
+		$logger   = JP4WC_Logger::get_instance(
+			'payjp-for-wc',
+			static fn() => (bool) Payjp_Settings::get( 'debug_log' )
+		);
+
+		$refund_id = '';
+		$failure   = null;
+		try {
+			$refund    = $api->post( '/payment_refunds', array( 'payment_flow_id' => $flow_id ), $order_id );
+			$refund_id = isset( $refund['id'] ) && is_string( $refund['id'] ) ? $refund['id'] : '';
+			if ( '' === $refund_id ) {
+				$failure = new RuntimeException( __( 'PAY.JP returned an incomplete refund response.', 'payjp-for-wc' ) );
+			}
+		} catch ( RuntimeException $e ) {
+			$failure = $e;
+		}
+
+		if ( null !== $failure ) {
+			$order->add_order_note(
+				sprintf(
+					/* translators: 1: Gateway label, e.g. "PAY.JP". 2: Current status of the order, e.g. Cancelled. 3: Error message. 4: PAY.JP Payment Flow ID. */
+					__( '%1$s: The order was changed while this payment was being made (order status: %2$s), so the payment was not applied to the order. The automatic refund failed — %3$s. Refund the payment on the PAY.JP dashboard. (Payment Flow ID: %4$s)', 'payjp-for-wc' ),
+					esc_html( $note_label ),
+					esc_html( $status ),
+					esc_html( $failure->getMessage() ),
+					esc_html( $flow_id )
+				)
+			);
+			Payjp_Admin_Notifier::send_alert(
+				$order,
+				__( 'PAY.JP payment for a closed order could not be refunded — action required', 'payjp-for-wc' ),
+				array(
+					sprintf(
+						/* translators: %s: WooCommerce order number. */
+						__( 'Order: #%s', 'payjp-for-wc' ),
+						$order->get_order_number()
+					),
+					sprintf(
+						/* translators: %s: WooCommerce order status (e.g. "cancelled"). */
+						__( 'Current order status: %s', 'payjp-for-wc' ),
+						$order->get_status()
+					),
+					sprintf(
+						/* translators: %s: PAY.JP Payment Flow ID. */
+						__( 'Payment Flow ID: %s', 'payjp-for-wc' ),
+						$flow_id
+					),
+					__( 'The order was changed while this payment was being made, so the payment was not applied to the order, and the automatic refund failed. Refund the payment on the PAY.JP dashboard.', 'payjp-for-wc' ),
+				)
+			);
+			$logger->log_error( 'refund_unapplied_payment: refund failed (flow_id=' . $flow_id . ')', $order_id, $failure );
+			return;
+		}
+
+		$order->add_order_note(
+			sprintf(
+				/* translators: 1: Gateway label, e.g. "PAY.JP". 2: Current status of the order, e.g. Cancelled. 3: PAY.JP Payment Flow ID. 4: PAY.JP refund ID. */
+				__( '%1$s: The order was changed while this payment was being made (order status: %2$s), so the payment was not applied to the order and was refunded automatically. (Payment Flow ID: %3$s, Refund ID: %4$s)', 'payjp-for-wc' ),
+				esc_html( $note_label ),
+				esc_html( $status ),
+				esc_html( $flow_id ),
+				esc_html( $refund_id )
+			)
+		);
+		$logger->log_event(
+			'unapplied_payment_refunded',
+			$order_id,
+			array(
+				'flow_id'      => $flow_id,
+				'refund_id'    => $refund_id,
+				'order_status' => $order->get_status(),
+			)
+		);
+	}
 
 	/**
 	 * Execute a PAY.JP refund via POST /payment_refunds and record an order note.

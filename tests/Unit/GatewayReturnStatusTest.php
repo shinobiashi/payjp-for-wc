@@ -17,6 +17,7 @@ use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use Payjp_API;
 use Payjp_Settings;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -62,11 +63,13 @@ class GatewayReturnStatusTest extends TestCase {
 		Monkey\setUp();
 
 		Functions\when( '__' )->returnArg( 1 );
+		Functions\when( 'esc_html' )->returnArg( 1 );
 		Functions\when( 'absint' )->alias( static fn( $value ): int => abs( (int) $value ) );
 		Functions\when( 'wp_unslash' )->returnArg( 1 );
 		Functions\when( 'sanitize_text_field' )->returnArg( 1 );
 		Functions\when( 'get_option' )->justReturn( [] );
 		Functions\when( 'as_unschedule_action' )->justReturn( 0 );
+		Functions\when( 'clean_post_cache' )->justReturn();
 		Functions\when( 'wc_get_checkout_url' )->justReturn( self::CHECKOUT_URL );
 		Functions\when( 'wp_safe_redirect' )->alias(
 			static function ( string $url ): void {
@@ -135,6 +138,8 @@ class GatewayReturnStatusTest extends TestCase {
 		);
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_r' );
 		$order->shouldReceive( 'get_checkout_order_received_url' )->andReturn( self::RECEIVED_URL );
+		// Read again after PAY.JP is asked (#56): unchanged unless a test says otherwise.
+		$order->shouldReceive( 'read_meta_data' )->byDefault();
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 		return $order;
 	}
@@ -215,6 +220,222 @@ class GatewayReturnStatusTest extends TestCase {
 		$order->shouldReceive( 'get_date_paid' )->andReturn( new \DateTimeImmutable() );
 		$order->shouldNotReceive( 'payment_complete' );
 		$this->api->shouldNotReceive( 'get' );
+
+		$this->assertSame( self::RECEIVED_URL, $this->redirect_target() );
+	}
+
+	// ── The order changes while PAY.JP is asked (#56) ─────────────────────────
+
+	/**
+	 * Mock the order as read again after the flow is fetched: another request
+	 * changed it meanwhile. It must never be completed.
+	 *
+	 * @param string $status Order status without the wc- prefix.
+	 * @param bool   $paid   Whether it counts as paid.
+	 * @return WC_Order&\Mockery\MockInterface
+	 */
+	private function stored_as( string $status, bool $paid = false ): WC_Order {
+		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_id' )->andReturn( 10 );
+		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
+		$stored->shouldReceive( 'is_paid' )->andReturn( $paid );
+		$stored->shouldReceive( 'get_status' )->andReturn( $status );
+		$stored->shouldReceive( 'has_status' )->andReturnUsing(
+			static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true )
+		);
+		$stored->shouldReceive( 'get_checkout_order_received_url' )->andReturn( self::RECEIVED_URL );
+		$stored->shouldReceive( 'get_transaction_id' )->andReturn( '' )->byDefault();
+		$stored->shouldNotReceive( 'payment_complete' );
+		$stored->shouldNotReceive( 'update_status' );
+		$stored->shouldNotReceive( 'set_transaction_id' );
+		return $stored;
+	}
+
+	/**
+	 * Load the pending order first, and the stored one when it is read again.
+	 *
+	 * @param WC_Order       $order  Order the return URL names.
+	 * @param WC_Order|false $stored Order as read again.
+	 */
+	private function changes_to( WC_Order $order, WC_Order|false $stored ): void {
+		$calls = 0;
+		Functions\when( 'wc_get_order' )->alias(
+			static function () use ( &$calls, $order, $stored ) {
+				return 0 === $calls++ ? $order : $stored;
+			}
+		);
+	}
+
+	/**
+	 * Flow statuses that complete the order: payment_complete() and the move to processing.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function confirmed_flow_provider(): array {
+		return [
+			'succeeded'        => [ 'succeeded' ],
+			'requires_capture' => [ 'requires_capture' ],
+		];
+	}
+
+	/**
+	 * An order cancelled while its flow is fetched stays cancelled. The
+	 * cancellation already cancels or refunds the flow, so it is not asked again.
+	 *
+	 * @param string $flow_status Status PAY.JP reports.
+	 */
+	#[Test]
+	#[DataProvider( 'confirmed_flow_provider' )]
+	public function order_cancelled_while_the_flow_is_fetched_is_not_completed( string $flow_status ): void {
+		$order = $this->order_in( 'pending' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
+		$order->shouldNotReceive( 'payment_complete' );
+		$order->shouldNotReceive( 'update_status' );
+		$stored = $this->stored_as( 'cancelled' );
+		$stored->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/after the order was cancelled.*pflw_r/' ) );
+		$this->changes_to( $order, $stored );
+		$this->api->shouldReceive( 'get' )->once()->andReturn(
+			[
+				'id'     => 'pflw_r',
+				'status' => $flow_status,
+			]
+		);
+		$this->gateway->shouldNotReceive( 'cancel_order' );
+		$this->gateway->shouldNotReceive( 'after_payment_complete' );
+		Functions\expect( 'wc_add_notice' )->once()->with( 'This order can no longer be paid.', 'error' );
+
+		$this->assertSame( self::CHECKOUT_URL, $this->redirect_target() );
+	}
+
+	/**
+	 * An order refunded or trashed by hand while its flow is fetched has no
+	 * cancellation hook, so the flow is cancelled or refunded here.
+	 *
+	 * @param string $flow_status Status PAY.JP reports.
+	 */
+	#[Test]
+	#[DataProvider( 'confirmed_flow_provider' )]
+	public function order_closed_another_way_while_the_flow_is_fetched_has_its_flow_released( string $flow_status ): void {
+		Functions\when( 'wc_get_order_status_name' )->alias( static fn( string $status ): string => ucfirst( $status ) );
+		$order = $this->order_in( 'pending' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
+		$order->shouldNotReceive( 'payment_complete' );
+		$stored = $this->stored_as( 'trash' );
+		$stored->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/changed to Trash.*pflw_r/' ) );
+		$this->changes_to( $order, $stored );
+		$this->api->shouldReceive( 'get' )->once()->andReturn(
+			[
+				'id'     => 'pflw_r',
+				'status' => $flow_status,
+			]
+		);
+		$this->gateway->shouldReceive( 'cancel_order' )->once()->with( 10 );
+		Functions\expect( 'wc_add_notice' )->once()->with( 'This order can no longer be paid.', 'error' );
+
+		$this->assertSame( self::CHECKOUT_URL, $this->redirect_target() );
+	}
+
+	/**
+	 * The webhook completes the order while the return URL fetches the flow: the
+	 * customer sees the order-received page, and nothing is completed or refunded.
+	 *
+	 * @param string $flow_status Status PAY.JP reports.
+	 */
+	#[Test]
+	#[DataProvider( 'confirmed_flow_provider' )]
+	public function order_completed_by_the_webhook_meanwhile_goes_to_the_received_page( string $flow_status ): void {
+		$order = $this->order_in( 'pending' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
+		$order->shouldNotReceive( 'payment_complete' );
+		$stored = $this->stored_as( 'processing', true );
+		$stored->shouldNotReceive( 'add_order_note' );
+		$this->changes_to( $order, $stored );
+		$this->api->shouldReceive( 'get' )->once()->andReturn(
+			[
+				'id'     => 'pflw_r',
+				'status' => $flow_status,
+			]
+		);
+		$this->gateway->shouldNotReceive( 'cancel_order' );
+		$this->gateway->shouldNotReceive( 'after_payment_complete' );
+
+		$this->assertSame( self::RECEIVED_URL, $this->redirect_target() );
+	}
+
+	/**
+	 * An order still awaiting payment when read again is completed: the stored
+	 * order, not the copy loaded before PAY.JP was asked.
+	 */
+	#[Test]
+	public function order_still_awaiting_payment_is_completed_as_stored(): void {
+		$order = $this->order_in( 'pending' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
+		$order->shouldNotReceive( 'payment_complete' );
+		$stored = $this->stored_as( 'on-hold' );
+		$stored->shouldReceive( 'get_transaction_id' )->andReturn( '' );
+		$stored->shouldReceive( 'payment_complete' )->once()->with( 'pflw_r' );
+		$stored->shouldReceive( 'delete_meta_data' );
+		$stored->shouldReceive( 'save' );
+		$this->changes_to( $order, $stored );
+		$this->api->shouldReceive( 'get' )->once()->andReturn(
+			[
+				'id'     => 'pflw_r',
+				'status' => 'succeeded',
+			]
+		);
+		$this->gateway->shouldReceive( 'after_payment_complete' )->once()->with( $stored, Mockery::type( 'array' ) );
+
+		$this->assertSame( self::RECEIVED_URL, $this->redirect_target() );
+	}
+
+	/**
+	 * An order deleted while its flow is fetched is not completed.
+	 */
+	#[Test]
+	public function order_deleted_while_the_flow_is_fetched_is_not_completed(): void {
+		$order = $this->order_in( 'pending' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
+		$order->shouldNotReceive( 'payment_complete' );
+		$this->changes_to( $order, false );
+		$this->api->shouldReceive( 'get' )->once()->andReturn(
+			[
+				'id'     => 'pflw_r',
+				'status' => 'succeeded',
+			]
+		);
+		Functions\expect( 'wc_add_notice' )->once()->with( 'This order can no longer be paid.', 'error' );
+
+		$this->assertSame( self::CHECKOUT_URL, $this->redirect_target() );
+	}
+
+	/**
+	 * The webhook completed the order with this flow while the return URL
+	 * fetched it, and payment_complete() moved it to a status the store adds that
+	 * is neither paid nor payable. The payment belongs to the order: the customer
+	 * sees the order-received page, and the flow is not released (refunded).
+	 *
+	 * @param string $flow_status Status PAY.JP reports.
+	 */
+	#[Test]
+	#[DataProvider( 'confirmed_flow_provider' )]
+	public function order_completed_by_this_flow_into_a_store_status_is_not_released( string $flow_status ): void {
+		$order = $this->order_in( 'pending' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
+		$order->shouldNotReceive( 'payment_complete' );
+		$stored = $this->stored_as( 'awaiting-shipment' );
+		$stored->shouldReceive( 'get_transaction_id' )->andReturn( 'pflw_r' );
+		$stored->shouldReceive( 'get_date_paid' )->andReturn( new \DateTimeImmutable() );
+		$stored->shouldNotReceive( 'add_order_note' );
+		$this->changes_to( $order, $stored );
+		$this->api->shouldReceive( 'get' )->once()->andReturn(
+			[
+				'id'     => 'pflw_r',
+				'status' => $flow_status,
+			]
+		);
+		$this->gateway->shouldNotReceive( 'cancel_order' );
+		$this->gateway->shouldNotReceive( 'after_payment_complete' );
+		Functions\expect( 'wc_add_notice' )->never();
 
 		$this->assertSame( self::RECEIVED_URL, $this->redirect_target() );
 	}

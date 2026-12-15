@@ -58,6 +58,8 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 			]
 		);
 		Functions\when( 'get_user_meta' )->justReturn( 'cus_1' );
+		Functions\when( 'clean_post_cache' )->justReturn();
+		Functions\when( 'as_unschedule_action' )->justReturn( 0 );
 		Functions\when( 'wc_get_order_status_name' )->alias(
 			static fn( string $status ): string => ucwords( str_replace( '-', ' ', $status ) )
 		);
@@ -91,6 +93,12 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
 		// WooCommerce Subscriptions does not copy the transaction ID to a renewal order.
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' )->byDefault();
+		// Read again after the charge (#56): unchanged unless a test says otherwise.
+		$order->shouldReceive( 'get_id' )->andReturn( 5 )->byDefault();
+		$order->shouldReceive( 'read_meta_data' )->byDefault();
+		// Payjp_Pending_Payment_Monitor::clear() after the renewal is completed.
+		$order->shouldReceive( 'delete_meta_data' )->byDefault();
+		Functions\when( 'wc_get_order' )->justReturn( $order );
 		return $order;
 	}
 
@@ -366,5 +374,181 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
 
 		$this->assertSame( [], Payjp_API::$post_calls );
+	}
+
+	// ── The renewal changes while it is charged (#56) ─────────────────────────
+
+	/**
+	 * Build the renewal as read again after the charge, and give it to wc_get_order().
+	 *
+	 * @param string $status         Order status without the wc- prefix.
+	 * @param string $transaction_id Transaction ID of the stored order.
+	 * @return WC_Order&\Mockery\MockInterface
+	 */
+	private function stored_renewal( string $status, string $transaction_id = '' ): WC_Order {
+		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_id' )->andReturn( 5 );
+		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
+		$stored->shouldReceive( 'get_status' )->andReturn( $status );
+		$stored->shouldReceive( 'has_status' )->andReturnUsing(
+			static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true )
+		);
+		$stored->shouldReceive( 'get_transaction_id' )->andReturn( $transaction_id );
+		$stored->shouldReceive( 'get_date_paid' )->andReturn( '' === $transaction_id ? null : new \DateTimeImmutable() );
+		$stored->shouldNotReceive( 'payment_complete' );
+		$stored->shouldNotReceive( 'update_status' );
+		// The charge is refunded by its flow ID and not saved to the order.
+		$stored->shouldNotReceive( 'update_meta_data' );
+		Functions\when( 'wc_get_order' )->justReturn( $stored );
+		return $stored;
+	}
+
+	/**
+	 * Arrange a charged renewal whose order is the given one when read again.
+	 *
+	 * @return WC_Order&\Mockery\MockInterface The order passed to the hook.
+	 */
+	private function charged_renewal(): WC_Order {
+		$this->arrange_successful_charge();
+		$order = $this->renewal_order( 'pending' );
+		$order->shouldNotReceive( 'payment_complete' );
+		$order->shouldNotReceive( 'update_meta_data' );
+		return $order;
+	}
+
+	/**
+	 * Statuses a renewal can be moved to during the charge, after which it must
+	 * not take it: cancelled by an administrator, paid in another way.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function closed_during_charge_provider(): array {
+		return [
+			'cancelled'  => [ 'cancelled' ],
+			'processing' => [ 'processing' ],
+			'refunded'   => [ 'refunded' ],
+		];
+	}
+
+	/**
+	 * A renewal closed during the charge keeps its status, and the charge is
+	 * refunded by its flow ID.
+	 *
+	 * @param string $status Status the renewal is moved to.
+	 */
+	#[Test]
+	#[DataProvider( 'closed_during_charge_provider' )]
+	public function renewal_closed_during_the_charge_is_left_as_it_is_and_the_charge_refunded( string $status ): void {
+		$order = $this->charged_renewal();
+		Payjp_API::$post_responses['/payment_refunds'] = [ 'id' => 'pyre_1' ];
+		$stored = $this->stored_renewal( $status );
+		$stored->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/refunded automatically.*pflw_r.*pyre_1/' ) );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [ '/payment_flows', '/payment_refunds' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+		$this->assertSame( [ 'payment_flow_id' => 'pflw_r' ], Payjp_API::$post_calls[1]['body'] );
+	}
+
+	/**
+	 * A renewal paid with another flow into a status the store adds to both
+	 * filters is still payable, but must not take a second charge (#58).
+	 */
+	#[Test]
+	public function renewal_paid_with_another_flow_during_the_charge_has_the_charge_refunded(): void {
+		$this->add_payable_status( 'partial-payment' );
+		$order = $this->charged_renewal();
+		Payjp_API::$post_responses['/payment_refunds'] = [ 'id' => 'pyre_1' ];
+		$stored = $this->stored_renewal( 'partial-payment', 'pflw_other' );
+		$stored->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/refunded automatically/' ) );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [ '/payment_flows', '/payment_refunds' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+	}
+
+	/**
+	 * When the refund fails, the administrator is told by a note and an email.
+	 */
+	#[Test]
+	public function failed_refund_of_a_charge_during_cancellation_alerts_the_administrator(): void {
+		Functions\when( 'get_option' )->justReturn(
+			[
+				'test_mode'       => true,
+				'test_secret_key' => 'sk_test_x',
+				'enabled_methods' => [ 'card' ],
+				'alert_email'     => 'alerts@example.com',
+			]
+		);
+		Functions\when( 'is_email' )->returnArg( 1 );
+		Functions\when( 'get_bloginfo' )->justReturn( 'Shop' );
+		Functions\when( 'wp_specialchars_decode' )->returnArg( 1 );
+		Functions\expect( 'wp_mail' )->once()->with(
+			'alerts@example.com',
+			Mockery::pattern( '/could not be refunded/' ),
+			Mockery::pattern( '/pflw_r/' )
+		)->andReturn( true );
+		Payjp_Settings::flush_cache();
+
+		$order = $this->charged_renewal();
+		Payjp_API::$post_responses['/payment_refunds'] = new \RuntimeException( 'refund failed' );
+		$stored = $this->stored_renewal( 'cancelled' );
+		$stored->shouldReceive( 'get_order_number' )->andReturn( '5' );
+		$stored->shouldReceive( 'get_edit_order_url' )->andReturn( 'https://example.com/wp-admin/post.php?post=5' );
+		$stored->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/automatic refund failed — refund failed.*pflw_r/' ) );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+	}
+
+	/**
+	 * A renewal deleted during the charge cannot be read again: the charge is
+	 * refunded all the same.
+	 */
+	#[Test]
+	public function renewal_deleted_during_the_charge_has_the_charge_refunded(): void {
+		$order = $this->charged_renewal();
+		$order->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/refunded automatically/' ) );
+		Payjp_API::$post_responses['/payment_refunds'] = [ 'id' => 'pyre_1' ];
+		Functions\when( 'wc_get_order' )->justReturn( false );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [ '/payment_flows', '/payment_refunds' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+	}
+
+	/**
+	 * A renewal still awaiting payment when read again is completed: the stored
+	 * order, with the flow saved to it.
+	 */
+	#[Test]
+	public function renewal_still_awaiting_payment_is_completed_as_stored(): void {
+		$order = $this->charged_renewal();
+		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_id' )->andReturn( 5 );
+		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
+		$stored->shouldReceive( 'has_status' )->andReturnUsing(
+			static fn( string|array $statuses ): bool => in_array( 'on-hold', (array) $statuses, true )
+		);
+		$stored->shouldReceive( 'get_transaction_id' )->andReturn( '' );
+		$stored->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_payment_flow_id', 'pflw_r' );
+		$stored->shouldReceive( 'update_meta_data' );
+		// Once with the flow, and once more by Payjp_Pending_Payment_Monitor::clear() (CLAUDE.md decision 8).
+		$stored->shouldReceive( 'save' )->twice();
+		$stored->shouldReceive( 'payment_complete' )->once()->with( 'pflw_r' );
+		$stored->shouldReceive( 'delete_meta_data' )->once()->with( '_payjp_awaiting_webhook' );
+		$stored->shouldReceive( 'delete_meta_data' )->once()->with( '_payjp_flow_poll_attempts' );
+		$unscheduled = [];
+		Functions\when( 'as_unschedule_action' )->alias(
+			static function ( ...$args ) use ( &$unscheduled ) {
+				$unscheduled[] = $args;
+				return 0;
+			}
+		);
+		Functions\when( 'wc_get_order' )->justReturn( $stored );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [ '/payment_flows' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+		$this->assertSame( [ [ 'payjp_for_wc_poll_flow', [ 'order_id' => 5 ], 'payjp-for-wc' ] ], $unscheduled );
 	}
 }

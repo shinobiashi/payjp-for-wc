@@ -215,6 +215,45 @@ class Payjp_Pending_Payment_Monitor {
 
 		$status = isset( $flow['status'] ) && is_string( $flow['status'] ) ? $flow['status'] : '';
 
+		if ( in_array( $status, array( 'succeeded', 'requires_capture' ), true ) ) {
+			// As in handle_return(): the order can have changed while PAY.JP was
+			// asked, and completing the copy loaded above would undo a cancellation
+			// (#56). Read it again and check it the same way.
+			$stored = Payjp_Settings::reload_order( $order );
+			if ( null === $stored ) {
+				self::logger()->log_error( 'poll_flow: the order could not be read again (flow_id=' . $flow_id . ')', $order_id, null );
+				return;
+			}
+			$order = $stored;
+
+			// Completed meanwhile, by the webhook or the return URL. Completion by
+			// this flow is looked at before the payable statuses, as in
+			// handle_return(): a status the store adds after payment can be neither
+			// paid nor payable, and releasing the flow would refund the payment.
+			if ( $order->is_paid() || Payjp_Settings::is_completed_by_flow( $order, $flow_id ) ) {
+				self::clear( $order );
+				return;
+			}
+
+			if ( ! Payjp_Settings::is_payable_status( $order ) ) {
+				$gateway = self::get_gateway( $order );
+				if ( null === $gateway ) {
+					self::logger()->log_error( 'poll_flow: no PAY.JP gateway to release the flow of a closed order (flow_id=' . $flow_id . ')', $order_id, null );
+				} else {
+					$gateway->release_flow_of_closed_order( $order, $flow_id );
+				}
+				self::clear( $order );
+				return;
+			}
+
+			// Failed, or a status the store adds: as at the start, only pending and
+			// on-hold orders are completed here; the webhook completes the others.
+			if ( ! $order->has_status( array( 'pending', 'on-hold' ) ) ) {
+				self::clear( $order );
+				return;
+			}
+		}
+
 		if ( 'succeeded' === $status ) {
 			$order->payment_complete( $flow_id );
 			$order->add_order_note( __( 'PAY.JP: Payment confirmed via status polling.', 'payjp-for-wc' ) );
@@ -425,6 +464,23 @@ class Payjp_Pending_Payment_Monitor {
 		if ( class_exists( 'Payjp_Token_Manager' ) ) {
 			Payjp_Token_Manager::after_card_payment( $order, $flow, $api );
 		}
+	}
+
+	/**
+	 * Get the PAY.JP gateway the order was paid with, whether or not it is enabled.
+	 *
+	 * @param WC_Order $order Order being polled.
+	 * @return WC_Gateway_Payjp|null Null when the order's payment method is not a PAY.JP gateway.
+	 */
+	private static function get_gateway( WC_Order $order ): ?WC_Gateway_Payjp {
+		if ( ! function_exists( 'WC' ) ) {
+			return null;
+		}
+
+		$gateways = WC()->payment_gateways()->payment_gateways();
+		$gateway  = $gateways[ $order->get_payment_method() ] ?? null;
+
+		return $gateway instanceof WC_Gateway_Payjp ? $gateway : null;
 	}
 
 	/**

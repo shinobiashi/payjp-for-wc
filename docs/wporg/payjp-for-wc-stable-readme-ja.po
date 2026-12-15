@@ -2,7 +2,7 @@
 # This file is distributed under the same license as the Plugins - PAY.JP for WooCommerce - Stable Readme (latest release) package.
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"PO-Revision-Date: 2026-12-15 00:00+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -333,6 +333,41 @@ msgstr "ブロックチェックアウトのページに埋め込まれたクレ
 #. Screenshot description.
 msgid "PAY.JP unified settings page — configure API keys, test/live mode, and the webhook token."
 msgstr "PAY.JP の共通設定ページ — API キー、テスト / 本番モード、Webhook の発信元トークンを設定します。"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: Automatic subscription renewals failed when the card used for the first payment had not been saved. For an order that sets up an automatically renewing subscription, the card is now always saved, and checkout shows a notice instead of the save-card checkbox. For subscriptions bought before this update without a saved card, the card is saved at the next renewal. (#42)"
+msgstr "修正: 初回の支払いに使ったカードが保存されていないと、サブスクリプションの自動更新が失敗していました。自動で更新するサブスクリプションを始める注文では、カードを必ず保存し、チェックアウトには保存のチェックボックスの代わりに案内を表示するようにしました。この更新より前にカードを保存せずに購入されたサブスクリプションは、次の更新のときにカードを保存します。(#42)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: The card was not saved when the payment was confirmed before the customer returned to the store (by a webhook or the background check), or when the payment was authorized only. When saving the card for a subscription fails, an order note is now added to the order and the subscription. (#42)"
+msgstr "修正: お客様がストアに戻る前に決済が確定した場合（Webhook またはバックグラウンドの確認による）や、仮売上のみの決済では、カードが保存されていませんでした。サブスクリプションのカードの保存に失敗したときは、注文とサブスクリプションに注文メモを残すようにしました。(#42)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: Orders in an unpaid status added by another plugin (for example, a quote plugin) were charged but not marked as paid. Such a status is now accepted when it is added to both of WooCommerce's payable status filters, <code>woocommerce_valid_order_statuses_for_payment</code> and <code>woocommerce_valid_order_statuses_for_payment_complete</code>. (#58)"
+msgstr "修正: 他のプラグイン（見積もりのプラグインなど）が追加した未払いのステータスの注文は、課金されても支払い済みになりませんでした。そのステータスが WooCommerce の支払い可能なステータスの 2 つのフィルター <code>woocommerce_valid_order_statuses_for_payment</code> と <code>woocommerce_valid_order_statuses_for_payment_complete</code> の両方に追加されている場合は、受け付けるようにしました。(#58)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: A renewal order that was cancelled, refunded or already paid could be charged and marked as paid if a renewal payment was started for it, for example by another plugin. Such orders are now left unchanged with an order note. (#53)"
+msgstr "修正: キャンセル済み・返金済み・支払い済みの更新注文に対して、他のプラグインなどから更新の決済が始められると、課金されて支払い済みになることがありました。こうした注文は変更せず、注文メモを残すようにしました。(#53)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: When an administrator retried a failed renewal payment and it failed again, the reason was not recorded. It is now added as an order note. (#47)"
+msgstr "修正: 失敗した更新の決済を管理者が再試行し、再び失敗したとき、失敗の理由が記録されていませんでした。注文メモとして残すようにしました。(#47)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Changed: The webhook setup guide on the settings page now matches PAY.JP v2. No events need to be selected, and the token field is now called \"Webhook Token\", as shown in the PAY.JP dashboard (\"発信元トークン\"). (#43)"
+msgstr "変更: 設定画面の Webhook の設定手順を PAY.JP v2 に合わせました。イベントを選ぶ必要はありません。トークンの欄の名前は、PAY.JP のダッシュボードの表示に合わせて「発信元トークン」にしました。(#43)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Changed: The External Services section of this readme now lists every case in which the plugin calls the PAY.JP API, loads payments.js, or sends the customer's email address to PAY.JP. (#44, #49)"
+msgstr "変更: この readme の「外部サービス」の節に、プラグインが PAY.JP API を呼び出す場面、payments.js を読み込む場面、お客様のメールアドレスを PAY.JP へ送信する場面をすべて記載しました。(#44, #49)"
 
 #. Found in changelog list item.
 #, gp-priority: low

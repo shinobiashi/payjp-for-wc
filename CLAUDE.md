@@ -132,16 +132,12 @@ npm run lint:css     # CSS lint
    セッションの `chosen_payment_method` を基準に正当な切り替えを判定。
    切り替え許可時は `_payjp_*` メタと **`transaction_id` の両方**をクリアする
 5. **`payment_complete()` のステータス許可リストガード**: WC コアは `cancelled` からの
-   payment_complete を許すため、呼ぶ前に必ず `Payjp_Settings::is_payable_status( $order )` で守る（#22 の教訓）。
-   許可リストは `pending`・`failed`・`on-hold` に、`woocommerce_valid_order_statuses_for_payment` と
-   `…_for_payment_complete` の**両方**に入る状態を足し、閉じた・支払い済み・下書き（`checkout-draft`。WC Blocks が
-   必ずフィルターに足す）の状態を除いたもの。後者に無い状態は `payment_complete()` が何も変えないので、受け付けると
-   課金済みの注文が未払いのまま残り、#23 の通知も出なくなる（#58 の教訓）。
-   ストアの足した状態は `is_paid()` が数えないことがあるので、戻りと Webhook は `Payjp_Settings::is_completed_by_flow()` で
-   同じフローの二度目の確定を、更新の課金は支払い済みの更新注文への二度目の課金を止める（`is_payable_status()` の後で呼ぶ。`pending`・`failed`・`on-hold` では偽なので、
-   独自の状態の無いストアでは、オーソリの注文のキャプチャーを止めない）。
+   payment_complete を許すため、呼ぶ前に必ず `Payjp_Settings::is_payable_status( $order )` で守る（#22）。
+   ストアが足した状態は、WC の 2 つの支払いフィルターの**両方**に入るときだけ受け付ける（片方だけだと課金済みの注文が
+   未払いのまま残る。#58）。そうした状態は `is_paid()` が数えないことがあるので、二度目の確定・課金は
+   `is_payable_status()` の後の `Payjp_Settings::is_completed_by_flow()` で止める（`pending`・`failed`・`on-hold` では偽）。
    更新の課金（`handle_scheduled_payment()`）も、フックが公開なので先頭で守る。止めた注文は状態を変えず、メモだけ残す（#53）。
-   確かめてから課金する形は排他にならない（課金中のキャンセルは #56、同時の課金は #57）
+   確かめてから課金する形は排他にならない（課金中のキャンセルは #56、同時の課金は #57）。詳細は `docs/architecture.md` の該当節
 6. **遅延 Webhook はステータスを変えず通知する**: 確定済み注文への `succeeded` /
    `amount_capturable_updated` 到着時は `processing`/`refunded` へ遷移させず、
    注文メモ + 管理者メール（`Payjp_Admin_Notifier`）+ ログで可視化する（#23 の教訓）

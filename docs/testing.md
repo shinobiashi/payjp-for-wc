@@ -59,11 +59,16 @@ WCS の入口から `wp eval-file` で動かす（#41・#47）。
 - 非 JPY の分岐は、既存の定期購入の通貨を一時的に USD にして作る（新規の定期購入はゲートウェイが隠れるので作れない）。
   終わったら通貨・状態・リトライ設定を戻し、残ったリトライの予約を取り消す
 - スクリプトはプラグインのディレクトリ（コンテナの `wp-content/plugins/payjp-for-wc/`）に置くと `wp eval-file` から読める。終わったら消す
+- 確かめた後のデータを `START TRANSACTION` … `ROLLBACK` で戻さない。WCS は更新注文を作るとき（`wcs_create_order_from_subscription()` の
+  `WCS_SQL_Transaction`）に自分で `START TRANSACTION` を出し、MySQL はそこで外側のトランザクションをコミットするので、ロールバックが効かない
+  （#58 で、ユーザーの `_payjp_customer_id`・定期購入の `_payjp_payment_method_id`・更新注文が残った）。変わる値を先に控えて、終わったら戻す
 
 ## ユニットテスト（Brain Monkey）の注意点
 
 - `wp_kses()` をスタブするときは素通しにせず、許可タグだけを残す（`strip_tags( $html, array_keys( $allowed ) )`）。
   素通しだと、許可リストからタグが抜けても出力のテストが落ちない（#43 R1-2）
+- `wp_safe_redirect()` の後に `exit` するメソッド（`handle_return()` など）は、`wp_safe_redirect` のスタブで例外を投げて
+  `exit` の前で止め、その例外を捕まえて行き先を確かめる（`tests/Unit/GatewayReturnStatusTest.php`。#58）
 
 ## wp-env の注意点
 

@@ -143,19 +143,25 @@ class Payjp_Settings {
 	}
 
 	/**
-	 * Whether this Payment Flow already completed the order into a status the
-	 * store added: the order is in such a status, has a paid date and has the
-	 * flow as its transaction ID.
+	 * Whether this Payment Flow already completed the order: the order is not
+	 * pending, failed or on hold, has a paid date and has the flow as its
+	 * transaction ID.
+	 *
+	 * Call it only after is_payable_status(), which leaves the statuses a store
+	 * adds to both payment filters. Called before it, a cancelled or processing
+	 * order paid with this flow would match too, and skip the checks for those.
 	 *
 	 * A store can make payment_complete() move the order to a status it adds to
 	 * both payment filters. is_paid() does not count that status, so the other
 	 * path for the same flow would complete the order a second time, re-applying
 	 * the status after payment and firing woocommerce_payment_complete again (#58).
 	 *
-	 * Pending, failed and on-hold orders are never treated as completed here, so
-	 * stores without such a status keep their behaviour: an authorised order also
-	 * has the flow as its transaction ID and a paid date (set when it moved to
-	 * processing), and the capture's webhook must still complete it.
+	 * Pending, failed and on-hold orders are never matched, so stores without
+	 * such a status keep their behaviour: an authorised order also has the flow
+	 * as its transaction ID and a paid date (set when it moved to processing),
+	 * and the capture's webhook must still complete it. An authorised order moved
+	 * by hand to a status the store adds is matched, so a capture made in the
+	 * PAY.JP dashboard does not complete it.
 	 *
 	 * @param WC_Order $order   Order the payment is for.
 	 * @param string   $flow_id PAY.JP Payment Flow ID.

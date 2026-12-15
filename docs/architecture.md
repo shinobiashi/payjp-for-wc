@@ -175,10 +175,13 @@ WooCommerce コアの `payment_complete()` はデフォルトで `cancelled` も
 同じフローのもう 1 つの経路（戻りと `payment_flow.succeeded` Webhook）が `payment_complete()` をもう一度呼び、
 支払い後の状態を当て直して `woocommerce_payment_complete` をもう一度発火させる。そのため 2 つの経路は、
 `is_payable_status()` の後に `Payjp_Settings::is_completed_by_flow( $order, $flow_id )` で止める
-（戻りは注文完了ページへ送り、Webhook は何もしない）。真になるのは、注文がストアの足した状態にあり、
-支払い日があり、取引 ID がこのフローのときだけ。`pending`・`failed`・`on-hold` の注文では常に偽にして、
-独自の状態の無いストアの動きを変えない（オーソリの注文は取引 ID がフローで、`processing` に移したときに
-支払い日も入るので、`on-hold` に戻ってからキャプチャーの Webhook が届いても確定させる必要がある）。
+（戻りは注文完了ページへ送り、Webhook は何もしない）。真になるのは、注文が `pending`・`failed`・`on-hold` 以外の
+状態にあり、支払い日があり、取引 ID がこのフローのとき。許可リストの後で呼ぶので、実際に当たるのはストアの足した状態だけ
+（前で呼ぶと、このフローで支払った `cancelled`・`processing` の注文にも当たり、#22・#23 の処理を飛ばす）。
+`pending`・`failed`・`on-hold` では偽にして、独自の状態の無いストアの動きを変えない（オーソリの注文は取引 ID がフローで、
+`processing` に移したときに支払い日も入るので、`on-hold` に戻ってからキャプチャーの Webhook が届いても確定させる必要がある）。
+オーソリの注文を管理者がストアの足した状態に手で移し、PAY.JP のダッシュボードでキャプチャーした場合は、Webhook が何もしない
+（プラグインのキャプチャーは `completed` への変更で動き、そこでは `is_paid()` が先に止める。`docs/review-backlog.md`）。
 
 独自の状態のうち `woocommerce_valid_order_statuses_for_payment` にだけあるものは、
 `process_payment()` が状態を確かめないので、課金してから戻りで拒否される（保存カードでは

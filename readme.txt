@@ -3,7 +3,7 @@ Contributors:      payjp4woocommerce
 Tags:              woocommerce, payment, payjp, paypay, checkout
 Requires at least: 6.9
 Tested up to:      7.1
-Stable tag:        1.0.1
+Stable tag:        1.0.2
 Requires PHP:      8.3
 WC requires at least: 9.0
 WC tested up to:   11.2.2
@@ -152,6 +152,16 @@ Yes. The plugin is compatible with WordPress multisite. Each site in the network
 
 == Changelog ==
 
+= 1.0.2 =
+* Fixed: Automatic subscription renewals failed when the card used for the first payment had not been saved. For an order that sets up an automatically renewing subscription, the card is now always saved, and checkout shows a notice instead of the save-card checkbox. For subscriptions bought before this update without a saved card, the card is saved at the next renewal. (#42)
+* Fixed: The card was not saved when the payment was confirmed before the customer returned to the store (by a webhook or the background check), or when the payment was authorized only. When saving the card for a subscription fails, an order note is now added to the order and the subscription. (#42)
+* Fixed: Orders in an unpaid status added by another plugin (for example, a quote plugin) were charged but not marked as paid. Such a status is now accepted when it is added to both of WooCommerce's payable status filters, `woocommerce_valid_order_statuses_for_payment` and `woocommerce_valid_order_statuses_for_payment_complete`. (#58)
+* Fixed: A renewal order that was cancelled, refunded or already paid could be charged and marked as paid if a renewal payment was started for it, for example by another plugin. Such orders are now left unchanged with an order note. (#53)
+* Fixed: An order cancelled while the plugin was waiting for PAY.JP (during a renewal payment, a payment with a saved card, the customer's return to the store, or the background check) could be marked as paid, undoing the cancellation. Such orders now stay cancelled. A renewal or saved-card payment charged for such an order is refunded, and the administrator is emailed if the refund fails. (#56)
+* Fixed: When an administrator retried a failed renewal payment and it failed again, the reason was not recorded. It is now added as an order note. (#47)
+* Changed: The webhook setup guide on the settings page now matches PAY.JP v2. No events need to be selected, and the token field is now called "Webhook Token", as shown in the PAY.JP dashboard ("発信元トークン"). (#43)
+* Changed: The External Services section of this readme now lists every case in which the plugin calls the PAY.JP API, loads payments.js, or sends the customer's email address to PAY.JP. (#44, #49)
+
 = 1.0.1 =
 * Added: A notice on the PAY.JP settings page now explains why the payment methods are unavailable when the store currency is not Japanese yen (JPY).
 * Fixed: Order totals were sent to PAY.JP without currency conversion, so a USD 100.00 order could be charged as ¥100. PAY.JP payment methods are now hidden at checkout, and payment is refused, when the store or order currency is not JPY.
@@ -175,6 +185,9 @@ Initial release.
 * Clean uninstall that removes all plugin options.
 
 == Upgrade Notice ==
+
+= 1.0.2 =
+Fixes automatic subscription renewals that failed because the card was not saved at the first payment, and stops renewal payments for orders that are cancelled or already paid. Recommended update.
 
 = 1.0.1 =
 PAY.JP supports only Japanese yen. Stores and orders in any other currency can no longer pay with PAY.JP, which stops a USD 100.00 order from being charged as ¥100. Recommended update.

@@ -149,6 +149,19 @@ WooCommerce コアの `payment_complete()` はデフォルトで `cancelled` も
 `$order->has_status( array( 'pending', 'failed', 'on-hold' ) )` の
 明示的な許可リストで守ること。
 
+定期購入の更新（`Payjp_Subscriptions::handle_scheduled_payment()`）は、メソッドの
+先頭でこの許可リストを確かめる。$0 の更新の分岐と PAY.JP へのリクエストより前なので、
+許可されない更新注文には課金も `payment_complete()` もしない。注文メモを残すだけで
+ステータスは変えない（`failed` にすると、最新の更新注文なら WooCommerce Subscriptions が
+更新の失敗として記録して定期購入を保留にし、定期の試行の最中でリトライが有効ならリトライの
+ルールも当てる）。WooCommerce Subscriptions の呼び出し元は、定期の更新と管理者の
+「Retry Renewal Payment」が `needs_payment()` を確かめた注文、自動リトライが直前に `pending` に
+戻した注文、早期更新が作ったばかりの `pending` の注文でしか呼ばないが、フック
+`woocommerce_scheduled_subscription_payment_payjp_card` は公開なので、他のプラグインが
+どの状態の注文でも発火できる（#53）。判定は先頭の 1 回だけでよい。課金成功後の
+`payment_complete()` は同じ注文オブジェクトに対して呼ぶので直前に確かめても結果は同じで、
+注文を読み直して止めると課金済みのまま未払いの注文が残る。
+
 ### 遅延 Webhook はステータスを変えず通知する（#23）
 
 `payment_flow.succeeded` / `payment_flow.amount_capturable_updated` が

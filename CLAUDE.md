@@ -68,7 +68,7 @@ vendor/bin/phpcbf --standard=phpcs.xml .
 vendor/bin/phpcs --standard=phpcs.xml .
 
 # 2. PHPStan（level 5、エラー 0 件）
-vendor/bin/phpstan analyse --memory-limit=1G
+vendor/bin/phpstan analyse --memory-limit=2G
 
 # 3. PHPUnit
 vendor/bin/phpunit

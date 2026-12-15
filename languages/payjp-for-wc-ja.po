@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PAY.JP for WooCommerce 1.0.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/payjp-for-wc\n"
-"POT-Creation-Date: 2026-12-13T09:28:23+00:00\n"
+"POT-Creation-Date: 2026-12-14T22:27:08+00:00\n"
 "PO-Revision-Date: 2026-09-11 00:00+0000\n"
 "Last-Translator: PAY, Inc. <payjp-woocommerce@binc.jp>\n"
 "Language-Team: Japanese <ja@li.org>\n"
@@ -342,8 +342,20 @@ msgstr ""
 "PAY.JP: ステータスポーリングで決済を確認できませんでした。この注文は通常の未"
 "払い注文の自動キャンセルの対象に戻ります。"
 
+#. translators: %s: Current status of the renewal order, e.g. Cancelled.
+#: includes/gateways/payjp/class-payjp-subscriptions.php:91
+#, php-format
+msgid ""
+"PAY.JP: This renewal payment was not processed because the order status is "
+"%s. Only renewal orders that are pending payment, failed or on hold are "
+"processed."
+msgstr ""
+"PAY.JP: 注文のステータスが「%s」のため、この更新の支払いは処理されませんでし"
+"た。処理するのは、ステータスが「支払い待ち」「失敗」「保留中」の更新注文だけ"
+"です。"
+
 #. translators: %s: Currency code of the renewal order, e.g. USD.
-#: includes/gateways/payjp/class-payjp-subscriptions.php:84
+#: includes/gateways/payjp/class-payjp-subscriptions.php:110
 #, php-format
 msgid ""
 "PAY.JP: This renewal was not charged because PAY.JP supports only Japanese "
@@ -352,11 +364,11 @@ msgstr ""
 "PAY.JP: PAY.JP は日本円（JPY）のみに対応しているため、この更新は課金されませ"
 "んでした。注文の通貨は %s です。"
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:101
+#: includes/gateways/payjp/class-payjp-subscriptions.php:127
 msgid "PAY.JP: No subscription found for this renewal order."
 msgstr "PAY.JP: この更新注文に対するサブスクリプションが見つかりません。"
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:113
+#: includes/gateways/payjp/class-payjp-subscriptions.php:139
 msgid ""
 "PAY.JP: No saved payment method found for this subscription. Please update "
 "the payment method."
@@ -365,7 +377,7 @@ msgstr ""
 "方法を更新してください。"
 
 #. translators: %s: error message from PAY.JP
-#: includes/gateways/payjp/class-payjp-subscriptions.php:134
+#: includes/gateways/payjp/class-payjp-subscriptions.php:160
 #, php-format
 msgid ""
 "PAY.JP: The saved card for this subscription could not be used. If this "
@@ -374,7 +386,7 @@ msgstr ""
 "PAY.JP: このサブスクリプションの保存済みカードを使えませんでした。繰り返し発"
 "生する場合は、お客様に支払い方法の更新を依頼してください。エラー: %s"
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:150
+#: includes/gateways/payjp/class-payjp-subscriptions.php:176
 msgid ""
 "PAY.JP: The card for this subscription had not been saved to the customer's "
 "PAY.JP account. It was saved before this renewal was charged, and now "
@@ -384,11 +396,11 @@ msgstr ""
 "れていませんでした。この更新の課金前に保存したため、お客様の保存済みの支払い"
 "方法に表示されるようになりました。"
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:188
+#: includes/gateways/payjp/class-payjp-subscriptions.php:216
 msgid "PAY.JP: Renewal payment failed or requires additional authentication."
 msgstr "PAY.JP: 更新支払いが失敗したか、追加認証が必要です。"
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:243
+#: includes/gateways/payjp/class-payjp-subscriptions.php:294
 msgid ""
 "Your card will be saved to your account so that subscription renewals can be "
 "charged automatically."

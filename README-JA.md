@@ -251,7 +251,7 @@ vendor/bin/phpcs --standard=phpcs.xml .
 ### PHPStan（静的解析 level 5）
 
 ```bash
-vendor/bin/phpstan analyse --memory-limit=1G
+vendor/bin/phpstan analyse --memory-limit=2G
 ```
 
 エラーが **0 件** であることを確認してください。
@@ -335,7 +335,7 @@ PAY.JP ダッシュボード → **Webhooks** → **テスト送信** からイ�
 4. 品質チェックを実行し、すべてパスさせる:
    ```bash
    vendor/bin/phpcs --standard=phpcs.xml .
-   vendor/bin/phpstan analyse --memory-limit=1G
+   vendor/bin/phpstan analyse --memory-limit=2G
    vendor/bin/phpunit
    npm run lint:js
    npm run lint:css

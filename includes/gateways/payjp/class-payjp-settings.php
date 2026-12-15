@@ -150,9 +150,12 @@ class Payjp_Settings {
 	 * pending, failed or on hold, has a paid date and has the flow as its
 	 * transaction ID.
 	 *
-	 * Call it only after is_payable_status(), which leaves the statuses a store
-	 * adds to both payment filters. Called before it, a cancelled or processing
-	 * order paid with this flow would match too, and skip the checks for those.
+	 * Before a request to PAY.JP, call it only after is_payable_status(), which
+	 * leaves the statuses a store adds to both payment filters. Called before it,
+	 * a cancelled or processing order paid with this flow would match too, and
+	 * skip the checks for those. After the request, on the order read again with
+	 * reload_order(), the return URL and the poller call it first: an order this
+	 * flow completed meanwhile must be kept, not released (#56).
 	 *
 	 * A store can make payment_complete() move the order to a status it adds to
 	 * both payment filters. is_paid() does not count that status, so the other

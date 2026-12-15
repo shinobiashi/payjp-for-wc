@@ -378,6 +378,13 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			exit;
 		}
 
+		// The webhook or an earlier visit may already have completed the order
+		// with this flow while leaving it in a status is_paid() does not count (#58).
+		if ( Payjp_Settings::is_completed_by_flow( $order, $flow_id ) ) {
+			wp_safe_redirect( $order->get_checkout_order_received_url() );
+			exit;
+		}
+
 		$order_id = $order->get_id();  // verified against $url_order_id; use typed int from WC_Order.
 		$logger   = $this->get_logger();
 

@@ -170,6 +170,21 @@ WooCommerce コアの `payment_complete()` はデフォルトで `cancelled` も
 オーソリの Webhook が戻りより先に届くと誤った通知が出る、PayPay の Webhook が届かないと
 ポーリングで救済されない、という食い違いが残る（`docs/review-backlog.md`）。
 
+規則 2 で受け付けた状態には、`payment_complete()` が移す先の状態（`woocommerce_payment_complete_order_status`
+でストアが変えたもの）もなりうる。その状態は `wc_get_is_paid_statuses()` に無ければ `is_paid()` が数えないので、
+同じフローのもう 1 つの経路（戻りと `payment_flow.succeeded` Webhook）が `payment_complete()` をもう一度呼び、
+支払い後の状態を当て直して `woocommerce_payment_complete` をもう一度発火させる。そのため 2 つの経路は、
+`is_payable_status()` の後に `Payjp_Settings::is_completed_by_flow( $order, $flow_id )` で止める
+（戻りは注文完了ページへ送り、Webhook は何もしない）。真になるのは、注文がストアの足した状態にあり、
+支払い日があり、取引 ID がこのフローのときだけ。`pending`・`failed`・`on-hold` の注文では常に偽にして、
+独自の状態の無いストアの動きを変えない（オーソリの注文は取引 ID がフローで、`processing` に移したときに
+支払い日も入るので、`on-hold` に戻ってからキャプチャーの Webhook が届いても確定させる必要がある）。
+
+独自の状態のうち `woocommerce_valid_order_statuses_for_payment` にだけあるものは、
+`process_payment()` が状態を確かめないので、課金してから戻りで拒否される（保存カードでは
+`payment_complete()` が何もせず、未払いのまま注文完了ページへ進む）。#58 の範囲外として
+`docs/review-backlog.md` に送ってある。
+
 定期購入の更新（`Payjp_Subscriptions::handle_scheduled_payment()`）は、メソッドの
 先頭でこの許可リストを確かめる。$0 の更新の分岐と PAY.JP へのリクエストより前なので、
 許可されない更新注文には課金も `payment_complete()` もしない。注文メモを残すだけで

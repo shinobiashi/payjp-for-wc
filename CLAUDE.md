@@ -137,6 +137,8 @@ npm run lint:css     # CSS lint
    `…_for_payment_complete` の**両方**に入る状態を足し、閉じた・支払い済み・下書き（`checkout-draft`。WC Blocks が
    必ずフィルターに足す）の状態を除いたもの。後者に無い状態は `payment_complete()` が何も変えないので、受け付けると
    課金済みの注文が未払いのまま残り、#23 の通知も出なくなる（#58 の教訓）。
+   ストアの足した状態は `is_paid()` が数えないことがあるので、戻りと Webhook は `Payjp_Settings::is_completed_by_flow()` で
+   同じフローの二度目の確定を止める（`pending`・`failed`・`on-hold` では偽。オーソリの注文のキャプチャーを止めない）。
    更新の課金（`handle_scheduled_payment()`）も、フックが公開なので先頭で守る。止めた注文は状態を変えず、メモだけ残す（#53）。
    確かめてから課金する形は排他にならない（課金中のキャンセルは #56、同時の課金は #57）
 6. **遅延 Webhook はステータスを変えず通知する**: 確定済み注文への `succeeded` /

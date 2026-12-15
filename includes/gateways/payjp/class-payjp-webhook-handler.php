@@ -190,6 +190,12 @@ class Payjp_Webhook_Handler {
 			return;
 		}
 
+		// The return URL may already have completed the order with this flow
+		// while leaving it in a status is_paid() does not count (#58).
+		if ( Payjp_Settings::is_completed_by_flow( $order, $flow_id ) ) {
+			return;
+		}
+
 		$order->payment_complete( $flow_id );
 		$order->add_order_note( __( 'PAY.JP: Payment confirmed via webhook.', 'payjp-for-wc' ) );
 		if ( class_exists( 'Payjp_Pending_Payment_Monitor' ) ) {

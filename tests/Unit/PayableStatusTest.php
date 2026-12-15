@@ -250,4 +250,46 @@ class PayableStatusTest extends TestCase {
 	public function custom_status_without_the_filters_is_not_payable(): void {
 		$this->assertFalse( Payjp_Settings::is_payable_status( $this->order( 'quote-accepted' ) ) );
 	}
+
+	/**
+	 * Orders by status, transaction ID and paid date, and whether pflw_1 already
+	 * completed them into a status the store added.
+	 *
+	 * @return array<string, array{string, string, bool, string, bool}>
+	 */
+	public static function completed_by_flow_provider(): array {
+		return [
+			'store status, paid with this flow'  => [ 'partial-payment', 'pflw_1', true, 'pflw_1', true ],
+			// A flow that failed once and succeeds on a retry (#30) has no paid date.
+			'store status, this flow, not paid'  => [ 'partial-payment', 'pflw_1', false, 'pflw_1', false ],
+			'store status, paid with other flow' => [ 'partial-payment', 'pflw_0', true, 'pflw_1', false ],
+			'store status, no transaction ID'    => [ 'partial-payment', '', true, 'pflw_1', false ],
+			'empty flow ID matches no one'       => [ 'partial-payment', '', true, '', false ],
+			// An authorised order moved to processing and back has both, and its
+			// capture must still complete it.
+			'on hold, paid with this flow'       => [ 'on-hold', 'pflw_1', true, 'pflw_1', false ],
+			'pending, paid with this flow'       => [ 'pending', 'pflw_1', true, 'pflw_1', false ],
+			'failed, paid with this flow'        => [ 'failed', 'pflw_1', true, 'pflw_1', false ],
+		];
+	}
+
+	/**
+	 * Only an order this flow already completed into a status the store added
+	 * counts (#58).
+	 *
+	 * @param string $status         Order status without the wc- prefix.
+	 * @param string $transaction_id Transaction ID of the order.
+	 * @param bool   $paid           Whether the order has a paid date.
+	 * @param string $flow_id        Payment Flow ID being settled.
+	 * @param bool   $expected       Expected result.
+	 */
+	#[Test]
+	#[DataProvider( 'completed_by_flow_provider' )]
+	public function completed_by_flow_needs_a_store_status_this_flow_and_a_paid_date( string $status, string $transaction_id, bool $paid, string $flow_id, bool $expected ): void {
+		$order = $this->order( $status );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( $transaction_id );
+		$order->shouldReceive( 'get_date_paid' )->andReturn( $paid ? new \DateTimeImmutable() : null );
+
+		$this->assertSame( $expected, Payjp_Settings::is_completed_by_flow( $order, $flow_id ) );
+	}
 }

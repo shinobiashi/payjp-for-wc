@@ -146,8 +146,29 @@ WooCommerce コアの `payment_complete()` はデフォルトで `cancelled` も
 `cancel_payment_flow()` による自動返金後も PAY.JP の Payment Flow
 ステータス自体は `succeeded` のまま変わらないため、この穴は悪用可能
 （#22）。`payment_complete()` を呼ぶ前は必ず
-`$order->has_status( array( 'pending', 'failed', 'on-hold' ) )` の
-明示的な許可リストで守ること。
+`Payjp_Settings::is_payable_status( $order )` の許可リストで守ること。
+許可リストは `Payjp_Settings::get_payable_statuses()` が次の 3 つの規則で作る（#58）。
+
+1. `pending`・`failed`・`on-hold` は常に含める。フィルターが外しても今の動きを狭めない
+   （`failed` は「失敗のあと再試行で成功」の Webhook に要る。#30）
+2. ストアが独自に足した状態は、WooCommerce の 2 つのフィルターの両方に入っているときだけ足す。
+   `WC_Order::needs_payment()` が読む `woocommerce_valid_order_statuses_for_payment` と、
+   `WC_Order::payment_complete()` が読む `woocommerce_valid_order_statuses_for_payment_complete` で、
+   どちらにも WC と同じ既定値と注文を渡す。見積もり系のプラグインなどが独自の支払い待ちの状態を
+   足すストアでも、その注文の支払いを確定できる。片方にしか無い状態は #58 の前と同じく拒否する。
+   `payment_complete()` は後者に無い状態の注文を何も変えないので、受け付けると課金済みの注文が
+   未払いのまま残り、遅延 Webhook の通知（#23）も出なくなる（wp-env で確認）。配列でない値と、
+   文字列でない要素は捨てる
+3. `cancelled`・`refunded`・`processing`・`completed`・`checkout-draft`・`trash` は、フィルターが
+   何を返しても除く。`checkout-draft` は WooCommerce Blocks の `DraftOrders` が両方のフィルターに
+   優先度 999 で必ず足すので、除かないと独自の状態が無いストアでも下書き注文が許可に入る
+
+このヘルパーを使うのは `handle_return()`・`payment_flow.succeeded` Webhook・
+`handle_scheduled_payment()` の 3 経路。`payment_flow.amount_capturable_updated` Webhook と
+`Payjp_Pending_Payment_Monitor::poll_flow()` は `pending`・`on-hold` の固定値のままにしている
+（`failed` を含まない別の規則。#23 の自動 void、#25 のポーリング）。独自の状態の注文では、
+オーソリの Webhook が戻りより先に届くと誤った通知が出る、PayPay の Webhook が届かないと
+ポーリングで救済されない、という食い違いが残る（`docs/review-backlog.md`）。
 
 定期購入の更新（`Payjp_Subscriptions::handle_scheduled_payment()`）は、メソッドの
 先頭でこの許可リストを確かめる。$0 の更新の分岐と PAY.JP へのリクエストより前なので、
@@ -158,7 +179,10 @@ WooCommerce コアの `payment_complete()` はデフォルトで `cancelled` も
 「Retry Renewal Payment」が `needs_payment()` を確かめた注文、自動リトライが直前に `pending` に
 戻した注文、早期更新が作ったばかりの `pending` の注文でしか呼ばないが、フック
 `woocommerce_scheduled_subscription_payment_payjp_card` は公開なので、他のプラグインが
-どの状態の注文でも発火できる（#53）。判定は先頭の 1 回だけでよい。課金成功後の
+どの状態の注文でも発火できる（#53）。`needs_payment()` はフィルターを読むので、独自の
+支払い待ちの状態の更新注文も管理者の操作で届く。これも上の規則 2 で受け付ける（#58。
+`payment_complete` 側のフィルターに無い状態は、課金の前に拒否する）。
+判定は先頭の 1 回だけでよい。課金成功後の
 `payment_complete()` は同じ注文オブジェクトに対して呼ぶので直前に確かめても結果は同じで、
 注文を読み直して止めると課金済みのまま未払いの注文が残る。
 

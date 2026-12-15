@@ -133,7 +133,9 @@ npm run lint:css     # CSS lint
    切り替え許可時は `_payjp_*` メタと **`transaction_id` の両方**をクリアする
 5. **`payment_complete()` のステータス許可リストガード**: WC コアは `cancelled` からの
    payment_complete を許すため、呼ぶ前に必ず
-   `$order->has_status( array( 'pending', 'failed', 'on-hold' ) )` で守る（#22 の教訓）
+   `$order->has_status( array( 'pending', 'failed', 'on-hold' ) )` で守る（#22 の教訓）。
+   更新の課金（`handle_scheduled_payment()`）も、フックが公開なので先頭で守る。止めた注文は状態を変えず、メモだけ残す（#53）。
+   確かめてから課金する形は排他にならない（課金中のキャンセルは #56、同時の課金は #57）
 6. **遅延 Webhook はステータスを変えず通知する**: 確定済み注文への `succeeded` /
    `amount_capturable_updated` 到着時は `processing`/`refunded` へ遷移させず、
    注文メモ + 管理者メール（`Payjp_Admin_Notifier`）+ ログで可視化する（#23 の教訓）

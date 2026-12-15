@@ -470,6 +470,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		// Read again after the charge (#56): unchanged.
 		$order->shouldReceive( 'get_id' )->andReturn( 5 )->byDefault();
 		$order->shouldReceive( 'read_meta_data' )->byDefault();
+		$order->shouldReceive( 'delete_meta_data' )->byDefault();
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 		return $order;
 	}
@@ -744,6 +745,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		$order->shouldReceive( 'save' );
 		// Read again after PAY.JP is asked (#56): unchanged.
 		$order->shouldReceive( 'read_meta_data' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 		Payjp_Pending_Payment_Monitor::set_api_factory( static fn( string $key ) => new Payjp_API( $key ) );
 		return $order;

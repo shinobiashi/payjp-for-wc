@@ -13,6 +13,8 @@
 
 namespace Payjp\Tests\Unit;
 
+use Automattic\WooCommerce\Caches\OrderCache;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use Brain\Monkey;
 use Brain\Monkey\Functions;
 use Mockery;
@@ -54,6 +56,7 @@ class ReloadOrderTest extends TestCase {
 		Functions\when( 'get_user_meta' )->justReturn( 'cus_1' );
 		Functions\when( 'wcs_order_contains_subscription' )->justReturn( false );
 		Functions\when( 'wcs_is_manual_renewal_required' )->justReturn( false );
+		Functions\when( 'as_unschedule_action' )->justReturn( 0 );
 		Functions\when( 'wc_get_order_status_name' )->alias( static fn( string $status ): string => ucfirst( $status ) );
 		Functions\when( 'get_option' )->justReturn(
 			[
@@ -70,6 +73,7 @@ class ReloadOrderTest extends TestCase {
 
 	protected function tearDown(): void {
 		unset( $_POST['wc-payjp_card-payment-token'] );
+		OrderUtil::reset();
 		Payjp_Settings::flush_cache();
 		Monkey\tearDown();
 		parent::tearDown();
@@ -92,6 +96,59 @@ class ReloadOrderTest extends TestCase {
 		Functions\expect( 'wc_get_order' )->once()->with( 12 )->andReturn( $stored );
 
 		$this->assertSame( $stored, Payjp_Settings::reload_order( $loaded ) );
+	}
+
+	/**
+	 * With HPOS, the copies in WooCommerce's order cache and in the HPOS data
+	 * store's cache are dropped before the order is read: wc_get_order() alone
+	 * returns them, with the status the order had earlier in the request.
+	 */
+	#[Test]
+	public function reload_order_drops_the_order_from_the_hpos_caches_before_reading_it(): void {
+		OrderUtil::$orders_cache = true;
+		OrderUtil::$hpos         = true;
+		$cache                   = new OrderCache();
+		$container               = Mockery::mock();
+		$container->shouldReceive( 'get' )->with( OrderCache::class )->andReturn( $cache );
+		Functions\when( 'wc_get_container' )->justReturn( $container );
+		$data_store = new class() {
+			/**
+			 * Order IDs passed to clear_cached_data().
+			 *
+			 * @var array<int, array<int, int>>
+			 */
+			public array $cleared = [];
+
+			public function get_current_class_name(): string {
+				return static::class;
+			}
+
+			/**
+			 * @param array<int, int> $order_ids Order IDs.
+			 * @return array<int, bool>
+			 */
+			public function clear_cached_data( array $order_ids ): array {
+				$this->cleared[] = $order_ids;
+				return [];
+			}
+		};
+
+		$loaded = Mockery::mock( WC_Order::class );
+		$loaded->shouldReceive( 'get_id' )->andReturn( 12 );
+		$loaded->shouldReceive( 'get_data_store' )->andReturn( $data_store );
+		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
+		Functions\expect( 'clean_post_cache' )->once()->with( 12 );
+		$seen_at_read = null;
+		Functions\when( 'wc_get_order' )->alias(
+			static function () use ( &$seen_at_read, $cache, $data_store, $stored ) {
+				$seen_at_read = [ $cache->removed, $data_store->cleared ];
+				return $stored;
+			}
+		);
+
+		$this->assertSame( $stored, Payjp_Settings::reload_order( $loaded ) );
+		$this->assertSame( [ [ 12 ], [ [ 12 ] ] ], $seen_at_read );
 	}
 
 	/**
@@ -257,8 +314,11 @@ class ReloadOrderTest extends TestCase {
 		$stored->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_payment_method', 'card' );
 		$stored->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_capture_method', 'automatic' );
 		$stored->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_flow_livemode', '0' );
-		$stored->shouldReceive( 'save' )->once();
+		// Once with the flow, and once more by Payjp_Pending_Payment_Monitor::clear() (CLAUDE.md decision 8).
+		$stored->shouldReceive( 'save' )->twice();
 		$stored->shouldReceive( 'payment_complete' )->once()->with( 'pflw_t' );
+		$stored->shouldReceive( 'delete_meta_data' )->once()->with( '_payjp_awaiting_webhook' );
+		$stored->shouldReceive( 'delete_meta_data' )->once()->with( '_payjp_flow_poll_attempts' );
 		$stored->shouldNotReceive( 'add_order_note' );
 		$this->charged_with_saved_card( $stored );
 		$gateway = $this->gateway();

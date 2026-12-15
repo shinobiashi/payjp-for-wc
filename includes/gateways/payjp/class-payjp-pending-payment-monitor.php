@@ -226,7 +226,11 @@ class Payjp_Pending_Payment_Monitor {
 			}
 			$order = $stored;
 
-			if ( $order->is_paid() ) {
+			// Completed meanwhile, by the webhook or the return URL. Completion by
+			// this flow is looked at before the payable statuses, as in
+			// handle_return(): a status the store adds after payment can be neither
+			// paid nor payable, and releasing the flow would refund the payment.
+			if ( $order->is_paid() || Payjp_Settings::is_completed_by_flow( $order, $flow_id ) ) {
 				self::clear( $order );
 				return;
 			}

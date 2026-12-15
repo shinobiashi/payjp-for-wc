@@ -455,6 +455,8 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			}
 			$stored->save();
 			$stored->payment_complete( $flow_id );
+			// An earlier PayPay attempt can have left the order under watch.
+			Payjp_Pending_Payment_Monitor::clear( $stored );
 			$this->after_payment_complete( $stored, $flow );
 			return array(
 				'result'   => 'success',

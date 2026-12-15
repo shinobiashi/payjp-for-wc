@@ -64,6 +64,7 @@ class PendingPaymentMonitorTest extends TestCase {
 		);
 		// Read again after PAY.JP is asked (#56): unchanged unless a test says otherwise.
 		$order->shouldReceive( 'read_meta_data' )->byDefault();
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_poll' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_flow_livemode' )->andReturn( $livemode );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_flow_poll_attempts' )->andReturn( $attempts );
@@ -497,6 +498,7 @@ class PendingPaymentMonitorTest extends TestCase {
 		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
 		$stored->shouldReceive( 'is_paid' )->andReturn( $paid );
 		$stored->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_paypay' );
+		$stored->shouldReceive( 'get_transaction_id' )->andReturn( '' )->byDefault();
 		$stored->shouldReceive( 'has_status' )->andReturnUsing(
 			static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true )
 		);
@@ -582,6 +584,26 @@ class PendingPaymentMonitorTest extends TestCase {
 	#[DataProvider( 'confirmed_flow_provider' )]
 	public function poll_flow_leaves_an_order_failed_meanwhile_to_the_webhook( string $flow_status ): void {
 		$this->order_changed_while_polled( $flow_status, 'failed' );
+		$gateway = Mockery::mock( \WC_Gateway_Payjp_Paypay::class );
+		$gateway->shouldNotReceive( 'release_flow_of_closed_order' );
+		$this->gateways_answer( $gateway );
+
+		Payjp_Pending_Payment_Monitor::poll_flow( 42 );
+	}
+
+	/**
+	 * The webhook completed the order with this flow while it was polled, into
+	 * a status the store adds that is neither paid nor payable: the poller only
+	 * clears it, and does not release (refund) the payment.
+	 *
+	 * @param string $flow_status Status PAY.JP reports.
+	 */
+	#[Test]
+	#[DataProvider( 'confirmed_flow_provider' )]
+	public function poll_flow_only_clears_an_order_completed_by_this_flow_into_a_store_status( string $flow_status ): void {
+		$stored = $this->order_changed_while_polled( $flow_status, 'awaiting-shipment' );
+		$stored->shouldReceive( 'get_transaction_id' )->andReturn( 'pflw_poll' );
+		$stored->shouldReceive( 'get_date_paid' )->andReturn( new \DateTimeImmutable() );
 		$gateway = Mockery::mock( \WC_Gateway_Payjp_Paypay::class );
 		$gateway->shouldNotReceive( 'release_flow_of_closed_order' );
 		$this->gateways_answer( $gateway );

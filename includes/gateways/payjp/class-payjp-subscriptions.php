@@ -242,6 +242,9 @@ class Payjp_Subscriptions {
 			$stored->update_meta_data( '_payjp_capture_method', 'automatic' );
 			$stored->save();
 			$stored->payment_complete( $flow_id );
+			// An earlier payment attempt on the order-pay page can have left the
+			// renewal under watch.
+			Payjp_Pending_Payment_Monitor::clear( $stored );
 			return;
 		}
 

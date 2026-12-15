@@ -59,6 +59,7 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 		);
 		Functions\when( 'get_user_meta' )->justReturn( 'cus_1' );
 		Functions\when( 'clean_post_cache' )->justReturn();
+		Functions\when( 'as_unschedule_action' )->justReturn( 0 );
 		Functions\when( 'wc_get_order_status_name' )->alias(
 			static fn( string $status ): string => ucwords( str_replace( '-', ' ', $status ) )
 		);
@@ -95,6 +96,8 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 		// Read again after the charge (#56): unchanged unless a test says otherwise.
 		$order->shouldReceive( 'get_id' )->andReturn( 5 )->byDefault();
 		$order->shouldReceive( 'read_meta_data' )->byDefault();
+		// Payjp_Pending_Payment_Monitor::clear() after the renewal is completed.
+		$order->shouldReceive( 'delete_meta_data' )->byDefault();
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 		return $order;
 	}
@@ -529,12 +532,23 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 		$stored->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$stored->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_payment_flow_id', 'pflw_r' );
 		$stored->shouldReceive( 'update_meta_data' );
-		$stored->shouldReceive( 'save' )->once();
+		// Once with the flow, and once more by Payjp_Pending_Payment_Monitor::clear() (CLAUDE.md decision 8).
+		$stored->shouldReceive( 'save' )->twice();
 		$stored->shouldReceive( 'payment_complete' )->once()->with( 'pflw_r' );
+		$stored->shouldReceive( 'delete_meta_data' )->once()->with( '_payjp_awaiting_webhook' );
+		$stored->shouldReceive( 'delete_meta_data' )->once()->with( '_payjp_flow_poll_attempts' );
+		$unscheduled = [];
+		Functions\when( 'as_unschedule_action' )->alias(
+			static function ( ...$args ) use ( &$unscheduled ) {
+				$unscheduled[] = $args;
+				return 0;
+			}
+		);
 		Functions\when( 'wc_get_order' )->justReturn( $stored );
 
 		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
 
 		$this->assertSame( [ '/payment_flows' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+		$this->assertSame( [ [ 'payjp_for_wc_poll_flow', [ 'order_id' => 5 ], 'payjp-for-wc' ] ], $unscheduled );
 	}
 }

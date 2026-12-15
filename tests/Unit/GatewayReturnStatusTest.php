@@ -244,6 +244,7 @@ class GatewayReturnStatusTest extends TestCase {
 			static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true )
 		);
 		$stored->shouldReceive( 'get_checkout_order_received_url' )->andReturn( self::RECEIVED_URL );
+		$stored->shouldReceive( 'get_transaction_id' )->andReturn( '' )->byDefault();
 		$stored->shouldNotReceive( 'payment_complete' );
 		$stored->shouldNotReceive( 'update_status' );
 		$stored->shouldNotReceive( 'set_transaction_id' );
@@ -405,5 +406,37 @@ class GatewayReturnStatusTest extends TestCase {
 		Functions\expect( 'wc_add_notice' )->once()->with( 'This order can no longer be paid.', 'error' );
 
 		$this->assertSame( self::CHECKOUT_URL, $this->redirect_target() );
+	}
+
+	/**
+	 * The webhook completed the order with this flow while the return URL
+	 * fetched it, and payment_complete() moved it to a status the store adds that
+	 * is neither paid nor payable. The payment belongs to the order: the customer
+	 * sees the order-received page, and the flow is not released (refunded).
+	 *
+	 * @param string $flow_status Status PAY.JP reports.
+	 */
+	#[Test]
+	#[DataProvider( 'confirmed_flow_provider' )]
+	public function order_completed_by_this_flow_into_a_store_status_is_not_released( string $flow_status ): void {
+		$order = $this->order_in( 'pending' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
+		$order->shouldNotReceive( 'payment_complete' );
+		$stored = $this->stored_as( 'awaiting-shipment' );
+		$stored->shouldReceive( 'get_transaction_id' )->andReturn( 'pflw_r' );
+		$stored->shouldReceive( 'get_date_paid' )->andReturn( new \DateTimeImmutable() );
+		$stored->shouldNotReceive( 'add_order_note' );
+		$this->changes_to( $order, $stored );
+		$this->api->shouldReceive( 'get' )->once()->andReturn(
+			[
+				'id'     => 'pflw_r',
+				'status' => $flow_status,
+			]
+		);
+		$this->gateway->shouldNotReceive( 'cancel_order' );
+		$this->gateway->shouldNotReceive( 'after_payment_complete' );
+		Functions\expect( 'wc_add_notice' )->never();
+
+		$this->assertSame( self::RECEIVED_URL, $this->redirect_target() );
 	}
 }

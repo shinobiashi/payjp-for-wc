@@ -203,11 +203,13 @@ class Payjp_Settings {
 			}
 
 			// HPOS data caching, an opt-in feature, keeps the order data in a cache
-			// group of its own. The HPOS data store clears it, and does nothing
-			// while the feature is off; the posts data store has no such cache.
-			$data_store = $order->get_data_store();
-			if ( method_exists( $data_store->get_current_class_name(), 'clear_cached_data' ) ) {
-				call_user_func( array( $data_store, 'clear_cached_data' ), array( $order_id ) );
+			// group of its own. Only the HPOS data store has it; it clears it, and
+			// does nothing while the feature is off.
+			if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+				$data_store = $order->get_data_store();
+				if ( method_exists( $data_store->get_current_class_name(), 'clear_cached_data' ) ) {
+					call_user_func( array( $data_store, 'clear_cached_data' ), array( $order_id ) );
+				}
 			}
 		}
 

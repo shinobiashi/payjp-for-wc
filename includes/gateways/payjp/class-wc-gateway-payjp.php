@@ -413,8 +413,12 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			}
 			$order = $stored;
 
-			// The webhook completed the order while PAY.JP was asked.
-			if ( $order->is_paid() ) {
+			// The webhook completed the order while PAY.JP was asked. Unlike the
+			// checks above, completion by this flow is looked at before the
+			// payable statuses: payment_complete() can move the order to a status
+			// the store adds that is neither paid nor payable, and releasing the
+			// flow of such an order would refund a payment it took.
+			if ( $order->is_paid() || Payjp_Settings::is_completed_by_flow( $order, $flow_id ) ) {
 				wp_safe_redirect( $order->get_checkout_order_received_url() );
 				exit;
 			}
@@ -423,11 +427,6 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 				$this->release_flow_of_closed_order( $order, $flow_id );
 				wc_add_notice( __( 'This order can no longer be paid.', 'payjp-for-wc' ), 'error' );
 				wp_safe_redirect( wc_get_checkout_url() );
-				exit;
-			}
-
-			if ( Payjp_Settings::is_completed_by_flow( $order, $flow_id ) ) {
-				wp_safe_redirect( $order->get_checkout_order_received_url() );
 				exit;
 			}
 		}
@@ -519,10 +518,12 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	 * flow as succeeded or authorised but the order, read again, is neither paid
 	 * nor payable. The order is not completed. A cancelled order is left to its
 	 * cancellation: cancel_order() ran on woocommerce_order_status_cancelled and
-	 * cancelled or refunded this flow (#24), and running it again here could send
-	 * a second refund while that one is in progress. Any other status (refunded
-	 * or trashed by hand, or a status the store adds) has no such hook, so the
-	 * same cancellation or refund runs here.
+	 * tried to cancel or refund this flow (#24), and running it again here could
+	 * send a second refund while that one is in progress. Any other status
+	 * (refunded or trashed by hand, or a status the store adds) has no such hook,
+	 * so the same cancellation or refund runs here. The note does not state the
+	 * result: the cancellation can end without cancelling or refunding (CLAUDE.md
+	 * decision 7).
 	 *
 	 * @param WC_Order $order   The order as stored now.
 	 * @param string   $flow_id PAY.JP Payment Flow ID of the order.
@@ -534,12 +535,12 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			$cancelled
 				? sprintf(
 					/* translators: %s: PAY.JP Payment Flow ID. */
-					__( 'PAY.JP: The payment was confirmed after the order was cancelled, so the order was not completed. The cancellation of the order cancels or refunds the payment; its notes show the result. (Payment Flow ID: %s)', 'payjp-for-wc' ),
+					__( 'PAY.JP: The payment was confirmed after the order was cancelled, so the order was not completed. The cancellation of the order tries to cancel or refund the payment: check the notes for the result, and if it was neither cancelled nor refunded, refund it on the PAY.JP dashboard. (Payment Flow ID: %s)', 'payjp-for-wc' ),
 					esc_html( $flow_id )
 				)
 				: sprintf(
 					/* translators: 1: Current status of the order, e.g. Refunded. 2: PAY.JP Payment Flow ID. */
-					__( 'PAY.JP: The payment was confirmed after the order status changed to %1$s, so the order was not completed. The payment is cancelled or refunded next; the notes that follow show the result. (Payment Flow ID: %2$s)', 'payjp-for-wc' ),
+					__( 'PAY.JP: The payment was confirmed after the order status changed to %1$s, so the order was not completed. Cancelling or refunding the payment is tried next: check the notes that follow for the result, and if it was neither cancelled nor refunded, refund it on the PAY.JP dashboard. (Payment Flow ID: %2$s)', 'payjp-for-wc' ),
 					esc_html( wc_get_order_status_name( $order->get_status() ) ),
 					esc_html( $flow_id )
 				)

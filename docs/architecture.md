@@ -253,10 +253,10 @@ API の呼び出しは無いので、窓は短い。Webhook の確定も同じ�
 | | 戻り: このフローで確定済み（`is_completed_by_flow()`） | 注文完了ページへ送る |
 | | ポーリング: `pending`・`on-hold` 以外（`failed`、ストアの足した状態） | 確定せず `clear()` する。先頭の判定と同じく、Webhook に任せる |
 | | それ以外 | 読み直した注文で確定する |
-| 更新・保存カード（`confirm:true` の課金が `succeeded`） | 読めない、支払い待ちでない、別の決済で確定済み（`is_completed_by_flow()` を注文の取引 ID で） | 確定せず、`WC_Gateway_Payjp::refund_unapplied_payment()` でこのフローを返金する。保存カードは、注文が支払い済みなら注文完了ページへ送り、それ以外は失敗を返して「This order can no longer be paid.」を出す |
+| 更新・保存カード（`confirm:true` の課金が `succeeded`。保存カードのそれ以外の結果、手動キャプチャーの `requires_capture` などは、このリクエストでは確定せずに order-pay ページへ送る） | 読めない、支払い待ちでない、別の決済で確定済み（`is_completed_by_flow()` を注文の取引 ID で） | 確定せず、`WC_Gateway_Payjp::refund_unapplied_payment()` でこのフローを返金する。保存カードは、注文が支払い済みなら注文完了ページへ送り、それ以外は失敗を返して「This order can no longer be paid.」を出す |
 | | それ以外 | 読み直した注文にフローのメタ（保存カードは支払い方法も）を書いて確定する |
 
-`release_flow_of_closed_order()` は、注文メモとログを残してから、次のように分ける。
+`release_flow_of_closed_order()` は、注文メモとログを残してから、次のように分ける。返金できたかどうかはキャンセルの処理が自分のメモに書くので、このメモは結果を言い切らない（`cancel_payment_flow()` は、フローの取得に失敗すると何もせずに戻る。決定 7）。
 
 - `cancelled` の注文には何もしない。キャンセルのフック（`cancel_order()` → `cancel_payment_flow()`）が、このフローを
   void か返金している（#24）。ここでもう一度呼ぶと、フックの返金の最中に二度目の返金を送りうる

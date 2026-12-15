@@ -363,6 +363,11 @@ class CurrencyCheckTest extends TestCase {
 		$order->shouldReceive( 'save' );
 		$order->shouldReceive( 'payment_complete' )->once()->with( 'pflw_1' );
 		$order->shouldNotReceive( 'update_status' );
+		// Read again after the charge (#56): unchanged.
+		$order->shouldReceive( 'get_id' )->andReturn( 5 );
+		$order->shouldReceive( 'read_meta_data' );
+		Functions\when( 'clean_post_cache' )->justReturn();
+		Functions\when( 'wc_get_order' )->justReturn( $order );
 
 		Payjp_API::$post_response = [
 			'id'     => 'pflw_1',

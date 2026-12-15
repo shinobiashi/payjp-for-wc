@@ -8,6 +8,9 @@
 
 defined( 'ABSPATH' ) || exit;
 
+use Automattic\WooCommerce\Caches\OrderCache;
+use Automattic\WooCommerce\Utilities\OrderUtil;
+
 if ( class_exists( 'Payjp_Settings' ) ) {
 	return;
 }
@@ -171,6 +174,51 @@ class Payjp_Settings {
 			&& $flow_id === $order->get_transaction_id()
 			&& null !== $order->get_date_paid()
 			&& ! $order->has_status( self::ALWAYS_PAYABLE_STATUSES );
+	}
+
+	/**
+	 * Read the order again as it is stored now, past the copies this request holds.
+	 *
+	 * Call it after a PAY.JP request and before completing the order with its
+	 * result (#56). Another request can change the order while PAY.JP is asked,
+	 * as when an administrator cancels it, and wc_get_order() alone does not show
+	 * that change: with HPOS it returns the copy in WooCommerce's order cache for
+	 * this request, and with posts storage the post and its meta come from the
+	 * object cache. Those copies are dropped here, as WooCommerce drops them when
+	 * it saves an order, and the meta is read from the database.
+	 *
+	 * Nothing is locked: a change saved after this read is not seen.
+	 *
+	 * @param WC_Order $order Order the PAY.JP request was made for.
+	 * @return WC_Order|null The stored order, or null when it can no longer be read.
+	 */
+	public static function reload_order( WC_Order $order ): ?WC_Order {
+		$order_id = $order->get_id();
+
+		clean_post_cache( $order_id );
+
+		if ( class_exists( OrderUtil::class ) ) {
+			if ( OrderUtil::orders_cache_usage_is_enabled() && class_exists( OrderCache::class ) ) {
+				wc_get_container()->get( OrderCache::class )->remove( $order_id );
+			}
+
+			// HPOS data caching, an opt-in feature, keeps the order data in a cache
+			// group of its own. The HPOS data store clears it, and does nothing
+			// while the feature is off; the posts data store has no such cache.
+			$data_store = $order->get_data_store();
+			if ( method_exists( $data_store->get_current_class_name(), 'clear_cached_data' ) ) {
+				call_user_func( array( $data_store, 'clear_cached_data' ), array( $order_id ) );
+			}
+		}
+
+		$stored = wc_get_order( $order_id );
+		if ( ! $stored instanceof WC_Order ) {
+			return null;
+		}
+
+		$stored->read_meta_data( true );
+
+		return $stored;
 	}
 
 	/**

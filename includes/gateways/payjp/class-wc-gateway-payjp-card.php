@@ -363,7 +363,9 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 	 * Charge a previously saved payment token.
 	 *
 	 * Creates a Payment Flow with the stored PaymentMethod ID and confirm:true.
-	 * If the charge succeeds without 3DS, the order is completed immediately.
+	 * If the charge succeeds without 3DS, the order is read again and completed
+	 * immediately; an order cancelled or paid in another way during the charge is
+	 * not completed, and the charge is refunded (#56).
 	 * If 3DS is required (requires_action), falls back to the order-pay widget flow.
 	 *
 	 * @param WC_Order $order    WooCommerce order.
@@ -415,21 +417,53 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			return array( 'result' => 'failure' );
 		}
 
-		$order->update_meta_data( '_payjp_payment_flow_id', $flow_id );
-		$order->update_meta_data( '_payjp_payment_method', 'card' );
-		$order->update_meta_data( '_payjp_capture_method', $capture_method );
-		// Record the environment the flow was created in so the pending-payment
-		// poller can pick the matching secret key later (Issue #25).
-		$order->update_meta_data( '_payjp_flow_livemode', Payjp_Settings::is_test_mode() ? '0' : '1' );
+		$flow_meta = array(
+			'_payjp_payment_flow_id' => $flow_id,
+			'_payjp_payment_method'  => 'card',
+			'_payjp_capture_method'  => $capture_method,
+			// Record the environment the flow was created in so the pending-payment
+			// poller can pick the matching secret key later (Issue #25).
+			'_payjp_flow_livemode'   => Payjp_Settings::is_test_mode() ? '0' : '1',
+		);
 
 		if ( 'succeeded' === $status ) {
-			$order->save();
-			$order->payment_complete( $flow_id );
-			$this->after_payment_complete( $order, $flow );
+			// As for a renewal: the order can have been cancelled, or paid in another
+			// way, while it was charged, and completing the copy loaded before the
+			// charge would undo that (#56). Read it again and check it; a charge the
+			// order can no longer take is refunded.
+			$stored = Payjp_Settings::reload_order( $order );
+			if ( null === $stored
+				|| ! Payjp_Settings::is_payable_status( $stored )
+				|| Payjp_Settings::is_completed_by_flow( $stored, (string) $stored->get_transaction_id() )
+			) {
+				self::refund_unapplied_payment( $stored ?? $order, $flow_id, $this->get_api(), 'PAY.JP' );
+				if ( null !== $stored && $stored->is_paid() ) {
+					return array(
+						'result'   => 'success',
+						'redirect' => $stored->get_checkout_order_received_url(),
+					);
+				}
+				wc_add_notice( esc_html__( 'This order can no longer be paid.', 'payjp-for-wc' ), 'error' );
+				return array( 'result' => 'failure' );
+			}
+
+			// The stored order lacks the changes made to the loaded copy.
+			$stored->set_payment_method( $this->id );
+			$stored->set_payment_method_title( $this->get_title() );
+			foreach ( $flow_meta as $key => $value ) {
+				$stored->update_meta_data( $key, $value );
+			}
+			$stored->save();
+			$stored->payment_complete( $flow_id );
+			$this->after_payment_complete( $stored, $flow );
 			return array(
 				'result'   => 'success',
-				'redirect' => $order->get_checkout_order_received_url(),
+				'redirect' => $stored->get_checkout_order_received_url(),
 			);
+		}
+
+		foreach ( $flow_meta as $key => $value ) {
+			$order->update_meta_data( $key, $value );
 		}
 
 		// Explicit failure — surface an error immediately without redirecting.

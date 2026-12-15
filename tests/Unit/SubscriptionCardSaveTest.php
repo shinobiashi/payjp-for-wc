@@ -65,6 +65,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		Functions\when( 'sanitize_text_field' )->returnArg( 1 );
 		Functions\when( 'wp_unslash' )->returnArg( 1 );
 		Functions\when( 'as_unschedule_action' )->justReturn( 0 );
+		Functions\when( 'clean_post_cache' )->justReturn();
 		Functions\when( 'get_option' )->justReturn(
 			[
 				'test_mode'       => true,
@@ -466,6 +467,10 @@ class SubscriptionCardSaveTest extends TestCase {
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'has_status' )->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( true )->byDefault();
 		$order->shouldReceive( 'has_status' )->with( 'failed' )->andReturn( false )->byDefault();
+		// Read again after the charge (#56): unchanged.
+		$order->shouldReceive( 'get_id' )->andReturn( 5 )->byDefault();
+		$order->shouldReceive( 'read_meta_data' )->byDefault();
+		Functions\when( 'wc_get_order' )->justReturn( $order );
 		return $order;
 	}
 
@@ -737,6 +742,8 @@ class SubscriptionCardSaveTest extends TestCase {
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_save_card' )->andReturn( $save_flag );
 		$order->shouldReceive( 'delete_meta_data' );
 		$order->shouldReceive( 'save' );
+		// Read again after PAY.JP is asked (#56): unchanged.
+		$order->shouldReceive( 'read_meta_data' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 		Payjp_Pending_Payment_Monitor::set_api_factory( static fn( string $key ) => new Payjp_API( $key ) );
 		return $order;

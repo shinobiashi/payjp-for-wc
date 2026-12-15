@@ -14,6 +14,7 @@ namespace Payjp\Tests\Unit;
 use Brain\Monkey;
 use Brain\Monkey\Functions;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Payjp_Pending_Payment_Monitor;
@@ -34,6 +35,7 @@ class PendingPaymentMonitorTest extends TestCase {
 		Functions\when( '__' )->returnArg( 1 );
 		Functions\when( 'esc_html' )->returnArg( 1 );
 		Functions\when( 'apply_filters' )->returnArg( 2 );
+		Functions\when( 'clean_post_cache' )->justReturn();
 	}
 
 	protected function tearDown(): void {
@@ -55,8 +57,13 @@ class PendingPaymentMonitorTest extends TestCase {
 	private function pending_order_mock( string $livemode = '0', string $attempts = '', ?int $flagged_at = null ): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_id' )->andReturn( 42 );
-		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
-		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( true );
+		$order->shouldReceive( 'is_paid' )->andReturn( false );
+		// A pending order: answers as WC_Order does for a single status or a list.
+		$order->shouldReceive( 'has_status' )->andReturnUsing(
+			static fn( string|array $statuses ): bool => in_array( 'pending', (array) $statuses, true )
+		);
+		// Read again after PAY.JP is asked (#56): unchanged unless a test says otherwise.
+		$order->shouldReceive( 'read_meta_data' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_poll' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_flow_livemode' )->andReturn( $livemode );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_flow_poll_attempts' )->andReturn( $attempts );
@@ -454,5 +461,131 @@ class PendingPaymentMonitorTest extends TestCase {
 		Payjp_Pending_Payment_Monitor::poll_flow( 42 );
 
 		return $captured_key;
+	}
+
+	// ── The order changes while the flow is fetched (#56) ─────────────────────
+
+	/**
+	 * Fetch the flow pflw_poll with the given status, for a pending order that is
+	 * the given one when read again.
+	 *
+	 * @param string $flow_status Status PAY.JP reports.
+	 * @param string $status      Status of the order as read again.
+	 * @param bool   $paid        Whether the order as read again counts as paid.
+	 * @return WC_Order&Mockery\MockInterface The order as read again.
+	 */
+	private function order_changed_while_polled( string $flow_status, string $status, bool $paid = false ): WC_Order {
+		// Behaviour is verified through Mockery expectations (checked in tearDown).
+		$this->expectNotToPerformAssertions();
+
+		Functions\when( 'get_option' )->justReturn( [ 'test_secret_key' => 'sk_test_xxx' ] );
+		$api = Mockery::mock( \Payjp_API::class );
+		$api->shouldReceive( 'get' )->once()->andReturn(
+			[
+				'id'     => 'pflw_poll',
+				'status' => $flow_status,
+			]
+		);
+		Payjp_Pending_Payment_Monitor::set_api_factory( static fn( string $key ) => $api );
+
+		$order = $this->pending_order_mock();
+		$order->shouldNotReceive( 'payment_complete' );
+		$order->shouldNotReceive( 'update_status' );
+
+		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_id' )->andReturn( 42 );
+		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
+		$stored->shouldReceive( 'is_paid' )->andReturn( $paid );
+		$stored->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_paypay' );
+		$stored->shouldReceive( 'has_status' )->andReturnUsing(
+			static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true )
+		);
+		$stored->shouldNotReceive( 'payment_complete' );
+		$stored->shouldNotReceive( 'update_status' );
+		$stored->shouldNotReceive( 'set_transaction_id' );
+		$this->expect_clear( $stored );
+
+		$calls = 0;
+		Functions\when( 'wc_get_order' )->alias(
+			static function () use ( &$calls, $order, $stored ) {
+				return 0 === $calls++ ? $order : $stored;
+			}
+		);
+		return $stored;
+	}
+
+	/**
+	 * Make WC()->payment_gateways() answer the given PayPay gateway.
+	 *
+	 * @param object $gateway Gateway mock.
+	 */
+	private function gateways_answer( object $gateway ): void {
+		$registry = Mockery::mock();
+		$registry->shouldReceive( 'payment_gateways' )->andReturn( [ 'payjp_paypay' => $gateway ] );
+		$woocommerce = Mockery::mock();
+		$woocommerce->shouldReceive( 'payment_gateways' )->andReturn( $registry );
+		Functions\when( 'WC' )->justReturn( $woocommerce );
+	}
+
+	/**
+	 * Flow statuses the poller settles an order with.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function confirmed_flow_provider(): array {
+		return [
+			'succeeded'        => [ 'succeeded' ],
+			'requires_capture' => [ 'requires_capture' ],
+		];
+	}
+
+	/**
+	 * An order closed while its flow is fetched is not settled; its gateway
+	 * decides what happens to the flow.
+	 *
+	 * @param string $flow_status Status PAY.JP reports.
+	 */
+	#[Test]
+	#[DataProvider( 'confirmed_flow_provider' )]
+	public function poll_flow_leaves_an_order_closed_meanwhile_to_its_gateway( string $flow_status ): void {
+		$stored  = $this->order_changed_while_polled( $flow_status, 'cancelled' );
+		$gateway = Mockery::mock( \WC_Gateway_Payjp_Paypay::class );
+		$gateway->shouldReceive( 'release_flow_of_closed_order' )->once()->with( $stored, 'pflw_poll' );
+		$this->gateways_answer( $gateway );
+
+		Payjp_Pending_Payment_Monitor::poll_flow( 42 );
+	}
+
+	/**
+	 * An order the webhook completed while its flow is fetched is only cleared.
+	 *
+	 * @param string $flow_status Status PAY.JP reports.
+	 */
+	#[Test]
+	#[DataProvider( 'confirmed_flow_provider' )]
+	public function poll_flow_only_clears_an_order_completed_meanwhile( string $flow_status ): void {
+		$this->order_changed_while_polled( $flow_status, 'processing', true );
+		$gateway = Mockery::mock( \WC_Gateway_Payjp_Paypay::class );
+		$gateway->shouldNotReceive( 'release_flow_of_closed_order' );
+		$this->gateways_answer( $gateway );
+
+		Payjp_Pending_Payment_Monitor::poll_flow( 42 );
+	}
+
+	/**
+	 * An order that failed while its flow is fetched can still be paid: it is
+	 * left to the webhook, as a failed order is at the start, and not refunded.
+	 *
+	 * @param string $flow_status Status PAY.JP reports.
+	 */
+	#[Test]
+	#[DataProvider( 'confirmed_flow_provider' )]
+	public function poll_flow_leaves_an_order_failed_meanwhile_to_the_webhook( string $flow_status ): void {
+		$this->order_changed_while_polled( $flow_status, 'failed' );
+		$gateway = Mockery::mock( \WC_Gateway_Payjp_Paypay::class );
+		$gateway->shouldNotReceive( 'release_flow_of_closed_order' );
+		$this->gateways_answer( $gateway );
+
+		Payjp_Pending_Payment_Monitor::poll_flow( 42 );
 	}
 }

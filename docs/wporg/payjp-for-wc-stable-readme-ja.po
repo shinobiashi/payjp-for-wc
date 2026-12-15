@@ -356,6 +356,11 @@ msgstr "修正: キャンセル済み・返金済み・支払い済みの更新�
 
 #. Found in changelog list item.
 #, gp-priority: low
+msgid "Fixed: An order cancelled while the plugin was waiting for PAY.JP (during a renewal payment, a payment with a saved card, the customer's return to the store, or the background check) could be marked as paid, undoing the cancellation. Such orders now stay cancelled. A renewal or saved-card payment charged for such an order is refunded, and the administrator is emailed if the refund fails. (#56)"
+msgstr "修正: PAY.JP の応答を待っている間（サブスクリプションの更新の決済、保存済みのカードでの支払い、お客様がストアに戻るとき、バックグラウンドの確認）にキャンセルされた注文が支払い済みになり、キャンセルが取り消されることがありました。こうした注文はキャンセルのまま残すようにしました。更新の決済や保存済みのカードでの支払いで課金した分は返金し、返金に失敗したときは管理者にメールで知らせます。(#56)"
+
+#. Found in changelog list item.
+#, gp-priority: low
 msgid "Fixed: When an administrator retried a failed renewal payment and it failed again, the reason was not recorded. It is now added as an order note. (#47)"
 msgstr "修正: 失敗した更新の決済を管理者が再試行し、再び失敗したとき、失敗の理由が記録されていませんでした。注文メモとして残すようにしました。(#47)"
 

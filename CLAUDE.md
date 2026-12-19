@@ -139,8 +139,8 @@ npm run lint:css     # CSS lint
    更新の課金（`handle_scheduled_payment()`）も、フックが公開なので先頭で守る。止めた注文は状態を変えず、メモだけ残す（#53）。
    PAY.JP へのリクエストの後に確定する経路（戻り・ポーリング・更新・保存カード）は、`Payjp_Settings::reload_order()` で注文を読み直してから
    同じガードを当てる（`wc_get_order()` だけでは同じリクエストのキャッシュが返る。払えなくなった更新・保存カードの課金は返金する。#56）。
-   戻りとポーリングは、読み直した後は `is_completed_by_flow()` を先に見る（後だと、このフローで確定済みの注文を返金する）。
-   確かめてから課金する形は、同時の課金には排他にならない（#57）。詳細は `docs/architecture.md` の該当節
+   戻りと更新とポーリングは、読み直した後は `is_completed_by_flow()` をこのフローで先に見る（後だと、このフローで確定済みの注文を返金する）。
+   確かめてから課金する形は、同時の課金には排他にならない。更新の課金は決定 13 のキーで 1 つにする（#57）。詳細は `docs/architecture.md` の該当節
 6. **遅延 Webhook はステータスを変えず通知する**: 確定済み注文への `succeeded` /
    `amount_capturable_updated` 到着時は `processing`/`refunded` へ遷移させず、
    注文メモ + 管理者メール（`Payjp_Admin_Notifier`）+ ログで可視化する（#23 の教訓）
@@ -174,7 +174,10 @@ npm run lint:css     # CSS lint
 12. **カード決済の確定経路は、どれも `Payjp_Token_Manager::after_card_payment()` を呼ぶ**: 最初に届いた
     経路だけが確定し他は `is_paid()` で止まるので、カード保存と定期購入へのカード記録は各経路で行う（#42 の教訓）
 13. **同時に走りうる PAY.JP の作成リクエストは Idempotency-Key で 1 つにする**（`Payjp_API::post()` の第 4 引数。
-    `add_user_meta( …, true )` は SELECT→INSERT で原子的でなく、排他に使えない。#42 の教訓）
+    `add_user_meta( …, true )` は SELECT→INSERT で原子的でなく、排他に使えない。#42 の教訓）。PAY.JP は同じキーに初回の応答を
+    最低 24 時間返し、拒否（402 など）も返し直すので、やり直しのある課金はキーに試行の単位を入れ、PAY.JP が答えた後にだけ進める
+    （答えが無いときは同じキーのまま。例外のコードが HTTP ステータス）。同じキーの 2 つ目は同じフローを受け取るので、確定済みかを先に見て
+    返金しない（更新の課金の `_payjp_renewal_attempt`。#57 の教訓）
 14. **失敗の理由を `update_status()` のメモだけで残さない**: WC は状態が変わるときしかメモを残さない（failed → failed では
     捨てる）。同じ状態のまま走りうる経路（WCS の管理者「Retry Renewal Payment」は `failed` のまま決済フックを呼ぶ）では
     `add_order_note()` で足す。WCS は更新の失敗を `woocommerce_order_status_changed` で記録し（最新の更新注文のときだけ）、

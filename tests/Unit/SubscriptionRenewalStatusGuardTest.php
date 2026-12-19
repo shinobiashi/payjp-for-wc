@@ -98,6 +98,8 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 		$order->shouldReceive( 'read_meta_data' )->byDefault();
 		// Payjp_Pending_Payment_Monitor::clear() after the renewal is completed.
 		$order->shouldReceive( 'delete_meta_data' )->byDefault();
+		// No charge has been answered yet: the Idempotency-Key uses attempt 0 (#57).
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_renewal_attempt' )->andReturn( '' )->byDefault();
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 		return $order;
 	}
@@ -397,8 +399,11 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 		$stored->shouldReceive( 'get_date_paid' )->andReturn( '' === $transaction_id ? null : new \DateTimeImmutable() );
 		$stored->shouldNotReceive( 'payment_complete' );
 		$stored->shouldNotReceive( 'update_status' );
-		// The charge is refunded by its flow ID and not saved to the order.
-		$stored->shouldNotReceive( 'update_meta_data' );
+		// The charge is refunded by its flow ID and not saved to the order. Only the
+		// attempt moves on, so that a later charge gets a new Idempotency-Key (#57).
+		$stored->shouldReceive( 'get_meta' )->with( '_payjp_renewal_attempt' )->andReturn( '' );
+		$stored->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_renewal_attempt', '1' );
+		$stored->shouldReceive( 'save' )->once();
 		Functions\when( 'wc_get_order' )->justReturn( $stored );
 		return $stored;
 	}
@@ -530,10 +535,12 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 			static fn( string|array $statuses ): bool => in_array( 'on-hold', (array) $statuses, true )
 		);
 		$stored->shouldReceive( 'get_transaction_id' )->andReturn( '' );
+		$stored->shouldReceive( 'get_meta' )->with( '_payjp_renewal_attempt' )->andReturn( '' );
 		$stored->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_payment_flow_id', 'pflw_r' );
+		$stored->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_renewal_attempt', '1' );
 		$stored->shouldReceive( 'update_meta_data' );
-		// Once with the flow, and once more by Payjp_Pending_Payment_Monitor::clear() (CLAUDE.md decision 8).
-		$stored->shouldReceive( 'save' )->twice();
+		// With the flow, with the next attempt (#57), and by Payjp_Pending_Payment_Monitor::clear() (CLAUDE.md decision 8).
+		$stored->shouldReceive( 'save' )->times( 3 );
 		$stored->shouldReceive( 'payment_complete' )->once()->with( 'pflw_r' );
 		$stored->shouldReceive( 'delete_meta_data' )->once()->with( '_payjp_awaiting_webhook' );
 		$stored->shouldReceive( 'delete_meta_data' )->once()->with( '_payjp_flow_poll_attempts' );

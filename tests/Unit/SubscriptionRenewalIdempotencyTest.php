@@ -1,0 +1,442 @@
+<?php
+/**
+ * Unit tests for issue #57: the renewal charge carries an Idempotency-Key.
+ *
+ * WooCommerce Subscriptions can fire the renewal hook for one renewal order more
+ * than once at a time, and the status checks do not lock anything. The charge sends
+ * an Idempotency-Key made from the order ID, an attempt counter, the amount and the
+ * PaymentMethod, so PAY.JP runs overlapping calls once. PAY.JP keeps a key for at
+ * least 24 hours and replays declines too, so the attempt moves on once PAY.JP has
+ * answered, and only then. A call that gets the flow another call has already
+ * completed the order with must not refund it.
+ *
+ * @package Payjp_For_WooCommerce
+ */
+
+namespace Payjp\Tests\Unit;
+
+use Brain\Monkey;
+use Brain\Monkey\Functions;
+use Mockery;
+use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
+use Payjp_API;
+use Payjp_Settings;
+use Payjp_Subscriptions;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use WC_Order;
+use WC_Payment_Tokens;
+use WC_Subscription;
+
+/**
+ * Tests for the Idempotency-Key of the renewal charge.
+ */
+class SubscriptionRenewalIdempotencyTest extends TestCase {
+
+	// Counts the Mockery expectations as assertions.
+	use MockeryPHPUnitIntegration;
+
+	/**
+	 * Meta key of the attempt counter.
+	 */
+	private const ATTEMPT_META = '_payjp_renewal_attempt';
+
+	/**
+	 * Key sent with the first charge of renewal order 5 for 1000 yen on pm_1.
+	 */
+	private const FIRST_KEY = 'payjp-for-wc-renewal-5-0-1000-pm_1';
+
+	/**
+	 * Meta of the renewal order, shared by the mocks that stand for it.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private array $meta = array();
+
+	/**
+	 * What happened to the renewal order, in order.
+	 *
+	 * @var list<string>
+	 */
+	private array $events = array();
+
+	protected function setUp(): void {
+		parent::setUp();
+		Monkey\setUp();
+
+		Functions\when( '__' )->returnArg( 1 );
+		Functions\when( 'esc_html' )->returnArg( 1 );
+		Functions\when( 'get_option' )->justReturn(
+			[
+				'test_mode'       => true,
+				'test_public_key' => 'pk_test_x',
+				'test_secret_key' => 'sk_test_x',
+				'enabled_methods' => [ 'card', 'paypay' ],
+			]
+		);
+		Functions\when( 'get_user_meta' )->justReturn( 'cus_1' );
+		Functions\when( 'clean_post_cache' )->justReturn();
+		Functions\when( 'as_unschedule_action' )->justReturn( 0 );
+
+		Payjp_Settings::flush_cache();
+		Payjp_API::reset();
+		WC_Payment_Tokens::reset();
+
+		$subscription = Mockery::mock( WC_Subscription::class );
+		$subscription->shouldReceive( 'get_meta' )->with( '_payjp_payment_method_id' )->andReturn( 'pm_1' );
+		Functions\when( 'wcs_get_subscriptions_for_renewal_order' )->justReturn( [ $subscription ] );
+		Payjp_API::$get_responses['/payment_methods/pm_1'] = [
+			'id'          => 'pm_1',
+			'customer_id' => 'cus_1',
+			'detached_at' => null,
+		];
+
+		$this->meta   = array();
+		$this->events = array();
+	}
+
+	protected function tearDown(): void {
+		Payjp_Settings::flush_cache();
+		Monkey\tearDown();
+		parent::tearDown();
+	}
+
+	/**
+	 * Build renewal order 5 in the given status. Its meta lives in $this->meta, so
+	 * that a second call for the same order reads what the first one saved, and
+	 * what is done to it is recorded in $this->events.
+	 *
+	 * @param string $status Order status without the wc- prefix.
+	 * @return WC_Order&\Mockery\MockInterface
+	 */
+	private function renewal_order( string $status = 'pending' ): WC_Order {
+		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_id' )->andReturn( 5 );
+		$order->shouldReceive( 'get_status' )->andReturn( $status );
+		$order->shouldReceive( 'has_status' )->andReturnUsing(
+			static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true )
+		);
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
+		$order->shouldReceive( 'get_customer_id' )->andReturn( 7 );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' )->byDefault();
+		$order->shouldReceive( 'read_meta_data' );
+		$order->shouldReceive( 'get_meta' )->andReturnUsing( fn( string $key ): mixed => $this->meta[ $key ] ?? '' )->byDefault();
+		$order->shouldReceive( 'update_meta_data' )->andReturnUsing(
+			function ( string $key, mixed $value ): void {
+				$this->meta[ $key ] = $value;
+				$this->events[]     = 'update_meta_data:' . $key;
+			}
+		);
+		$order->shouldReceive( 'delete_meta_data' );
+		$order->shouldReceive( 'save' )->andReturnUsing(
+			function (): void {
+				$this->events[] = 'save';
+			}
+		)->byDefault();
+		$order->shouldReceive( 'payment_complete' )->andReturnUsing(
+			function ( string $flow_id ): void {
+				$this->events[] = 'payment_complete:' . $flow_id;
+			}
+		)->byDefault();
+		$order->shouldReceive( 'update_status' )->andReturnUsing(
+			function ( string $status ): void {
+				$this->events[] = 'update_status:' . $status;
+			}
+		)->byDefault();
+		$order->shouldReceive( 'add_order_note' )->byDefault();
+		Functions\when( 'wc_get_order' )->justReturn( $order );
+		return $order;
+	}
+
+	/**
+	 * Idempotency-Keys sent with the renewal charges, in order.
+	 *
+	 * @return list<string>
+	 */
+	private static function charge_keys(): array {
+		$keys = array();
+		foreach ( Payjp_API::$post_calls as $call ) {
+			if ( '/payment_flows' === $call['endpoint'] ) {
+				$keys[] = $call['idempotency_key'];
+			}
+		}
+		return $keys;
+	}
+
+	/**
+	 * Answer the renewal charge with a succeeded flow.
+	 */
+	private static function charge_succeeds(): void {
+		Payjp_API::$post_responses['/payment_flows'] = [
+			'id'     => 'pflw_r',
+			'status' => 'succeeded',
+		];
+	}
+
+	// ── The key ──────────────────────────────────────────────────────────────
+
+	/**
+	 * The first charge sends the key of attempt 0, made from the renewal order,
+	 * the amount and the PaymentMethod.
+	 */
+	#[Test]
+	public function first_charge_sends_the_key_of_attempt_zero(): void {
+		self::charge_succeeds();
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->renewal_order() );
+
+		$this->assertSame( [ self::FIRST_KEY ], self::charge_keys() );
+	}
+
+	/**
+	 * Calls for the same renewal that read the order before either has an answer
+	 * send the same key, so PAY.JP charges once.
+	 */
+	#[Test]
+	public function calls_that_overlap_send_the_same_key(): void {
+		self::charge_succeeds();
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->renewal_order() );
+		$this->assertSame( '1', $this->meta[ self::ATTEMPT_META ] );
+
+		// The second call read its copy of the order before the first was answered.
+		$second = $this->renewal_order();
+		$second->shouldReceive( 'get_meta' )->with( self::ATTEMPT_META )->andReturn( '' );
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $second );
+
+		$this->assertSame( [ self::FIRST_KEY, self::FIRST_KEY ], self::charge_keys() );
+	}
+
+	/**
+	 * A stored attempt is used, and a different amount gives a different key, so
+	 * that one key always carries one request body.
+	 */
+	#[Test]
+	public function key_holds_the_stored_attempt_and_the_amount(): void {
+		self::charge_succeeds();
+		$this->meta[ self::ATTEMPT_META ] = '3';
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1500.0, $this->renewal_order() );
+
+		$this->assertSame( [ 'payjp-for-wc-renewal-5-3-1500-pm_1' ], self::charge_keys() );
+	}
+
+	/**
+	 * Characters PAY.JP does not accept in a key are left out of the PaymentMethod part.
+	 */
+	#[Test]
+	public function key_leaves_out_characters_pay_jp_does_not_accept(): void {
+		self::charge_succeeds();
+		$subscription = Mockery::mock( WC_Subscription::class );
+		$subscription->shouldReceive( 'get_meta' )->with( '_payjp_payment_method_id' )->andReturn( 'pm_1/x y' );
+		Functions\when( 'wcs_get_subscriptions_for_renewal_order' )->justReturn( [ $subscription ] );
+		Payjp_API::$get_responses['/payment_methods/pm_1%2Fx%20y'] = [
+			'id'          => 'pm_1/x y',
+			'customer_id' => 'cus_1',
+			'detached_at' => null,
+		];
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->renewal_order() );
+
+		$this->assertSame( [ 'payjp-for-wc-renewal-5-0-1000-pm_1xy' ], self::charge_keys() );
+	}
+
+	// ── When the attempt moves on ───────────────────────────────────────────
+
+	/**
+	 * A completed renewal moves the attempt on, after payment_complete(): a call
+	 * that reads the order before then still gets this charge back.
+	 */
+	#[Test]
+	public function completed_renewal_moves_the_attempt_on_after_payment_complete(): void {
+		self::charge_succeeds();
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->renewal_order() );
+
+		$this->assertSame( '1', $this->meta[ self::ATTEMPT_META ] );
+		$completed = array_search( 'payment_complete:pflw_r', $this->events, true );
+		$advanced  = array_search( 'update_meta_data:' . self::ATTEMPT_META, $this->events, true );
+		$this->assertIsInt( $completed );
+		$this->assertIsInt( $advanced );
+		$this->assertGreaterThan( $completed, $advanced );
+		$this->assertSame( 'save', $this->events[ $advanced + 1 ] );
+	}
+
+	/**
+	 * Answers PAY.JP gives for a failed charge, which a retry with the same key
+	 * would get again (or, for 422, need not).
+	 *
+	 * @return array<string, array{int}>
+	 */
+	public static function answered_provider(): array {
+		return [
+			'400 bad request'     => [ 400 ],
+			'402 card declined'   => [ 402 ],
+			'404 not found'       => [ 404 ],
+			'422 validation'      => [ 422 ],
+			'500 internal error'  => [ 500 ],
+		];
+	}
+
+	/**
+	 * A failed charge PAY.JP answered fails the renewal and moves the attempt on, so
+	 * that the retry is charged again instead of getting the same error.
+	 *
+	 * @param int $status HTTP status of PAY.JP's answer.
+	 */
+	#[Test]
+	#[DataProvider( 'answered_provider' )]
+	public function answered_failure_moves_the_attempt_on( int $status ): void {
+		Payjp_API::$post_responses['/payment_flows'] = new RuntimeException( 'Card declined.', $status );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->renewal_order() );
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->renewal_order( 'failed' ) );
+
+		$this->assertContains( 'update_status:failed', $this->events );
+		$this->assertSame( [ self::FIRST_KEY, 'payjp-for-wc-renewal-5-1-1000-pm_1' ], self::charge_keys() );
+	}
+
+	/**
+	 * A flow that does not succeed (3-D Secure cannot be completed in a renewal) is
+	 * an answer too.
+	 */
+	#[Test]
+	public function flow_that_does_not_succeed_moves_the_attempt_on(): void {
+		Payjp_API::$post_responses['/payment_flows'] = [
+			'id'     => 'pflw_r',
+			'status' => 'requires_action',
+		];
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->renewal_order() );
+
+		$this->assertSame( '1', $this->meta[ self::ATTEMPT_META ] );
+		$this->assertContains( 'update_status:failed', $this->events );
+		$this->assertNotContains( 'payment_complete:pflw_r', $this->events );
+	}
+
+	/**
+	 * Failures with no answer from PAY.JP: a transport error and the statuses PAY.JP
+	 * advises retrying with the same key.
+	 *
+	 * @return array<string, array{int}>
+	 */
+	public static function unanswered_provider(): array {
+		return [
+			'no response'             => [ 0 ],
+			'502 bad gateway'         => [ 502 ],
+			'503 service unavailable' => [ 503 ],
+			'504 gateway timeout'     => [ 504 ],
+		];
+	}
+
+	/**
+	 * With no answer the renewal still fails, but the key is kept: the retry gets
+	 * the result of the lost charge if PAY.JP ran it, instead of charging again.
+	 *
+	 * @param int $status Exception code: HTTP status, or 0 for no response.
+	 */
+	#[Test]
+	#[DataProvider( 'unanswered_provider' )]
+	public function failure_without_an_answer_keeps_the_key( int $status ): void {
+		Payjp_API::$post_responses['/payment_flows'] = new RuntimeException( 'Operation timed out.', $status );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->renewal_order() );
+		self::charge_succeeds();
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->renewal_order( 'failed' ) );
+
+		$this->assertSame( 'update_status:failed', $this->events[0] );
+		$this->assertSame( [ self::FIRST_KEY, self::FIRST_KEY ], self::charge_keys() );
+		$this->assertContains( 'payment_complete:pflw_r', $this->events );
+	}
+
+	/**
+	 * A 409 means PAY.JP gave up waiting for an earlier request with this key. That
+	 * request records the result, so this call only leaves a note.
+	 */
+	#[Test]
+	public function charge_still_in_progress_leaves_the_order_as_it_is(): void {
+		Payjp_API::$post_responses['/payment_flows'] = new RuntimeException( 'Idempotent request timed out.', 409 );
+		$order = $this->renewal_order();
+		$order->shouldReceive( 'add_order_note' )->once()->with(
+			Mockery::pattern( '/^PAY\.JP: This renewal payment was not processed because another request for the same renewal charge is still in progress.*Error: Idempotent request timed out\.$/' )
+		);
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [], $this->events );
+		$this->assertArrayNotHasKey( self::ATTEMPT_META, $this->meta );
+	}
+
+	/**
+	 * The attempt never moves back: a copy of the order read before another call
+	 * moved it on still writes the next one after the stored value.
+	 */
+	#[Test]
+	public function attempt_never_moves_back(): void {
+		self::charge_succeeds();
+		$this->meta[ self::ATTEMPT_META ] = '2';
+		$order                            = $this->renewal_order();
+		$stored                           = $this->renewal_order();
+		$stored->shouldReceive( 'get_meta' )->with( self::ATTEMPT_META )->andReturn( '4' );
+		Functions\when( 'wc_get_order' )->justReturn( $stored );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [ 'payjp-for-wc-renewal-5-2-1000-pm_1' ], self::charge_keys() );
+		$this->assertSame( '5', $this->meta[ self::ATTEMPT_META ] );
+	}
+
+	// ── A call that gets the flow another call completed the order with ─────
+
+	/**
+	 * Statuses a renewal completed with the flow can be in when read again: paid,
+	 * and cancelled by an administrator since (its cancellation refunds the flow).
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function completed_by_flow_provider(): array {
+		return [
+			'processing' => [ 'processing' ],
+			'completed'  => [ 'completed' ],
+			'cancelled'  => [ 'cancelled' ],
+		];
+	}
+
+	/**
+	 * The overlapping call gets the same succeeded flow from PAY.JP. The order read
+	 * again already has it as its payment, so it is neither refunded nor completed
+	 * again, and the note tells the administrator.
+	 *
+	 * @param string $status Status of the order read again.
+	 */
+	#[Test]
+	#[DataProvider( 'completed_by_flow_provider' )]
+	public function flow_another_call_completed_the_order_with_is_not_refunded( string $status ): void {
+		self::charge_succeeds();
+		Payjp_API::$post_responses['/payment_refunds'] = [ 'id' => 'pyre_1' ];
+		$order = $this->renewal_order();
+		$order->shouldNotReceive( 'add_order_note' );
+
+		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_id' )->andReturn( 5 );
+		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
+		$stored->shouldReceive( 'has_status' )->andReturnUsing(
+			static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true )
+		);
+		$stored->shouldReceive( 'get_transaction_id' )->andReturn( 'pflw_r' );
+		$stored->shouldReceive( 'get_date_paid' )->andReturn( new \DateTimeImmutable() );
+		$stored->shouldReceive( 'add_order_note' )->once()->with(
+			'PAY.JP: Another request for this renewal completed it with the same charge (Payment Flow ID: pflw_r). The customer was not charged again.'
+		);
+		$stored->shouldNotReceive( 'payment_complete' );
+		$stored->shouldNotReceive( 'update_status' );
+		$stored->shouldNotReceive( 'update_meta_data' );
+		$stored->shouldNotReceive( 'save' );
+		Functions\when( 'wc_get_order' )->justReturn( $stored );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [ '/payment_flows' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+	}
+}

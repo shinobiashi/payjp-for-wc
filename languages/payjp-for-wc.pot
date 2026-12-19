@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-15T10:17:05+00:00\n"
+"POT-Creation-Date: 2026-12-19T22:31:36+00:00\n"
 "Project-Id-Version: PAY.JP for WooCommerce 1.0.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/payjp-for-wc\n"
 "X-Domain: payjp-for-wc\n"
@@ -209,17 +209,17 @@ msgstr ""
 msgid "Then copy the %1$s発信元トークン%2$s (it starts with %3$swhook_%4$s) shown in the Webhook section of the API settings page (API設定) of your PAY.JP dashboard into the \"Webhook Token\" field above, and save. The token is the same in test and live mode. If you change it in the PAY.JP dashboard, update the field above too."
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-api.php:151
+#: includes/gateways/payjp/class-payjp-api.php:157
 msgid "PAY.JP returned an unexpected non-JSON response."
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-api.php:160
-#: includes/gateways/payjp/class-payjp-api.php:182
+#: includes/gateways/payjp/class-payjp-api.php:166
+#: includes/gateways/payjp/class-payjp-api.php:188
 msgid "An unknown PAY.JP error occurred."
 msgstr ""
 
 #. translators: %d: HTTP status code
-#: includes/gateways/payjp/class-payjp-api.php:191
+#: includes/gateways/payjp/class-payjp-api.php:196
 #, php-format
 msgid "PAY.JP API returned HTTP %d."
 msgstr ""
@@ -244,46 +244,58 @@ msgid "PAY.JP: Payment could not be confirmed by status polling. The order is ag
 msgstr ""
 
 #. translators: %s: Current status of the renewal order, e.g. Cancelled.
-#: includes/gateways/payjp/class-payjp-subscriptions.php:99
+#: includes/gateways/payjp/class-payjp-subscriptions.php:114
 #, php-format
 msgid "PAY.JP: This renewal payment was not processed because the order status is %s. Only renewal orders that are pending, failed or on hold are processed, and orders in another status only when that status is in both the woocommerce_valid_order_statuses_for_payment and woocommerce_valid_order_statuses_for_payment_complete filters."
 msgstr ""
 
 #. translators: %s: Transaction ID of the payment, e.g. a PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-payjp-subscriptions.php:117
+#: includes/gateways/payjp/class-payjp-subscriptions.php:132
 #, php-format
 msgid "PAY.JP: This renewal payment was not processed because the order has already been paid (transaction ID: %s)."
 msgstr ""
 
 #. translators: %s: Currency code of the renewal order, e.g. USD.
-#: includes/gateways/payjp/class-payjp-subscriptions.php:136
+#: includes/gateways/payjp/class-payjp-subscriptions.php:151
 #, php-format
 msgid "PAY.JP: This renewal was not charged because PAY.JP supports only Japanese yen (JPY). The order currency is %s."
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:153
+#: includes/gateways/payjp/class-payjp-subscriptions.php:168
 msgid "PAY.JP: No subscription found for this renewal order."
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:165
+#: includes/gateways/payjp/class-payjp-subscriptions.php:180
 msgid "PAY.JP: No saved payment method found for this subscription. Please update the payment method."
 msgstr ""
 
 #. translators: %s: error message from PAY.JP
-#: includes/gateways/payjp/class-payjp-subscriptions.php:186
+#: includes/gateways/payjp/class-payjp-subscriptions.php:201
 #, php-format
 msgid "PAY.JP: The saved card for this subscription could not be used. If this happens again, ask the customer to update the payment method. Error: %s"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:202
+#: includes/gateways/payjp/class-payjp-subscriptions.php:217
 msgid "PAY.JP: The card for this subscription had not been saved to the customer's PAY.JP account. It was saved before this renewal was charged, and now appears in the customer's saved payment methods."
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:258
+#. translators: %s: error message from PAY.JP
+#: includes/gateways/payjp/class-payjp-subscriptions.php:247
+#, php-format
+msgid "PAY.JP: This renewal payment was not processed because another request for the same renewal charge is still in progress, and that request records the result on this order. Error: %s"
+msgstr ""
+
+#. translators: %s: PAY.JP Payment Flow ID.
+#: includes/gateways/payjp/class-payjp-subscriptions.php:283
+#, php-format
+msgid "PAY.JP: Another request for this renewal completed it with the same charge (Payment Flow ID: %s). The customer was not charged again."
+msgstr ""
+
+#: includes/gateways/payjp/class-payjp-subscriptions.php:324
 msgid "PAY.JP: Renewal payment failed or requires additional authentication."
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:336
+#: includes/gateways/payjp/class-payjp-subscriptions.php:477
 msgid "Your card will be saved to your account so that subscription renewals can be charged automatically."
 msgstr ""
 

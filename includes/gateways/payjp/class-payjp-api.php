@@ -136,7 +136,8 @@ class Payjp_API {
 	 * The code of the exception is the HTTP status of the answer: the "status" of a
 	 * PAY.JP error body, or else the response code. It is 0 when no response arrived
 	 * (a transport error such as a timeout). A caller that sent an Idempotency-Key can
-	 * tell from it whether PAY.JP keeps an answer for the key (#57).
+	 * tell from it a 409, which PAY.JP answers while an earlier request with the key
+	 * runs, or for a key sent with another body (#57).
 	 *
 	 * @param array<string, mixed>|\WP_Error $response WordPress HTTP response.
 	 * @return array<string, mixed>

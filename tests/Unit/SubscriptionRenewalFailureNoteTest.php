@@ -124,7 +124,7 @@ class SubscriptionRenewalFailureNoteTest extends TestCase {
 		$order->shouldReceive( 'has_status' )->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( true );
 		$order->shouldReceive( 'has_status' )->with( 'failed' )->andReturn( $already_failed );
 		$order->shouldNotReceive( 'payment_complete' );
-		// PAY.JP answered the charge, so the next attempt gets a new Idempotency-Key (#57).
+		// The charge has ended, so the next attempt gets a new Idempotency-Key (#57).
 		$order->shouldReceive( 'get_id' )->andReturn( 5 );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_renewal_attempt' )->andReturn( '' );
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_renewal_attempt', '1' );

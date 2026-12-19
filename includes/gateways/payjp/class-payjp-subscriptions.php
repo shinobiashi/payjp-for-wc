@@ -34,7 +34,7 @@ if ( class_exists( 'Payjp_Subscriptions' ) ) {
  *      Customer, attaching it if it never was (#42).
  *   3. Creates a Payment Flow with confirm:true for an immediate charge. The request
  *      carries an Idempotency-Key, so calls for the same renewal that overlap make one
- *      charge; a later attempt gets a new key once PAY.JP has answered (#57).
+ *      charge; a later attempt gets a new key once the charge has ended (#57).
  *   4. On success: reads the renewal order again and, if it can still be paid,
  *      calls payment_complete() on it. If an overlapping call already completed it
  *      with this charge, nothing more is done. If it was cancelled or paid in another
@@ -50,7 +50,7 @@ if ( class_exists( 'Payjp_Subscriptions' ) ) {
 class Payjp_Subscriptions {
 
 	/**
-	 * Order meta that counts the renewal charges PAY.JP has answered for a renewal
+	 * Order meta that counts the renewal charges that have ended for a renewal
 	 * order. It is part of the charge's Idempotency-Key (#57).
 	 */
 	private const ATTEMPT_META = '_payjp_renewal_attempt';
@@ -253,11 +253,11 @@ class Payjp_Subscriptions {
 
 			// PAY.JP keeps a declined or rejected charge for its key and would answer a
 			// retry with the same error. With no answer (a timeout, a 502, 503 or 504),
-			// the key is kept, so that the next attempt gets the result of this charge
-			// if PAY.JP did run it, instead of charging again.
-			if ( self::charge_was_answered( $e ) ) {
-				self::advance_charge_attempt( $renewal_order, $attempt );
-			}
+			// the key moves on too, as charges did before #57: PAY.JP would answer the
+			// same key with the first result, and a succeeded flow still reads succeeded
+			// after it is refunded, so a charge refunded in the PAY.JP dashboard before
+			// the next attempt would complete the renewal unpaid.
+			self::advance_charge_attempt( $renewal_order, $attempt );
 			self::fail_renewal( $renewal_order, esc_html( $e->getMessage() ) );
 			return;
 		}
@@ -355,7 +355,7 @@ class Payjp_Subscriptions {
 	 * key, so PAY.JP runs the charge once: a call made while the first one runs waits
 	 * for it and gets its answer. PAY.JP keeps a key for at least 24 hours and answers
 	 * it with the first response, a declined charge included, so the attempt moves on
-	 * once PAY.JP has answered (advance_charge_attempt()): WooCommerce Subscriptions
+	 * once the charge has ended (advance_charge_attempt()): WooCommerce Subscriptions
 	 * retries a failed renewal 12 hours later by default.
 	 *
 	 * The amount and the PaymentMethod are the values of the request body that can
@@ -377,10 +377,10 @@ class Payjp_Subscriptions {
 	}
 
 	/**
-	 * Number of renewal charges PAY.JP has answered for this renewal order.
+	 * Number of renewal charges that have ended for this renewal order.
 	 *
 	 * @param WC_Order $renewal_order WooCommerce renewal order.
-	 * @return int 0 when no charge has been answered.
+	 * @return int 0 when no charge has ended.
 	 */
 	private static function get_charge_attempt( WC_Order $renewal_order ): int {
 		$attempt = $renewal_order->get_meta( self::ATTEMPT_META );
@@ -388,39 +388,21 @@ class Payjp_Subscriptions {
 	}
 
 	/**
-	 * Count a charge that PAY.JP has answered, so that the next attempt for this
-	 * renewal order sends a new Idempotency-Key.
+	 * Count a charge that has ended, so that the next attempt for this renewal order
+	 * sends a new Idempotency-Key.
 	 *
-	 * Called only after the answer: moving on before the charge would give a call
-	 * that overlaps it a different key. Never moves back, even when the copy of the
-	 * order passed here is older than the one stored.
+	 * Called only once the charge has ended: moving on before the charge would give
+	 * a call that overlaps it a different key. Takes the larger of the value on the
+	 * order passed and the attempt used, so that an order read again after the
+	 * charge, which another call can have moved on meanwhile, does not move back.
 	 *
 	 * @param WC_Order $renewal_order WooCommerce renewal order.
-	 * @param int      $attempt       Attempt the answered charge was sent with.
+	 * @param int      $attempt       Attempt the charge was sent with.
 	 */
 	private static function advance_charge_attempt( WC_Order $renewal_order, int $attempt ): void {
 		$next = max( self::get_charge_attempt( $renewal_order ), $attempt ) + 1;
 		$renewal_order->update_meta_data( self::ATTEMPT_META, (string) $next );
 		$renewal_order->save();
-	}
-
-	/**
-	 * Whether PAY.JP answered a failed charge, so that the next attempt needs a new
-	 * Idempotency-Key.
-	 *
-	 * PAY.JP keeps its 400, 402, 404 and 500 answers for the key and would give them
-	 * again; for the 4xx answers it does not keep (422, 429) a new key works as well.
-	 * With no answer (a transport error, code 0) or a 502, 503 or 504, PAY.JP advises
-	 * sending the same key again: it then gives the result of the first request if
-	 * that ran. 409 is handled by the caller. The code is the HTTP status
-	 * (Payjp_API::parse_response()).
-	 *
-	 * @param RuntimeException $e Exception thrown by Payjp_API::post().
-	 * @return bool
-	 */
-	private static function charge_was_answered( RuntimeException $e ): bool {
-		$status = (int) $e->getCode();
-		return $status >= 400 && ! in_array( $status, array( 409, 502, 503, 504 ), true );
 	}
 
 	/**

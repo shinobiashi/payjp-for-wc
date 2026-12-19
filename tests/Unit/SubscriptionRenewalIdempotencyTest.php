@@ -6,9 +6,10 @@
  * than once at a time, and the status checks do not lock anything. The charge sends
  * an Idempotency-Key made from the order ID, an attempt counter, the amount and the
  * PaymentMethod, so PAY.JP runs overlapping calls once. PAY.JP keeps a key for at
- * least 24 hours and replays declines too, so the attempt moves on once PAY.JP has
- * answered, and only then. A call that gets the flow another call has already
- * completed the order with must not refund it.
+ * least 24 hours and replays declines too, so the attempt moves on once the charge
+ * has ended, and only then. A succeeded flow still reads succeeded after a refund,
+ * so a charge that got no answer moves the attempt on as well. A call that gets the
+ * flow another call has already completed the order with must not refund it.
  *
  * @package Payjp_For_WooCommerce
  */
@@ -200,7 +201,7 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->renewal_order() );
 		$this->assertSame( '1', $this->meta[ self::ATTEMPT_META ] );
 
-		// The second call read its copy of the order before the first was answered.
+		// The second call read its copy of the order before the first charge ended.
 		$second = $this->renewal_order();
 		$second->shouldReceive( 'get_meta' )->with( self::ATTEMPT_META )->andReturn( '' );
 		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $second );
@@ -264,30 +265,36 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 	}
 
 	/**
-	 * Answers PAY.JP gives for a failed charge, which a retry with the same key
-	 * would get again (or, for 422, need not).
+	 * Failed charges: answers PAY.JP keeps for the key (400, 402, 404, 500), one it
+	 * does not (422), and no answer at all (a transport error, 502, 503, 504).
 	 *
 	 * @return array<string, array{int}>
 	 */
-	public static function answered_provider(): array {
+	public static function failure_provider(): array {
 		return [
-			'400 bad request'     => [ 400 ],
-			'402 card declined'   => [ 402 ],
-			'404 not found'       => [ 404 ],
-			'422 validation'      => [ 422 ],
-			'500 internal error'  => [ 500 ],
+			'400 bad request'         => [ 400 ],
+			'402 card declined'       => [ 402 ],
+			'404 not found'           => [ 404 ],
+			'422 validation'          => [ 422 ],
+			'500 internal error'      => [ 500 ],
+			'no response'             => [ 0 ],
+			'502 bad gateway'         => [ 502 ],
+			'503 service unavailable' => [ 503 ],
+			'504 gateway timeout'     => [ 504 ],
 		];
 	}
 
 	/**
-	 * A failed charge PAY.JP answered fails the renewal and moves the attempt on, so
-	 * that the retry is charged again instead of getting the same error.
+	 * A failed charge fails the renewal and moves the attempt on, so that the retry
+	 * is charged again: with the same key PAY.JP would give the same error, or the
+	 * first result of a charge that got no answer, which reads succeeded even if the
+	 * charge was refunded in the PAY.JP dashboard meanwhile.
 	 *
-	 * @param int $status HTTP status of PAY.JP's answer.
+	 * @param int $status Exception code: HTTP status, or 0 for no response.
 	 */
 	#[Test]
-	#[DataProvider( 'answered_provider' )]
-	public function answered_failure_moves_the_attempt_on( int $status ): void {
+	#[DataProvider( 'failure_provider' )]
+	public function failed_charge_moves_the_attempt_on( int $status ): void {
 		Payjp_API::$post_responses['/payment_flows'] = new RuntimeException( 'Card declined.', $status );
 
 		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->renewal_order() );
@@ -313,41 +320,6 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 		$this->assertSame( '1', $this->meta[ self::ATTEMPT_META ] );
 		$this->assertContains( 'update_status:failed', $this->events );
 		$this->assertNotContains( 'payment_complete:pflw_r', $this->events );
-	}
-
-	/**
-	 * Failures with no answer from PAY.JP: a transport error and the statuses PAY.JP
-	 * advises retrying with the same key.
-	 *
-	 * @return array<string, array{int}>
-	 */
-	public static function unanswered_provider(): array {
-		return [
-			'no response'             => [ 0 ],
-			'502 bad gateway'         => [ 502 ],
-			'503 service unavailable' => [ 503 ],
-			'504 gateway timeout'     => [ 504 ],
-		];
-	}
-
-	/**
-	 * With no answer the renewal still fails, but the key is kept: the retry gets
-	 * the result of the lost charge if PAY.JP ran it, instead of charging again.
-	 *
-	 * @param int $status Exception code: HTTP status, or 0 for no response.
-	 */
-	#[Test]
-	#[DataProvider( 'unanswered_provider' )]
-	public function failure_without_an_answer_keeps_the_key( int $status ): void {
-		Payjp_API::$post_responses['/payment_flows'] = new RuntimeException( 'Operation timed out.', $status );
-
-		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->renewal_order() );
-		self::charge_succeeds();
-		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->renewal_order( 'failed' ) );
-
-		$this->assertSame( 'update_status:failed', $this->events[0] );
-		$this->assertSame( [ self::FIRST_KEY, self::FIRST_KEY ], self::charge_keys() );
-		$this->assertContains( 'payment_complete:pflw_r', $this->events );
 	}
 
 	/**

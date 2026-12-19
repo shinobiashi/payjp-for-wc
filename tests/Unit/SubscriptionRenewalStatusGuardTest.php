@@ -98,7 +98,7 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 		$order->shouldReceive( 'read_meta_data' )->byDefault();
 		// Payjp_Pending_Payment_Monitor::clear() after the renewal is completed.
 		$order->shouldReceive( 'delete_meta_data' )->byDefault();
-		// No charge has been answered yet: the Idempotency-Key uses attempt 0 (#57).
+		// No charge has ended yet: the Idempotency-Key uses attempt 0 (#57).
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_renewal_attempt' )->andReturn( '' )->byDefault();
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 		return $order;

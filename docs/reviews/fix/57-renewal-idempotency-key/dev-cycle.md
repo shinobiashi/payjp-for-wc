@@ -5,8 +5,8 @@
 - 開始: 2026-12-17
 - モード: auto-commit（確認ゲートなし）
 - PR: #62 https://github.com/shinobiashi/payjp-for-wc/pull/62
-- 現在のステップ: 6（G3 の依頼。Copilot のみ）
-- Copilot: 依頼 2 回 / 未収束
+- 現在のステップ: 完了（最終報告 `final-report.md`）
+- Copilot: 依頼 3 回 / 上限（G3 の 1 件は保留）
 - Codex: 依頼 2 回 / 収束（G2 で新規指摘なし）
 
 ## ログ
@@ -19,3 +19,4 @@
 | 2026-12-20 | 4 | 初回 push（`gate-round.sh push`、d1ae28a、T=2026-12-20T00:01:46Z）、PR #62 作成 |
 | 2026-12-20 | 6〜7 | G1: CI green、Copilot 2・Codex 2（同じ 2 つの問題。R1-L1・L2 を Medium に引き上げ）→ すべて修正（8784bed・3041bf3）、スレッド Resolve、サマリ投稿。PHPUnit 305 件 |
 | 2026-12-20 | 6〜7 | G2: CI green、Codex 指摘なし（収束）、Copilot 2 件 → 保留 2（G2-1 誤検知: 世代は読み込み時のメタ。G2-2 Low: 原子的でない更新、CAS は HPOS API の規則に反する）。コードの修正なし |
+| 2026-12-20 | 7〜8 | G3: CI green、Copilot 1 件（店ごとの名前空間）→ 保留（誤検知）。Copilot は上限。最終報告を作成 |

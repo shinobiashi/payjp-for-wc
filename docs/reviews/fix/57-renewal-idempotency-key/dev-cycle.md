@@ -5,9 +5,9 @@
 - 開始: 2026-12-17
 - モード: auto-commit（確認ゲートなし）
 - PR: #62 https://github.com/shinobiashi/payjp-for-wc/pull/62
-- 現在のステップ: 5〜6（CI 待ち・bot への依頼）
-- Copilot: 依頼 0 回 / 未収束
-- Codex: 依頼 0 回 / 未収束
+- 現在のステップ: 6（G2 の依頼）
+- Copilot: 依頼 1 回 / 未収束
+- Codex: 依頼 1 回 / 未収束
 
 ## ログ
 | 日時(JST) | ステップ | 内容 |
@@ -17,3 +17,4 @@
 | 2026-12-20 | 2 | 計画から外れる変更をユーザーに確認（AskUserQuestion）: PAY.JP テストモードで、返金したフローに同じキーを送り直しても `succeeded` が返り、GET でも返金が見えないと確認した。そのため「答えが無いときは同じキーを残す」と、ダッシュボードで返金した課金のリトライが入金の無いまま確定する。ユーザー判断で「答えが無くても世代を進める」に変更（491eba3。409 以外の例外はすべて進める。テストを 1 つの DataProvider にまとめ、ミューテーション 4 種 CAUGHT）。文書・backlog（計画-3〜6: 無応答の二重課金、500 で状態を確かめない、409 の 2 種を見分けない、`Payjp_API` の例外コードが PHPUnit で未検証）を c1a7b01 で更新。品質チェック green（PHPUnit 298 件） |
 | 2026-12-20 | 3 | review-loop R1 で APPROVE（Critical/High/Medium 0、Low 5 件を backlog へ。自分のレビュー + 独立サブエージェント）。修正が無いので R2 は不要でループ終了。記録 `R1.md` |
 | 2026-12-20 | 4 | 初回 push（`gate-round.sh push`、d1ae28a、T=2026-12-20T00:01:46Z）、PR #62 作成 |
+| 2026-12-20 | 6〜7 | G1: CI green、Copilot 2・Codex 2（同じ 2 つの問題。R1-L1・L2 を Medium に引き上げ）→ すべて修正（8784bed・3041bf3）、スレッド Resolve、サマリ投稿。PHPUnit 305 件 |

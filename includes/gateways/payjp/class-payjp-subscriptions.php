@@ -331,9 +331,12 @@ class Payjp_Subscriptions {
 	 * The order passed to the hook was read before the charge, and another call can
 	 * have changed it since: the automatic retry of WooCommerce Subscriptions sets it
 	 * back to pending, and leaves the result to this call when PAY.JP answers it with
-	 * 409. Failing that copy, still failed, would only add a note, and the stored
-	 * order would stay pending with no retry scheduled. The attempt also moves on
-	 * from the stored value, so that it does not go back.
+	 * 409. Failing that copy, still failed, would only add a note: the stored order
+	 * would stay pending, and WooCommerce Subscriptions would record no failure.
+	 * Failing the stored order records it. Its retry rules apply only during a
+	 * scheduled attempt, so when the call that records it is the admin "Retry
+	 * Renewal Payment", no retry is scheduled. The attempt also moves on from the
+	 * stored value, so that it does not go back.
 	 *
 	 * An order cancelled or paid in another way during the charge keeps its status
 	 * and only receives the note: failing it would make it payable again (#53, #56).

@@ -384,7 +384,7 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 	 * The admin "Retry Renewal Payment" read the order while it was failed; the
 	 * automatic retry has set it back to pending since, and left the result to
 	 * this call after a 409. The failure is recorded on the stored order, so it
-	 * changes to failed and WooCommerce Subscriptions schedules the next retry.
+	 * changes to failed and WooCommerce Subscriptions records the failure.
 	 *
 	 * @param RuntimeException|array<string, string> $response Answer to the charge.
 	 * @param string                                  $note     Note left on the order.

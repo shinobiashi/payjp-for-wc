@@ -56,6 +56,7 @@ class SubscriptionRenewalFailureNoteTest extends TestCase {
 			]
 		);
 		Functions\when( 'get_user_meta' )->justReturn( 'cus_1' );
+		Functions\when( 'clean_post_cache' )->justReturn();
 
 		Payjp_Settings::flush_cache();
 		Payjp_API::reset();
@@ -129,6 +130,9 @@ class SubscriptionRenewalFailureNoteTest extends TestCase {
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_renewal_attempt' )->andReturn( '' );
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_renewal_attempt', '1' );
 		$order->shouldReceive( 'save' );
+		// A failed charge is recorded on the order read again (#57); here it is unchanged.
+		$order->shouldReceive( 'read_meta_data' );
+		Functions\when( 'wc_get_order' )->justReturn( $order );
 		return $order;
 	}
 

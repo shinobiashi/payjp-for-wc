@@ -359,6 +359,122 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 		$this->assertSame( '5', $this->meta[ self::ATTEMPT_META ] );
 	}
 
+	// ── A failed charge is recorded on the order read again ─────────────────
+
+	/**
+	 * Charges that do not succeed: one PAY.JP refuses, and a flow that cannot
+	 * complete in a renewal.
+	 *
+	 * @return array<string, array{RuntimeException|array<string, string>, string}>
+	 */
+	public static function failed_charge_provider(): array {
+		return [
+			'charge refused'           => [ new RuntimeException( 'Card declined.', 402 ), 'Card declined.' ],
+			'flow that does not succeed' => [
+				[
+					'id'     => 'pflw_r',
+					'status' => 'requires_action',
+				],
+				'PAY.JP: Renewal payment failed or requires additional authentication.',
+			],
+		];
+	}
+
+	/**
+	 * The admin "Retry Renewal Payment" read the order while it was failed; the
+	 * automatic retry has set it back to pending since, and left the result to
+	 * this call after a 409. The failure is recorded on the stored order, so it
+	 * changes to failed and WooCommerce Subscriptions schedules the next retry.
+	 *
+	 * @param RuntimeException|array<string, string> $response Answer to the charge.
+	 * @param string                                  $note     Note left on the order.
+	 */
+	#[Test]
+	#[DataProvider( 'failed_charge_provider' )]
+	public function failed_charge_is_recorded_on_the_order_read_again( RuntimeException|array $response, string $note ): void {
+		Payjp_API::$post_responses['/payment_flows'] = $response;
+		$order = $this->renewal_order( 'failed' );
+		$order->shouldNotReceive( 'add_order_note' );
+		$order->shouldNotReceive( 'update_status' );
+		$stored = $this->renewal_order( 'pending' );
+		$stored->shouldReceive( 'update_status' )->once()->with( 'failed', $note );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+	}
+
+	/**
+	 * Another call moved the attempt on while this one charged. The failed charge
+	 * moves it on from the stored value, not from the copy read before the charge.
+	 *
+	 * @param RuntimeException|array<string, string> $response Answer to the charge.
+	 */
+	#[Test]
+	#[DataProvider( 'failed_charge_provider' )]
+	public function failed_charge_moves_on_from_the_stored_attempt( RuntimeException|array $response ): void {
+		Payjp_API::$post_responses['/payment_flows'] = $response;
+		$this->meta[ self::ATTEMPT_META ] = '2';
+		$order                            = $this->renewal_order();
+		$order->shouldReceive( 'get_meta' )->with( self::ATTEMPT_META )->andReturn( '0' );
+		$order->shouldNotReceive( 'update_meta_data' );
+		$this->renewal_order();
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [ self::FIRST_KEY ], self::charge_keys() );
+		$this->assertSame( '3', $this->meta[ self::ATTEMPT_META ] );
+	}
+
+	/**
+	 * Statuses an order can reach during the charge in which it can no longer be
+	 * paid: cancelled by an administrator, or paid in another way.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function closed_status_provider(): array {
+		return [
+			'cancelled'  => [ 'cancelled' ],
+			'processing' => [ 'processing' ],
+		];
+	}
+
+	/**
+	 * An order cancelled or paid during a failed charge keeps its status: failed,
+	 * it could be paid again. It receives the note only.
+	 *
+	 * @param string $status Status of the order read again.
+	 */
+	#[Test]
+	#[DataProvider( 'closed_status_provider' )]
+	public function failed_charge_on_an_order_closed_meanwhile_keeps_its_status( string $status ): void {
+		Payjp_API::$post_responses['/payment_flows'] = new RuntimeException( 'Card declined.', 402 );
+		$order = $this->renewal_order();
+		$order->shouldNotReceive( 'add_order_note' );
+		$order->shouldNotReceive( 'update_status' );
+		$stored = $this->renewal_order( $status );
+		$stored->shouldReceive( 'add_order_note' )->once()->with( 'Card declined.' );
+		$stored->shouldNotReceive( 'update_status' );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( '1', $this->meta[ self::ATTEMPT_META ] );
+	}
+
+	/**
+	 * An order deleted during a failed charge receives nothing.
+	 */
+	#[Test]
+	public function failed_charge_on_a_deleted_order_records_nothing(): void {
+		Payjp_API::$post_responses['/payment_flows'] = new RuntimeException( 'Card declined.', 402 );
+		$order = $this->renewal_order();
+		$order->shouldNotReceive( 'add_order_note' );
+		$order->shouldNotReceive( 'update_status' );
+		Functions\when( 'wc_get_order' )->justReturn( false );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [], $this->events );
+	}
+
 	// ── A call that gets the flow another call completed the order with ─────
 
 	/**

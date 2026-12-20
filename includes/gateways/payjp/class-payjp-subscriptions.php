@@ -45,7 +45,9 @@ if ( class_exists( 'Payjp_Subscriptions' ) ) {
  *      (woocommerce_order_status_changed → woocommerce_subscription_renewal_payment_failed)
  *      and, if failed-payment retries are enabled, applies its retry rules to a
  *      scheduled attempt. A renewal order that is already failed, as when an admin
- *      retries it, only receives the note (#47).
+ *      retries it, only receives the note (#47). A failed charge is recorded on the
+ *      order read again after it; one cancelled or paid meanwhile keeps its status
+ *      and only receives the note (#57).
  */
 class Payjp_Subscriptions {
 
@@ -257,8 +259,7 @@ class Payjp_Subscriptions {
 			// same key with the first result, and a succeeded flow still reads succeeded
 			// after it is refunded, so a charge refunded in the PAY.JP dashboard before
 			// the next attempt would complete the renewal unpaid.
-			self::advance_charge_attempt( $renewal_order, $attempt );
-			self::fail_renewal( $renewal_order, esc_html( $e->getMessage() ) );
+			self::fail_charge( $renewal_order, $attempt, esc_html( $e->getMessage() ) );
 			return;
 		}
 
@@ -312,17 +313,52 @@ class Payjp_Subscriptions {
 			return;
 		}
 
-		self::advance_charge_attempt( $renewal_order, $attempt );
-
 		// Automatic renewals cannot redirect for 3DS — treat any non-success as a failure.
 		// WCS records the change to failed as a failed renewal
 		// (woocommerce_order_status_changed → woocommerce_subscription_renewal_payment_failed)
 		// and, if failed-payment retries are enabled, WCS_Retry_Manager applies its retry
 		// rules to a scheduled attempt; no explicit retry call is needed here.
-		self::fail_renewal(
+		self::fail_charge(
 			$renewal_order,
+			$attempt,
 			__( 'PAY.JP: Renewal payment failed or requires additional authentication.', 'payjp-for-wc' )
 		);
+	}
+
+	/**
+	 * Record a renewal charge that did not succeed, on the order read again (#57).
+	 *
+	 * The order passed to the hook was read before the charge, and another call can
+	 * have changed it since: the automatic retry of WooCommerce Subscriptions sets it
+	 * back to pending, and leaves the result to this call when PAY.JP answers it with
+	 * 409. Failing that copy, still failed, would only add a note, and the stored
+	 * order would stay pending with no retry scheduled. The attempt also moves on
+	 * from the stored value, so that it does not go back.
+	 *
+	 * An order cancelled or paid in another way during the charge keeps its status
+	 * and only receives the note: failing it would make it payable again (#53, #56).
+	 * A deleted order receives nothing.
+	 *
+	 * @param WC_Order $renewal_order WooCommerce renewal order passed to the hook.
+	 * @param int      $attempt       Attempt the charge was sent with.
+	 * @param string   $note          Note text (already escaped).
+	 */
+	private static function fail_charge( WC_Order $renewal_order, int $attempt, string $note ): void {
+		$stored = Payjp_Settings::reload_order( $renewal_order );
+		if ( null === $stored ) {
+			return;
+		}
+
+		self::advance_charge_attempt( $stored, $attempt );
+
+		if ( ! Payjp_Settings::is_payable_status( $stored )
+			|| Payjp_Settings::is_completed_by_flow( $stored, (string) $stored->get_transaction_id() )
+		) {
+			$stored->add_order_note( $note );
+			return;
+		}
+
+		self::fail_renewal( $stored, $note );
 	}
 
 	/**
@@ -391,10 +427,10 @@ class Payjp_Subscriptions {
 	 * Count a charge that has ended, so that the next attempt for this renewal order
 	 * sends a new Idempotency-Key.
 	 *
-	 * Called only once the charge has ended: moving on before the charge would give
-	 * a call that overlaps it a different key. Takes the larger of the value on the
-	 * order passed and the attempt used, so that an order read again after the
-	 * charge, which another call can have moved on meanwhile, does not move back.
+	 * Called only once the charge has ended, on the order read again after it:
+	 * moving on before the charge would give a call that overlaps it a different
+	 * key. Takes the larger of the stored value and the attempt used, so that a
+	 * value another call has moved on meanwhile does not move back.
 	 *
 	 * @param WC_Order $renewal_order WooCommerce renewal order.
 	 * @param int      $attempt       Attempt the charge was sent with.

@@ -539,6 +539,30 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 	}
 
 	/**
+	 * WooCommerce Subscriptions throws when it cannot set a status (a retry rule
+	 * putting a subscription cancelled meanwhile on hold). The renewal hook does not
+	 * throw; the order keeps a note naming the subscription and the error.
+	 */
+	#[Test]
+	public function failure_that_subscriptions_cannot_record_leaves_a_note(): void {
+		Payjp_API::$post_responses['/payment_flows'] = new RuntimeException( 'Card declined.', 402 );
+		$order  = $this->renewal_order( 'pending' );
+		$stored = $this->renewal_order( 'failed' );
+		$stored->shouldReceive( 'add_order_note' )->once()->with( 'Card declined.' );
+		$stored->shouldReceive( 'add_order_note' )->once()->with(
+			'PAY.JP: WooCommerce Subscriptions could not record this failed renewal payment for subscription #9. Error: Unable to change subscription status to "on-hold".'
+		);
+		$this->subscription->shouldReceive( 'get_id' )->andReturn( 9 );
+		$this->subscription->shouldReceive( 'payment_failed_for_related_order' )
+			->once()
+			->andThrow( new \Exception( 'Unable to change subscription status to "on-hold".' ) );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( '1', $this->meta[ self::ATTEMPT_META ] );
+	}
+
+	/**
 	 * WooCommerce Subscriptions records a failure only for a subscription's latest
 	 * renewal order. A failure on an older one is not passed on either.
 	 */

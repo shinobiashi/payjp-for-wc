@@ -395,6 +395,12 @@ class Payjp_Subscriptions {
 	 * WC_Subscription::payment_failed_for_related_order() exists since WooCommerce
 	 * Subscriptions 7.9.0. With an earlier version, the order only keeps the note.
 	 *
+	 * WooCommerce Subscriptions throws when it cannot set a status, as when a retry
+	 * rule puts a subscription cancelled meanwhile on hold. On the status-change path
+	 * WooCommerce catches that (WC_Order::status_transition()), and WooCommerce
+	 * Subscriptions catches it around its own call of this method, so it is caught
+	 * here too and left as a note on the order.
+	 *
 	 * @param WC_Order $renewal_order Renewal order read again, already failed.
 	 */
 	private static function record_failed_renewal( WC_Order $renewal_order ): void {
@@ -405,10 +411,28 @@ class Payjp_Subscriptions {
 		}
 
 		foreach ( wcs_get_subscriptions_for_renewal_order( $renewal_order ) as $subscription ) {
-			if ( method_exists( $subscription, 'payment_failed_for_related_order' )
-				&& wcs_is_order_last_renewal_of_subscription( $renewal_order, $subscription )
+			if ( ! method_exists( $subscription, 'payment_failed_for_related_order' )
+				|| ! wcs_is_order_last_renewal_of_subscription( $renewal_order, $subscription )
 			) {
+				continue;
+			}
+
+			try {
 				$subscription->payment_failed_for_related_order( 'on-hold', $renewal_order );
+			} catch ( Exception $e ) {
+				$renewal_order->add_order_note(
+					sprintf(
+						/* translators: 1: Subscription ID, 2: error message from WooCommerce Subscriptions */
+						__( 'PAY.JP: WooCommerce Subscriptions could not record this failed renewal payment for subscription #%1$d. Error: %2$s', 'payjp-for-wc' ),
+						$subscription->get_id(),
+						esc_html( $e->getMessage() )
+					)
+				);
+				JP4WC_Logger::get_instance( 'payjp-for-wc', static fn() => (bool) Payjp_Settings::get( 'debug_log' ) )->log_error(
+					'record_failed_renewal: WooCommerce Subscriptions could not record the failed renewal (subscription_id=' . $subscription->get_id() . ')',
+					$renewal_order->get_id(),
+					$e
+				);
 			}
 		}
 	}

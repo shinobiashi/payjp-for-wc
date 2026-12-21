@@ -181,7 +181,8 @@ npm run lint:css     # CSS lint
     `add_order_note()` で足す。WCS は更新の失敗を `woocommerce_order_status_changed` で記録し（最新の更新注文のときだけ）、
     リトライのルールは、リトライが有効で定期の試行の最中のときにしか当てない。`woocommerce_order_status_failed` ではない（#47・#52 の教訓）。
     読み直した注文が `failed` で、フックに渡されたコピーは `failed` でない（課金の間に別の呼び出しが失敗にした）ときは、状態が変わらず
-    WCS が失敗を受け取らないので、`payment_failed_for_related_order()` で直接渡す（#63）
+    WCS が失敗を受け取らないので、`payment_failed_for_related_order()` で直接渡す（#63）。WCS がサブスクリプションの状態を変えられずに
+    投げる `Exception` は捕まえる。状態変化の経路では WC が受け止めるが、直接の呼び出しは決済フックの外まで出る（#63 R1-M1）
 
 ---
 

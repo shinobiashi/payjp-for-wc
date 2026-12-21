@@ -352,7 +352,9 @@ WooCommerce Subscriptions（9.4.1 で確認）は、同じ更新注文に決済�
   WooCommerce Subscriptions はこの失敗を受け取らない。注文メモを残し、`WC_Subscription::payment_failed_for_related_order( 'on-hold', 読み直した注文 )`
   で直接渡す（#63）。渡す先は `wcs_is_order_last_renewal_of_subscription()` が真のサブスクリプション（状態の変化から記録するときと同じ条件）。
   定期の試行の中かどうかはこちらで見ず、WooCommerce Subscriptions が決める（中ならルールを当て、外なら待っているリトライのルールを当て直す）。
-  コピーではなく読み直した注文を渡すので、ルールが注文を `pending` に戻す。このメソッドは WooCommerce Subscriptions 7.9.0 から（無い版ではメモだけ）
+  コピーではなく読み直した注文を渡すので、ルールが注文を `pending` に戻す。このメソッドは WooCommerce Subscriptions 7.9.0 から（無い版ではメモだけ）。
+  WooCommerce Subscriptions はサブスクリプションの状態を変えられないと例外を投げる（キャンセルされた直後にルールが `on-hold` にしようとするなど）。
+  状態の変化の経路では WC が受け止めるので、直接渡すときも捕まえて、注文メモとログに残す（fix/63 R1-M1）
 - フックの時点ですでに `failed`（コピーも `failed`。管理者の Retry を `failed` の注文に使ったとき）: メモだけ（#47。失敗はその前に記録されている）
 - キャンセルされている・別の決済で確定している: 状態を変えずメモだけ（`failed` にするとまた払える注文になる。#53・#56。fix/56 R1-X1 の更新の課金の分）
 

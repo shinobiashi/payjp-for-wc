@@ -179,7 +179,9 @@ npm run lint:css     # CSS lint
 14. **失敗の理由を `update_status()` のメモだけで残さない**: WC は状態が変わるときしかメモを残さない（failed → failed では
     捨てる）。同じ状態のまま走りうる経路（WCS の管理者「Retry Renewal Payment」は `failed` のまま決済フックを呼ぶ）では
     `add_order_note()` で足す。WCS は更新の失敗を `woocommerce_order_status_changed` で記録し（最新の更新注文のときだけ）、
-    リトライのルールは、リトライが有効で定期の試行の最中のときにしか当てない。`woocommerce_order_status_failed` ではない（#47・#52 の教訓）
+    リトライのルールは、リトライが有効で定期の試行の最中のときにしか当てない。`woocommerce_order_status_failed` ではない（#47・#52 の教訓）。
+    読み直した注文が `failed` で、フックに渡されたコピーは `failed` でない（課金の間に別の呼び出しが失敗にした）ときは、状態が変わらず
+    WCS が失敗を受け取らないので、`payment_failed_for_related_order()` で直接渡す（#63）
 
 ---
 

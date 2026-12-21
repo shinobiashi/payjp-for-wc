@@ -1,0 +1,24 @@
+# dev-cycle 状態: fix/63-renewal-retry-overlap
+- CI: あり（GitHub Actions）
+- 記録: docs/reviews/fix/63-renewal-retry-overlap/
+- タスク: #63 自動リトライと管理者の Retry が重なっても、次のリトライを予約する（v1.0.3）
+- 開始: 2026-12-21
+- PR: 未作成
+- 現在のステップ: 3（review-loop）
+- Copilot: 依頼 0 回 / 未収束
+- Codex: 依頼 0 回 / 未収束（push で自動レビューしないので --request-codex）
+
+## 計画の要点（2026-12-21 承認）
+- `fail_charge()`: 読み直した注文が `failed` で、フックのコピーが `failed` でないときは、メモを残し、最後の更新注文であるサブスクリプションに `payment_failed_for_related_order( 'on-hold', 読み直した注文 )` で失敗を渡す（WCS 7.9.0 未満はメモだけ）
+- 409 は今回直さない（#63 の該当行を書き直し、backlog に残す）
+- 誤った前提の文書（DocBlock・architecture.md・backlog）を直し、CLAUDE.md 決定 14 に短く足す
+- wp-env で試験 1・2 をやり直す（402 のモック）
+
+## ログ
+| 日時(JST) | ステップ | 内容 |
+|---|---|---|
+| 2026-12-21 | 1 | 計画承認（409 は今回直さず backlog） |
+| 2026-12-21 | 2 | ブランチ作成 |
+| 2026-12-21 | 2 | `fail_charge()` に分岐（`record_failed_renewal()`）、テスト 7 件、スタブ。phpcs 0・phpstan 0・phpunit 311 件 green。ミューテーション 7/7 CAUGHT |
+| 2026-12-21 | 2 | wp-env（WC 11.3.2・WCS 9.4.1・402 のモック）: 試験 1 は前と同じ。試験 2 は注文 pending・サブスクリプション on-hold（payment_retry あり）・リトライ 13 failed・リトライ 14 だけ pending。メモは Pending→Failed（管理者）→ 状態の変化の無い拒否（この分岐）→ ルールで Failed→Pending の順。次のリトライも決済フックを呼んだ。テストデータ・mu-plugin・オプションは元に戻した |
+| 2026-12-21 | 2 | 文書: architecture.md #57 節、backlog（最終-1 の行・fix/63 計画-1）、CLAUDE.md 決定 14、issue #63 の Direction |

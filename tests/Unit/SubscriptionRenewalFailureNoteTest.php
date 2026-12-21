@@ -56,6 +56,7 @@ class SubscriptionRenewalFailureNoteTest extends TestCase {
 			]
 		);
 		Functions\when( 'get_user_meta' )->justReturn( 'cus_1' );
+		Functions\when( 'clean_post_cache' )->justReturn();
 
 		Payjp_Settings::flush_cache();
 		Payjp_API::reset();
@@ -110,7 +111,7 @@ class SubscriptionRenewalFailureNoteTest extends TestCase {
 			'detached_at' => 'card_unusable' === $failure ? '2026-12-11T07:50:02Z' : null,
 		];
 		Payjp_API::$post_responses['/payment_flows'] = 'request_failed' === $failure
-			? new RuntimeException( 'Card declined.' )
+			? new RuntimeException( 'Card declined.', 402 )
 			: [
 				'id'     => 'pflw_r',
 				'status' => 'requires_action',
@@ -124,6 +125,14 @@ class SubscriptionRenewalFailureNoteTest extends TestCase {
 		$order->shouldReceive( 'has_status' )->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( true );
 		$order->shouldReceive( 'has_status' )->with( 'failed' )->andReturn( $already_failed );
 		$order->shouldNotReceive( 'payment_complete' );
+		// The charge has ended, so the next attempt gets a new Idempotency-Key (#57).
+		$order->shouldReceive( 'get_id' )->andReturn( 5 );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_renewal_attempt' )->andReturn( '' );
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_renewal_attempt', '1' );
+		$order->shouldReceive( 'save' );
+		// A failed charge is recorded on the order read again (#57); here it is unchanged.
+		$order->shouldReceive( 'read_meta_data' );
+		Functions\when( 'wc_get_order' )->justReturn( $order );
 		return $order;
 	}
 

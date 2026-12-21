@@ -471,6 +471,8 @@ class SubscriptionCardSaveTest extends TestCase {
 		$order->shouldReceive( 'get_id' )->andReturn( 5 )->byDefault();
 		$order->shouldReceive( 'read_meta_data' )->byDefault();
 		$order->shouldReceive( 'delete_meta_data' )->byDefault();
+		// No charge has ended yet: the Idempotency-Key uses attempt 0 (#57).
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_renewal_attempt' )->andReturn( '' )->byDefault();
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 		return $order;
 	}

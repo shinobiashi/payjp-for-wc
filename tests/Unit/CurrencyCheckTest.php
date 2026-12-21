@@ -367,6 +367,7 @@ class CurrencyCheckTest extends TestCase {
 		$order->shouldReceive( 'get_id' )->andReturn( 5 );
 		$order->shouldReceive( 'read_meta_data' );
 		$order->shouldReceive( 'delete_meta_data' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_renewal_attempt' )->andReturn( '' );
 		Functions\when( 'clean_post_cache' )->justReturn();
 		Functions\when( 'as_unschedule_action' )->justReturn( 0 );
 		Functions\when( 'wc_get_order' )->justReturn( $order );

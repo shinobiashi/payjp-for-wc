@@ -56,7 +56,7 @@ class Payjp_API {
 	 *                                              key are run once by PAY.JP; the others get the
 	 *                                              first response. Letters, digits, '-' and '_' only.
 	 * @return array<string, mixed> Decoded response body.
-	 * @throws RuntimeException On HTTP error or PAY.JP API error.
+	 * @throws RuntimeException On HTTP error or PAY.JP API error. See parse_response() for its code.
 	 */
 	public function post( string $endpoint, array $body, ?int $order_id = null, string $idempotency_key = '' ): array {
 		$start = hrtime( true );
@@ -93,7 +93,7 @@ class Payjp_API {
 	 * @param string   $endpoint  Relative endpoint, e.g. '/payment_flows/pflw_xxx'.
 	 * @param int|null $order_id  WooCommerce order ID for log correlation.
 	 * @return array<string, mixed> Decoded response body.
-	 * @throws RuntimeException On HTTP error or PAY.JP API error.
+	 * @throws RuntimeException On HTTP error or PAY.JP API error. See parse_response() for its code.
 	 */
 	public function get( string $endpoint, ?int $order_id = null ): array {
 		$start = hrtime( true );
@@ -133,6 +133,12 @@ class Payjp_API {
 	/**
 	 * Parse a wp_remote_* response into an array.
 	 *
+	 * The code of the exception is the HTTP status of the answer: the "status" of a
+	 * PAY.JP error body, or else the response code. It is 0 when no response arrived
+	 * (a transport error such as a timeout). A caller that sent an Idempotency-Key can
+	 * tell from it a 409, which PAY.JP answers while an earlier request with the key
+	 * runs, or for a key sent with another body (#57).
+	 *
 	 * @param array<string, mixed>|\WP_Error $response WordPress HTTP response.
 	 * @return array<string, mixed>
 	 * @throws RuntimeException On HTTP transport error or PAY.JP API error body.
@@ -143,13 +149,14 @@ class Payjp_API {
 			throw new RuntimeException( $response->get_error_message() );
 		}
 
-		$raw  = wp_remote_retrieve_body( $response );
-		$body = json_decode( $raw, true );
+		$http_code = (int) wp_remote_retrieve_response_code( $response );
+		$raw       = wp_remote_retrieve_body( $response );
+		$body      = json_decode( $raw, true );
 
 		// Non-JSON body (e.g. HTML error page from a gateway or proxy).
 		if ( JSON_ERROR_NONE !== json_last_error() ) {
 			$error = __( 'PAY.JP returned an unexpected non-JSON response.', 'payjp-for-wc' );
-			throw new RuntimeException( $error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+			throw new RuntimeException( $error, $http_code ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 		}
 
 		// PAY.JP v2 error (RFC 9457 format): {"status":4xx,"code":"...","detail":"...","errors":[...]}.
@@ -172,7 +179,7 @@ class Payjp_API {
 				}
 			}
 
-			throw new RuntimeException( $message ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+			throw new RuntimeException( $message, $body['status'] ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 		}
 
 		// PAY.JP v1 error legacy format: top-level "error" object with a "message" field.
@@ -180,18 +187,17 @@ class Payjp_API {
 			$error = isset( $body['error']['message'] )
 				? wp_strip_all_tags( (string) $body['error']['message'] )
 				: __( 'An unknown PAY.JP error occurred.', 'payjp-for-wc' );
-			throw new RuntimeException( $error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+			throw new RuntimeException( $error, $http_code ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 		}
 
 		// Catch non-2xx responses that did not include a PAY.JP error body.
-		$http_code = (int) wp_remote_retrieve_response_code( $response );
 		if ( $http_code < 200 || $http_code >= 300 ) {
 			$error = sprintf(
 				/* translators: %d: HTTP status code */
 				__( 'PAY.JP API returned HTTP %d.', 'payjp-for-wc' ),
 				$http_code
 			);
-			throw new RuntimeException( $error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+			throw new RuntimeException( $error, $http_code ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 		}
 
 		return is_array( $body ) ? $body : array();

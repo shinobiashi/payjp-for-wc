@@ -133,15 +133,12 @@ npm run lint:css     # CSS lint
    切り替え許可時は `_payjp_*` メタと **`transaction_id` の両方**をクリアする
 5. **`payment_complete()` のステータス許可リストガード**: WC コアは `cancelled` からの
    payment_complete を許すため、呼ぶ前に必ず `Payjp_Settings::is_payable_status( $order )` で守る（#22）。
-   ストアが足した状態は、WC の 2 つの支払いフィルターの**両方**に入るときだけ受け付ける（片方だけだと課金済みの注文が
-   未払いのまま残る。#58）。そうした状態は `is_paid()` が数えないことがあるので、二度目の確定・課金は
-   `is_payable_status()` の後の `Payjp_Settings::is_completed_by_flow()` で止める（`pending`・`failed`・`on-hold` では偽）。
-   更新の課金（`handle_scheduled_payment()`）も、フックが公開なので先頭で守る。止めた注文は状態を変えず、メモだけ残す（#53）。
-   PAY.JP へのリクエストの後に確定する経路（戻り・ポーリング・更新・保存カード）は、`Payjp_Settings::reload_order()` で注文を読み直してから
-   同じガードを当てる（`wc_get_order()` だけでは同じリクエストのキャッシュが返る。払えなくなった更新・保存カードの課金は返金する。#56）。
-   更新の課金の失敗も読み直した注文に記録する（払えない状態ならメモだけ。#57）。
-   戻りと更新とポーリングは、読み直した後は `is_completed_by_flow()` をこのフローで先に見る（後だと、このフローで確定済みの注文を返金する）。
-   確かめてから課金する形は、同時の課金には排他にならない。更新の課金は決定 13 のキーで 1 つにする（#57）。詳細は `docs/architecture.md` の該当節
+   ストアが足した状態は WC の 2 つの支払いフィルターの**両方**に入るときだけ受け付け（#58）、二度目の確定・課金は
+   その後の `Payjp_Settings::is_completed_by_flow()` で止める（`pending`・`failed`・`on-hold` では偽）。更新の課金も先頭で守り、
+   止めた注文は状態を変えずメモだけ残す（#53）。PAY.JP へのリクエストの後に結果を記録する経路（戻り・ポーリング・更新・保存カード）は、
+   `Payjp_Settings::reload_order()` で読み直してから同じガードを当てる（払えなくなった課金は返金、失敗はメモだけ。#56・#57）。
+   戻り・更新・ポーリングは、その前に `is_completed_by_flow()` をこのフローで見る（後だと確定済みの注文を返金する）。
+   確かめてから課金する形は排他にならないので、同時の更新の課金は決定 13 のキーで 1 つにする（#57）。詳細は `docs/architecture.md`
 6. **遅延 Webhook はステータスを変えず通知する**: 確定済み注文への `succeeded` /
    `amount_capturable_updated` 到着時は `processing`/`refunded` へ遷移させず、
    注文メモ + 管理者メール（`Payjp_Admin_Notifier`）+ ログで可視化する（#23 の教訓）

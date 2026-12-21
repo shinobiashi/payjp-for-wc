@@ -4,8 +4,8 @@
 - タスク: #63 自動リトライと管理者の Retry が重なっても、次のリトライを予約する（v1.0.3）
 - 開始: 2026-12-21
 - PR: #64 https://github.com/shinobiashi/payjp-for-wc/pull/64
-- 現在のステップ: 6（G2 依頼・待ち。Copilot のみ）
-- Copilot: 依頼 1 回 / 未収束
+- 現在のステップ: 6（G3 依頼・待ち。Copilot のみ・最後）
+- Copilot: 依頼 2 回 / 未収束
 - Codex: 依頼 1 回 / 収束（G1 で新規指摘なし）
 
 ## 計画の要点（2026-12-21 承認）
@@ -26,3 +26,4 @@
 | 2026-12-21 | 3 | review-loop R2: APPROVE（R1-M1 解消。新規 Critical/High/Medium なし。Low 2 件は backlog） |
 | 2026-12-21 | 4 | 初回 push（c57dbb5、T=2026-12-21T10:46:27Z）、PR #64 作成（マイルストーン v1.0.3） |
 | 2026-12-21 | 7 | G1: CI green の後に依頼。Codex 0 件（収束）、Copilot 本文 1 件（G1-1 WCS 7.9.0 未満）→ ユーザー判断で保留。修正なし |
+| 2026-12-21 | 7 | G2: Copilot 本文 1 件（G2-1: (a) G1-1 と同じ、(b) 例外の経路が実機で未確認 → wp-env で確認、アクション complete・メモ・ログ）。修正なし |

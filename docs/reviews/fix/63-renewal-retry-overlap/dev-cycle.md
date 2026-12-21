@@ -3,10 +3,10 @@
 - 記録: docs/reviews/fix/63-renewal-retry-overlap/
 - タスク: #63 自動リトライと管理者の Retry が重なっても、次のリトライを予約する（v1.0.3）
 - 開始: 2026-12-21
-- PR: 未作成
-- 現在のステップ: 4（push・PR 作成）
-- Copilot: 依頼 0 回 / 未収束
-- Codex: 依頼 0 回 / 未収束（push で自動レビューしないので --request-codex）
+- PR: #64 https://github.com/shinobiashi/payjp-for-wc/pull/64
+- 現在のステップ: 6（G2 依頼・待ち。Copilot のみ）
+- Copilot: 依頼 1 回 / 未収束
+- Codex: 依頼 1 回 / 収束（G1 で新規指摘なし）
 
 ## 計画の要点（2026-12-21 承認）
 - `fail_charge()`: 読み直した注文が `failed` で、フックのコピーが `failed` でないときは、メモを残し、最後の更新注文であるサブスクリプションに `payment_failed_for_related_order( 'on-hold', 読み直した注文 )` で失敗を渡す（WCS 7.9.0 未満はメモだけ）
@@ -24,3 +24,5 @@
 | 2026-12-21 | 2 | 文書: architecture.md #57 節、backlog（最終-1 の行・fix/63 計画-1）、CLAUDE.md 決定 14、issue #63 の Direction |
 | 2026-12-21 | 3 | review-loop R1: Medium 1 件（WCS の例外を捕まえていない）を修正、翻訳を更新。Low 4 件・対象外 1 件は backlog |
 | 2026-12-21 | 3 | review-loop R2: APPROVE（R1-M1 解消。新規 Critical/High/Medium なし。Low 2 件は backlog） |
+| 2026-12-21 | 4 | 初回 push（c57dbb5、T=2026-12-21T10:46:27Z）、PR #64 作成（マイルストーン v1.0.3） |
+| 2026-12-21 | 7 | G1: CI green の後に依頼。Codex 0 件（収束）、Copilot 本文 1 件（G1-1 WCS 7.9.0 未満）→ ユーザー判断で保留。修正なし |

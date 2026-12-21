@@ -4,7 +4,7 @@
 - タスク: #63 自動リトライと管理者の Retry が重なっても、次のリトライを予約する（v1.0.3）
 - 開始: 2026-12-21
 - PR: 未作成
-- 現在のステップ: 3（review-loop）
+- 現在のステップ: 4（push・PR 作成）
 - Copilot: 依頼 0 回 / 未収束
 - Codex: 依頼 0 回 / 未収束（push で自動レビューしないので --request-codex）
 
@@ -23,3 +23,4 @@
 | 2026-12-21 | 2 | wp-env（WC 11.3.2・WCS 9.4.1・402 のモック）: 試験 1 は前と同じ。試験 2 は注文 pending・サブスクリプション on-hold（payment_retry あり）・リトライ 13 failed・リトライ 14 だけ pending。メモは Pending→Failed（管理者）→ 状態の変化の無い拒否（この分岐）→ ルールで Failed→Pending の順。次のリトライも決済フックを呼んだ。テストデータ・mu-plugin・オプションは元に戻した |
 | 2026-12-21 | 2 | 文書: architecture.md #57 節、backlog（最終-1 の行・fix/63 計画-1）、CLAUDE.md 決定 14、issue #63 の Direction |
 | 2026-12-21 | 3 | review-loop R1: Medium 1 件（WCS の例外を捕まえていない）を修正、翻訳を更新。Low 4 件・対象外 1 件は backlog |
+| 2026-12-21 | 3 | review-loop R2: APPROVE（R1-M1 解消。新規 Critical/High/Medium なし。Low 2 件は backlog） |

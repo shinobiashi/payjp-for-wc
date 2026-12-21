@@ -3,7 +3,7 @@ Contributors:      payjp4woocommerce
 Tags:              woocommerce, payment, payjp, paypay, checkout
 Requires at least: 6.9
 Tested up to:      7.1
-Stable tag:        1.0.2
+Stable tag:        1.0.3
 Requires PHP:      8.3
 WC requires at least: 9.0
 WC tested up to:   11.2.2
@@ -152,6 +152,9 @@ Yes. The plugin is compatible with WordPress multisite. Each site in the network
 
 == Changelog ==
 
+= 1.0.3 =
+* Fixed: When two renewal payments for the same subscription order ran at the same time (for example, an automatic retry and an administrator's "Retry Renewal Payment", or a retry submitted twice), the card could be charged twice. Such payments are now sent to PAY.JP as a single charge. (#57, #63)
+
 = 1.0.2 =
 * Fixed: Automatic subscription renewals failed when the card used for the first payment had not been saved. For an order that sets up an automatically renewing subscription, the card is now always saved, and checkout shows a notice instead of the save-card checkbox. For subscriptions bought before this update without a saved card, the card is saved at the next renewal. (#42)
 * Fixed: The card was not saved when the payment was confirmed before the customer returned to the store (by a webhook or the background check), or when the payment was authorized only. When saving the card for a subscription fails, an order note is now added to the order and the subscription. (#42)
@@ -185,6 +188,9 @@ Initial release.
 * Clean uninstall that removes all plugin options.
 
 == Upgrade Notice ==
+
+= 1.0.3 =
+Stops a subscription renewal from being charged twice when two renewal payments for the same order run at the same time. Recommended update.
 
 = 1.0.2 =
 Fixes automatic subscription renewals that failed because the card was not saved at the first payment, and stops renewal payments for orders that are cancelled or already paid. Recommended update.

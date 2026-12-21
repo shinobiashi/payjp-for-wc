@@ -28,6 +28,17 @@ function wcs_get_subscriptions_for_renewal_order( WC_Order $renewal_order ): arr
 }
 
 /**
+ * Whether the order is the latest renewal order of the subscription.
+ *
+ * @param WC_Order|int        $order        WooCommerce order object or order ID.
+ * @param WC_Subscription|int $subscription Subscription object or ID.
+ * @return bool
+ */
+function wcs_is_order_last_renewal_of_subscription( $order, $subscription ) {
+	return false;
+}
+
+/**
  * Minimal stub for WC_Subscriptions_Cart (cart checks at checkout).
  */
 class WC_Subscriptions_Cart {

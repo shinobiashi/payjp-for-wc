@@ -15,6 +15,15 @@ abstract class WC_Subscription extends WC_Order {
 	 * @return int
 	 */
 	abstract public function get_customer_id(): int;
+
+	/**
+	 * Since WooCommerce Subscriptions 7.9.0.
+	 *
+	 * @param string        $new_status    Status to set on the subscription.
+	 * @param WC_Order|bool $related_order Related order that failed.
+	 * @return void
+	 */
+	abstract public function payment_failed_for_related_order( $new_status = 'on-hold', $related_order = false );
 }
 
 /**

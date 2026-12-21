@@ -40,14 +40,16 @@ if ( class_exists( 'Payjp_Subscriptions' ) ) {
  *      with this charge, nothing more is done. If it was cancelled or paid in another
  *      way during the charge, the charge is refunded and the order keeps its
  *      status (#56).
- *   5. On failure: marks the renewal order as failed. When it is the subscription's
- *      latest renewal order, WCS records the failure from that status change
- *      (woocommerce_order_status_changed → woocommerce_subscription_renewal_payment_failed)
- *      and, if failed-payment retries are enabled, applies its retry rules to a
- *      scheduled attempt. A renewal order that is already failed, as when an admin
- *      retries it, only receives the note (#47). A failed charge is recorded on the
- *      order read again after it; one cancelled or paid meanwhile keeps its status
- *      and only receives the note (#57).
+ *   5. On failure: reads the renewal order again and marks it as failed. When it is
+ *      the subscription's latest renewal order, WCS records the failure from that
+ *      status change (woocommerce_order_status_changed →
+ *      woocommerce_subscription_renewal_payment_failed) and, if failed-payment
+ *      retries are enabled, applies its retry rules to a scheduled attempt.
+ *      - Already failed when the hook was fired, as when an admin retries it: only
+ *        the note (#47).
+ *      - Failed by another call during the charge: the status no longer changes,
+ *        so the failure is passed to WCS directly (#63).
+ *      - Cancelled or paid during the charge: keeps its status, only the note (#57).
  */
 class Payjp_Subscriptions {
 
@@ -314,10 +316,9 @@ class Payjp_Subscriptions {
 		}
 
 		// Automatic renewals cannot redirect for 3DS — treat any non-success as a failure.
-		// WCS records the change to failed as a failed renewal
-		// (woocommerce_order_status_changed → woocommerce_subscription_renewal_payment_failed)
-		// and, if failed-payment retries are enabled, WCS_Retry_Manager applies its retry
-		// rules to a scheduled attempt; no explicit retry call is needed here.
+		// WCS records it as a failed renewal and, if failed-payment retries are enabled,
+		// WCS_Retry_Manager applies its retry rules to a scheduled attempt; no explicit
+		// retry call is needed here. See fail_charge() for how WCS hears of it.
 		self::fail_charge(
 			$renewal_order,
 			$attempt,
@@ -326,17 +327,24 @@ class Payjp_Subscriptions {
 	}
 
 	/**
-	 * Record a renewal charge that did not succeed, on the order read again (#57).
+	 * Record a renewal charge that did not succeed, on the order read again (#57, #63).
 	 *
-	 * The order passed to the hook was read before the charge, and another call can
-	 * have changed it since: the automatic retry of WooCommerce Subscriptions sets it
-	 * back to pending, and leaves the result to this call when PAY.JP answers it with
-	 * 409. Failing that copy, still failed, would only add a note: the stored order
-	 * would stay pending, and WooCommerce Subscriptions would record no failure.
-	 * Failing the stored order records it. Its retry rules apply only during a
-	 * scheduled attempt, so when the call that records it is the admin "Retry
-	 * Renewal Payment", no retry is scheduled. The attempt also moves on from the
-	 * stored value, so that it does not go back.
+	 * The order passed to the hook was read before the charge, and another call for
+	 * the same renewal can have changed it since: WooCommerce Subscriptions can run an
+	 * automatic retry and the admin "Retry Renewal Payment" at the same time. The
+	 * failure is therefore recorded on the stored order, and the attempt moves on from
+	 * its stored value, so that it does not go back.
+	 *
+	 * - An order that is not failed changes to failed. WooCommerce Subscriptions
+	 *   records the failed renewal from that change and, if failed-payment retries are
+	 *   enabled, applies its retry rules.
+	 * - An order another call failed during the charge no longer changes status, so
+	 *   WooCommerce Subscriptions would not hear of this failure. When this call is the
+	 *   automatic retry, no further retry would be scheduled, and the renewal would stay
+	 *   failed. The failure is passed to it directly instead (record_failed_renewal()).
+	 * - An order that was already failed when the hook was fired (the admin "Retry
+	 *   Renewal Payment" on a failed renewal) only receives the note, as it did before
+	 *   this charge (#47).
 	 *
 	 * An order cancelled or paid in another way during the charge keeps its status
 	 * and only receives the note: failing it would make it payable again (#53, #56).
@@ -361,7 +369,48 @@ class Payjp_Subscriptions {
 			return;
 		}
 
+		if ( $stored->has_status( 'failed' ) && ! $renewal_order->has_status( 'failed' ) ) {
+			$stored->add_order_note( $note );
+			self::record_failed_renewal( $stored );
+			return;
+		}
+
 		self::fail_renewal( $stored, $note );
+	}
+
+	/**
+	 * Tell WooCommerce Subscriptions that a renewal order already failed has failed
+	 * again (#63).
+	 *
+	 * WooCommerce Subscriptions records a failed renewal when the order changes to
+	 * failed, for each subscription whose latest renewal order it is
+	 * (WC_Subscriptions_Renewal_Order::maybe_record_subscription_payment()). When
+	 * another call failed the order during this charge, there is no such change, so the
+	 * failure is recorded here the same way. WooCommerce Subscriptions then decides what
+	 * follows: during the automatic retry it applies the next retry rule, which sets the
+	 * order back to pending and schedules the next retry; outside a scheduled attempt it
+	 * applies the last rule again if a retry is waiting. The order read again is passed,
+	 * as the rule changes the order's status only when it differs from the rule's.
+	 *
+	 * WC_Subscription::payment_failed_for_related_order() exists since WooCommerce
+	 * Subscriptions 7.9.0. With an earlier version, the order only keeps the note.
+	 *
+	 * @param WC_Order $renewal_order Renewal order read again, already failed.
+	 */
+	private static function record_failed_renewal( WC_Order $renewal_order ): void {
+		if ( ! function_exists( 'wcs_get_subscriptions_for_renewal_order' )
+			|| ! function_exists( 'wcs_is_order_last_renewal_of_subscription' )
+		) {
+			return;
+		}
+
+		foreach ( wcs_get_subscriptions_for_renewal_order( $renewal_order ) as $subscription ) {
+			if ( method_exists( $subscription, 'payment_failed_for_related_order' )
+				&& wcs_is_order_last_renewal_of_subscription( $renewal_order, $subscription )
+			) {
+				$subscription->payment_failed_for_related_order( 'on-hold', $renewal_order );
+			}
+		}
 	}
 
 	/**

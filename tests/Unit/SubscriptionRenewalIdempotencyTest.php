@@ -11,6 +11,11 @@
  * so a charge that got no answer moves the attempt on as well. A call that gets the
  * flow another call has already completed the order with must not refund it.
  *
+ * A failed charge is recorded on the order read again. When another call failed that
+ * order during the charge, its status no longer changes, so the failure is passed to
+ * WooCommerce Subscriptions directly and the automatic retry still schedules the next
+ * one (#63).
+ *
  * @package Payjp_For_WooCommerce
  */
 
@@ -63,6 +68,13 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 	 */
 	private array $events = array();
 
+	/**
+	 * Subscription of the renewal order.
+	 *
+	 * @var WC_Subscription&\Mockery\MockInterface
+	 */
+	private WC_Subscription $subscription;
+
 	protected function setUp(): void {
 		parent::setUp();
 		Monkey\setUp();
@@ -85,9 +97,10 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 		Payjp_API::reset();
 		WC_Payment_Tokens::reset();
 
-		$subscription = Mockery::mock( WC_Subscription::class );
-		$subscription->shouldReceive( 'get_meta' )->with( '_payjp_payment_method_id' )->andReturn( 'pm_1' );
-		Functions\when( 'wcs_get_subscriptions_for_renewal_order' )->justReturn( [ $subscription ] );
+		$this->subscription = Mockery::mock( WC_Subscription::class );
+		$this->subscription->shouldReceive( 'get_meta' )->with( '_payjp_payment_method_id' )->andReturn( 'pm_1' );
+		Functions\when( 'wcs_get_subscriptions_for_renewal_order' )->justReturn( [ $this->subscription ] );
+		Functions\when( 'wcs_is_order_last_renewal_of_subscription' )->justReturn( true );
 		Payjp_API::$get_responses['/payment_methods/pm_1'] = [
 			'id'          => 'pm_1',
 			'customer_id' => 'cus_1',
@@ -381,10 +394,10 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 	}
 
 	/**
-	 * The admin "Retry Renewal Payment" read the order while it was failed; the
-	 * automatic retry has set it back to pending since, and left the result to
-	 * this call after a 409. The failure is recorded on the stored order, so it
-	 * changes to failed and WooCommerce Subscriptions records the failure.
+	 * The admin "Retry Renewal Payment" read the order while it was failed (with a
+	 * retry rule that leaves the order failed); the automatic retry has set it to
+	 * pending since. The failure is recorded on the stored order, so it changes to
+	 * failed and WooCommerce Subscriptions records the failure.
 	 *
 	 * @param RuntimeException|array<string, string> $response Answer to the charge.
 	 * @param string                                  $note     Note left on the order.
@@ -473,6 +486,113 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
 
 		$this->assertSame( [], $this->events );
+	}
+
+	// ── A failure on an order another call failed meanwhile (#63) ───────────
+
+	/**
+	 * Charges that do not succeed, with the note each leaves: one PAY.JP refuses, a
+	 * flow that cannot complete in a renewal, and one that got no answer.
+	 *
+	 * @return array<string, array{RuntimeException|array<string, string>, string}>
+	 */
+	public static function failure_passed_on_provider(): array {
+		return [
+			'charge refused'             => [ new RuntimeException( 'Card declined.', 402 ), 'Card declined.' ],
+			'flow that does not succeed' => [
+				[
+					'id'     => 'pflw_r',
+					'status' => 'requires_action',
+				],
+				'PAY.JP: Renewal payment failed or requires additional authentication.',
+			],
+			'no answer'                  => [ new RuntimeException( 'Could not reach PAY.JP.', 0 ), 'Could not reach PAY.JP.' ],
+		];
+	}
+
+	/**
+	 * The automatic retry read the order as pending; the admin "Retry Renewal Payment"
+	 * failed it during this charge. The status no longer changes, so the failure is
+	 * passed to WooCommerce Subscriptions with the order read again: its retry rule
+	 * then sets that order back to pending and schedules the next retry.
+	 *
+	 * @param RuntimeException|array<string, string> $response Answer to the charge.
+	 * @param string                                  $note     Note left on the order.
+	 */
+	#[Test]
+	#[DataProvider( 'failure_passed_on_provider' )]
+	public function failure_on_an_order_failed_meanwhile_is_passed_to_subscriptions( RuntimeException|array $response, string $note ): void {
+		Payjp_API::$post_responses['/payment_flows'] = $response;
+		$order = $this->renewal_order( 'pending' );
+		$order->shouldNotReceive( 'add_order_note' );
+		$order->shouldNotReceive( 'update_status' );
+		$stored = $this->renewal_order( 'failed' );
+		$stored->shouldReceive( 'add_order_note' )->once()->with( $note );
+		$stored->shouldNotReceive( 'update_status' );
+		$this->subscription->shouldReceive( 'payment_failed_for_related_order' )
+			->once()
+			->with( 'on-hold', Mockery::on( static fn( mixed $related ): bool => $related === $stored ) );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( '1', $this->meta[ self::ATTEMPT_META ] );
+	}
+
+	/**
+	 * WooCommerce Subscriptions records a failure only for a subscription's latest
+	 * renewal order. A failure on an older one is not passed on either.
+	 */
+	#[Test]
+	public function failure_on_a_renewal_that_is_not_the_latest_is_not_passed_on(): void {
+		Payjp_API::$post_responses['/payment_flows'] = new RuntimeException( 'Card declined.', 402 );
+		Functions\when( 'wcs_is_order_last_renewal_of_subscription' )->justReturn( false );
+		$order  = $this->renewal_order( 'pending' );
+		$stored = $this->renewal_order( 'failed' );
+		$stored->shouldReceive( 'add_order_note' )->once()->with( 'Card declined.' );
+		$stored->shouldNotReceive( 'update_status' );
+		$this->subscription->shouldNotReceive( 'payment_failed_for_related_order' );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+	}
+
+	/**
+	 * The admin "Retry Renewal Payment" on a renewal that was already failed: the
+	 * failure was recorded when it failed, so this one only leaves the note (#47).
+	 */
+	#[Test]
+	public function failure_on_an_order_failed_before_the_charge_only_adds_the_note(): void {
+		Payjp_API::$post_responses['/payment_flows'] = new RuntimeException( 'Card declined.', 402 );
+		$order = $this->renewal_order( 'failed' );
+		$order->shouldNotReceive( 'add_order_note' );
+		$stored = $this->renewal_order( 'failed' );
+		$stored->shouldReceive( 'add_order_note' )->once()->with( 'Card declined.' );
+		$stored->shouldNotReceive( 'update_status' );
+		$this->subscription->shouldNotReceive( 'payment_failed_for_related_order' );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+	}
+
+	/**
+	 * WooCommerce Subscriptions before 7.9.0 has no payment_failed_for_related_order().
+	 * The order keeps the note, and nothing else is called.
+	 */
+	#[Test]
+	public function failure_is_not_passed_on_to_subscriptions_before_7_9(): void {
+		Payjp_API::$post_responses['/payment_flows'] = new RuntimeException( 'Card declined.', 402 );
+		// The first lookup resolves the card to charge; the one after the failure gets
+		// a subscription without the method.
+		$answers = [ [ $this->subscription ], [ Mockery::mock( WC_Order::class ) ] ];
+		Functions\when( 'wcs_get_subscriptions_for_renewal_order' )->alias(
+			static function () use ( &$answers ): array {
+				return array_shift( $answers ) ?? [];
+			}
+		);
+		$order  = $this->renewal_order( 'pending' );
+		$stored = $this->renewal_order( 'failed' );
+		$stored->shouldReceive( 'add_order_note' )->once()->with( 'Card declined.' );
+		$stored->shouldNotReceive( 'update_status' );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
 	}
 
 	// ── A call that gets the flow another call completed the order with ─────

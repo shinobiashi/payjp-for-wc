@@ -17,6 +17,19 @@ changelog + `docs/wporg/` の PO）で、過去のリリースコミット（例
   （CLAUDE.md の必須チェック）。
 - `readme.txt` の `== Changelog ==` は最新版が一番上（降順）。過去の全エントリはそのまま残す。
 
+## `/release-bump` と使うとき（1.0.2 から）
+
+bump PR は共有スキル `release-bump` で作る（`start` → `add` → `check` → マージ → `/post-merge` → `tag`）。
+このスキルは、そのとき手で足す分の参照として使う。
+
+- タグは `v` 付き（`release.yml` は `v*.*.*` で動き、`${GITHUB_REF_NAME#v}` で版を取る）。すべてのモードに `--tag-prefix v` を渡す
+- `bump` が書くのは、手順 2 の `payjp-for-wc.php`・`package.json`・`package-lock.json`・`Stable tag` と、changelog の見出し・行だけ。
+  Upgrade Notice（手順 3）、POT と ja.po の `Project-Id-Version` と ja.mo（手順 2）、Stable Readme の PO（手順 3）は手で足し、同じ bump コミットに入れる
+- `check` の POT の判定は、版数だけを変えたコミットも「作り直し」と数える。前タグ以降に足した翻訳文字列が POT と ja.po にあるかは、
+  `msggrep` で別に確かめる（msgid は折り返されるので、`grep` では見つからない）
+- changelog は、前のリリースから利用者に見える変化を書く。未リリースの後退を直した PR は独立した行にせず、元の行の末尾に番号を足す
+  （1.0.3 の #63 は #62 の後退だったので `(#57, #63)` にした）
+
 ## 手順
 
 ### 0. 新バージョン番号となる Tested up to の確認

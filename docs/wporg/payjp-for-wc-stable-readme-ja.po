@@ -2,7 +2,7 @@
 # This file is distributed under the same license as the Plugins - PAY.JP for WooCommerce - Stable Readme (latest release) package.
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-15 00:00+0000\n"
+"PO-Revision-Date: 2026-12-21 00:00+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -333,6 +333,11 @@ msgstr "ブロックチェックアウトのページに埋め込まれたクレ
 #. Screenshot description.
 msgid "PAY.JP unified settings page — configure API keys, test/live mode, and the webhook token."
 msgstr "PAY.JP の共通設定ページ — API キー、テスト / 本番モード、Webhook の発信元トークンを設定します。"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: When two renewal payments for the same subscription order ran at the same time (for example, an automatic retry and an administrator's \"Retry Renewal Payment\", or a retry submitted twice), the card could be charged twice. Such payments are now sent to PAY.JP as a single charge. (#57, #63)"
+msgstr "修正: 同じサブスクリプションの更新注文で 2 つの更新の決済が同時に走ると（たとえば、自動の再試行と管理者による再試行が重なったときや、再試行が二重に送信されたとき）、カードに 2 回課金されることがありました。こうした決済は PAY.JP に 1 つの課金として送るようにしました。(#57, #63)"
 
 #. Found in changelog list item.
 #, gp-priority: low

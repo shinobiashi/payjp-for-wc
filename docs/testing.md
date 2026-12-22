@@ -80,6 +80,8 @@ WCS の入口から `wp eval-file` で動かす（#41・#47）。
   Plugin Check / WP Mail Logging / WP Crontrol / Debug Bar / Query Monitor。
   メール送信は WP Mail Logging、cron ジョブは WP Crontrol、
   クエリ・フックのデバッグは Query Monitor で確認できる。
+- `tests/e2e/` は `localhost:8888` 前提のままで、`global-setup.js` が `payjp_settings`（Webhook トークン・有効な決済手段・テストモード）を
+  書き換える。開発環境（8892）の DB に向けて流さない
 
 ## WC を特定バージョンに固定して確認する
 
@@ -92,13 +94,16 @@ WCS の入口から `wp eval-file` で動かす（#41・#47）。
    （override は一覧を丸ごと置き換える。ディレクトリ名は `woocommerce` のままにする）。override が既にあれば WC の行だけを替える
 3. `npm run env:start` のあと、`wp plugin list` で WC のバージョンを確かめる
 4. テストキーがダミーなら、`pre_http_request` で `PAYJP_API_BASE` 宛ての応答を返す一時 mu-plugin を
-   `docker cp` で `wp-content/mu-plugins/` に置く
+   `docker cp` で `wp-content/mu-plugins/` に置く。偽の client_secret では、payments.js が「引数が不正です」
+   「Widgets session not loaded」を出す（想定どおり）
 5. Store API で注文 → order-pay を表示 → `/?payjp-return=1&order_id=<ID>&key=<注文キー>` へアクセスし、
    注文が `processing` になること、`wp-content/debug.log` に新しいエラーが無いことを確かめる
-6. テスト注文と mu-plugin を削除する。override の WC の行を `.wp-env.json` の URL に戻し（WC 以外の差し替えが無ければ
-   override ごと削除する）、`npm run env:start` で元の WC に戻す
+6. テスト注文と mu-plugin を削除する。確かめた版をそのまま使うか元の固定に戻すかを決め、override の WC の行だけを替えて
+   `npm run env:start` する（`.wp-env.json` の URL はベータ版を落とすことがあるので戻さない。override に WC 以外の差し替えがあれば消さない）
 
 - `localhost` が IPv6 で別のプロセスに届く環境では `curl -4` を使う。
+- ブロックのチェックアウトを Playwright で押すときは、決済方法を選んだ後に `networkidle` を待ってから Place Order を押す。
+  重なると WC の `SessionConcurrencyGuard` が 409（Your cart changed during checkout）を返す（#66 の確認）
 - 古い WC へ差し替えても DB は戻らず、`woocommerce_version` は新しい版のまま残る。結果を報告するときに書き添える。
 - 影響の見当は、前後の ZIP の `src/StoreApi/` と `includes/class-wc-checkout.php` を `diff` すると付けやすい。
 

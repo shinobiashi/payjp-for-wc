@@ -79,6 +79,7 @@ COMPAT_RUN_DIR=$R $S/env.sh setup
 ```
 
 `setup` は次を行う。途中で失敗したら、自分で `cleanup` する。ただし DB の目印が別の `setup` のもの（2 つの `setup` が同時に preflight を通り、相手が先に書いた）なら、相手が使っている最中のものを消さないように何も片付けない。
+同じ `$R` の `setup` は `state.new.env` と `wc-logs.before` を共有するので、`setup` は最初に `$R/setup.lock` を取る。取れなければ何も変えずに止まる（強制終了で残ったロックは、ほかの `setup` が動いていないのを確かめてから手で消す）。
 
 1. `preflight` を通す
 2. ゲストが買える商品を 1 つ選ぶ。在庫を管理していない商品を優先する
@@ -117,7 +118,8 @@ COMPAT_RUN_DIR=$R $S/env.sh log
 
 - DB の目印: `state.env` の `RUN_TOKEN` と、サイトのオプション `compatcheck_run_token` が同じか（「2. 準備する」の手順 3）。
   `setup` の後に wp-env を `clean` したり作り直したりすると、スタブのファイルは残るのでサイトの照合は通るが、`state.env` の ID が別の商品や注文を指す。
-  止まったときは、`state.env` を `$R` の外へ移して `cleanup`（目印だけで片付ける）し、`setup` からやり直す
+  止まったときは、`state.env` を `$R` の外へ移して `cleanup`（目印だけで片付ける）し、`setup` からやり直す。
+  サイトが別の目印を持っていれば、別の確認が動いているかもしれないので `cleanup` も止まる（「4. 後片付けする」の手順 1）
 - サイトの照合: `setup` の手順 6 と同じ
 
 **`check` が確かめること（セクションごと）**
@@ -152,6 +154,8 @@ COMPAT_RUN_DIR=$R $S/env.sh log
 
 ```bash
 COMPAT_RUN_DIR=$R $S/env.sh cleanup
+# 読める state.env が無く、サイトが目印を持っていて止まったとき。別の確認が動いていないと分かっているときだけ
+COMPAT_RUN_DIR=$R $S/env.sh cleanup --markers-only
 ```
 
 `cleanup` は次の順で行う。
@@ -162,6 +166,11 @@ COMPAT_RUN_DIR=$R $S/env.sh cleanup
 
    このサイトのものだと分かっているときは、`state.env` を `$R` の外へ移してから `cleanup` すると、目印だけで片付ける。
    コンテナは同じで、ほかの理由で読めない `state.env` は目印だけで片付け、商品の数と `_edit_lock` は戻さない（途中の行で断ったファイルからは、どの値も使わない）
+
+   目印だけで片付けるとき（`state.env` が無い・読めない・外へ移した）は、サイトがオプション `compatcheck_run_token` を持っていれば止まる。
+   目印はどの確認でも同じなので、動いている別の確認のスタブ・作ったもの・目印まで消してしまうため。`setup` の失敗の後始末では、目印がその `setup` のものなら進む。
+   wp-env を `clean` したり作り直したりした後は、DB に目印が無いので進む。別の確認が動いていない（その `state.env` を失くした）と分かっているときだけ、`--markers-only` を付けて進める。
+   `$R` で `setup` が動いている間（`$R/setup.lock` がある間）も止まる
 2. **スタブを消す。** 消えたことも確かめる
 3. **作ったものを消す。** 対象は次のとおり。どれも目印で選び、ID の範囲では選ばない
    - 請求先メールが `compat-check@example.invalid` のゲストの注文と、そのポーリングの予約
@@ -230,7 +239,9 @@ WC を差し替えた場合は、その版のまま使うか元の固定に戻�
 - **`env.sh`:** 入口。`preflight` / `setup` / `stub` / `check` / `orders` / `webhook` / `log` / `cleanup`
   - `state.env` はシェルとして読み込まず、決まったキーだけをデータとして読む（値はサイトから来るので、`$(…)` を含む値が手元で動かないように）。
     キーごとに値の形を確かめ、重複したキー・目印の不一致・別の CLI コンテナを断る。すべての行を確かめてから値を入れるので、断ったファイルの値はどれも使わない
-  - `setup` は書いた内容を読み直してから `state.env` にする。`cleanup` は、記録した CLI コンテナか DB の目印（`RUN_TOKEN`）が違えば何かを変える前に止まり、ほかの理由で読めなければ目印だけで片付ける
+  - `setup` は書いた内容を読み直してから `state.env` にする。`cleanup` は、記録した CLI コンテナか DB の目印（`RUN_TOKEN`）が違えば何かを変える前に止まり、ほかの理由で読めなければ目印だけで片付ける。
+    目印だけで片付けるのは、サイトに目印が無いか、目印が失敗した `setup` のものか、`--markers-only` を付けたときだけ
+  - `setup` は `$R/setup.lock`（`mkdir`）を取ってから始める。同じ `$R` の `setup` は 1 つずつ
   - PHP から取ったログの場所と、コンテナのファイル一覧のパス・数は、形を確かめてからシェルのコマンド（`sh -c`・`$(( ))`）に入れる
   - `setup`・`check`・`webhook` は、HTTP で URL がこのサイトかを確かめる（スタブが返すトークン。「2. 準備する」の手順 6）
   - `check`・`webhook`・`cleanup` は、`state.env` の `RUN_TOKEN` をサイトのオプション `compatcheck_run_token` と比べ、違えば何も走らせない・変えない

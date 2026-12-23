@@ -12,7 +12,10 @@
 #   orders             list the orders the check created
 #   webhook            probe the webhook endpoint without a valid token (expects 401)
 #   log                debug.log lines and WooCommerce log entries since setup
-#   cleanup            remove the stub and what the check created, restore the product and the admin order
+#   cleanup [--markers-only]
+#                      remove the stub and what the check created, restore the product and the admin order.
+#                      Without a usable state.env it goes by the markers only, and stops if the site holds
+#                      a run token: another check may be using it. --markers-only goes ahead anyway.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -53,6 +56,8 @@ RUN_DIR="$(cd "$RUN_DIR" && pwd -P)"
 outside_repo "$RUN_DIR" || { echo "COMPAT_RUN_DIR must be outside the repository (it resolves into it)." >&2; exit 2; }
 STATE="$RUN_DIR/state.env"
 STATE_NEW="$RUN_DIR/state.new.env"
+# One setup at a time per run directory: state.new.env and wc-logs.before are shared by every setup there.
+SETUP_LOCK="$RUN_DIR/setup.lock"
 BASELINE_LOGS="$RUN_DIR/wc-logs.before"
 
 die() {
@@ -222,6 +227,12 @@ remove_stub() {
 # The database's half of the run token: setup wrote it in the option and in state.env. The same
 # container name can front another database (wp-env clean, or destroy and start), where state.env's
 # IDs name other products and orders, and the stub file (so the site probe) can still be there.
+# The site's run token, empty when the option is absent. A wp-cli that fails stops env.sh: it must
+# not read as "no run holds the site".
+site_run_token() {
+	wpc eval "echo (string) get_option( '$RUN_OPTION', '' );"
+}
+
 verify_run_token() {
 	local token="$1" outcome="$2" site_token
 	site_token="$(wpc option get "$RUN_OPTION" 2> /dev/null)" || site_token=""
@@ -297,10 +308,20 @@ setup_failed() {
 		return 0
 	fi
 	echo "setup failed; cleaning up" >&2
-	cleanup || true
+	# A subshell, so a die in cleanup ends only it and setup_exit still releases the lock.
+	(cleanup) || true
+}
+
+setup_exit() {
+	[ "${SETTING_UP:-0}" != 1 ] || setup_failed
+	rmdir "$SETUP_LOCK" 2> /dev/null || true
 }
 
 setup() {
+	# mkdir succeeds for one caller only. A lock left by a killed setup is removed by hand.
+	mkdir "$SETUP_LOCK" 2> /dev/null || die "$SETUP_LOCK exists: another setup is running in $RUN_DIR; nothing was changed. If none is (an earlier one was killed), remove that directory and run setup again."
+	# EXIT, not ERR: it runs once however setup stops (die, or a failing command in a function).
+	trap setup_exit EXIT
 	[ ! -f "$STATE" ] || die "$STATE exists: a check is set up already. Run cleanup first."
 	preflight || die "preflight failed; nothing was changed."
 
@@ -315,9 +336,8 @@ setup() {
 	SETUP_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
 	[[ "$SETUP_TOKEN" =~ ^[0-9a-f]{32}$ ]] || die "could not make a run token."
 
-	# EXIT, not ERR: it runs once however setup stops (die, or a failing command in a function).
+	# From here on, a failing setup cleans up after itself (setup_exit).
 	SETTING_UP=1
-	trap setup_failed EXIT
 	out="$(tasks setup "$GUEST_EMAIL" "$CUSTOMER_LOGIN" "$CUSTOMER_EMAIL" "$PAGE_SLUG" "$SETUP_TOKEN")"
 
 	{
@@ -342,6 +362,7 @@ setup() {
 	verify_site "$BASE_URL"
 	trap - EXIT
 	SETTING_UP=0
+	rmdir "$SETUP_LOCK"
 	echo "state: $STATE"
 	grep -v '^CUSTOMER_PASS=' "$STATE"
 }
@@ -419,19 +440,43 @@ log() {
 }
 
 cleanup() {
+	local force_markers=0
+	case "${1:-}" in
+		"") ;;
+		--markers-only) force_markers=1 ;;
+		*) die "cleanup takes no argument but --markers-only." ;;
+	esac
+	# A setup running in this directory owns what is in it; setup_failed calls cleanup while it holds the lock.
+	[ "${SETTING_UP:-0}" = 1 ] || [ ! -d "$SETUP_LOCK" ] || die "$SETUP_LOCK exists: a setup is running in $RUN_DIR; nothing was changed. If none is (it was killed), remove that directory and run cleanup again."
+	local markers_hint="move it out of $RUN_DIR and run cleanup again: it then goes by the markers only (and stops if the site holds a run token, unless you add --markers-only)."
+
 	# Before anything changes: state.env names the CLI container setup used, and another container
 	# is another wp-env, so nothing is touched there. The line is read as data, like the rest.
 	if [ -f "$STATE" ]; then
 		local recorded
 		recorded="$(sed -n 's/^CLI_CONTAINER=//p' "$STATE" | head -n 1)"
 		if [ "$recorded" != "$CLI" ]; then
-			die "$STATE was written for the CLI container ${recorded:-(none)}, not $CLI; nothing was changed. If it belongs to this site after all, move it out of $RUN_DIR and run cleanup again: it then goes by the markers only."
+			die "$STATE was written for the CLI container ${recorded:-(none)}, not $CLI; nothing was changed. If it belongs to this site after all, $markers_hint"
 		fi
 		# A state.env without a usable token line does not read either, and goes by the markers below.
 		local token
 		token="$(sed -n 's/^RUN_TOKEN=//p' "$STATE" | head -n 1)"
 		if [[ "$token" =~ ^[0-9a-f]{32}$ ]]; then
-			verify_run_token "$token" "nothing was changed. If wp-env was cleaned or recreated since setup, move it out of $RUN_DIR and run cleanup again: it then goes by the markers only."
+			verify_run_token "$token" "nothing was changed. If wp-env was cleaned or recreated since setup, $markers_hint"
+		fi
+	fi
+
+	local have_state=0
+	if [ -f "$STATE" ] && read_state; then
+		have_state=1
+	else
+		# The markers are the same for every run on this site, so by the markers alone this cleanup
+		# would take another check's stub and fixtures, and its run token. It goes ahead only when no
+		# run holds the site, the token is the failing setup's own, or the user said so.
+		local site_token
+		site_token="$(site_run_token)" || die "could not read the $RUN_OPTION option; nothing was changed."
+		if [ -n "$site_token" ] && [ "$site_token" != "${SETUP_TOKEN:-}" ] && [ "$force_markers" = 0 ]; then
+			die "no usable $STATE, and the site holds a run token ($RUN_OPTION) that this cleanup cannot match: another check may be using the site, and the markers would take its stub and fixtures. Nothing was changed. If no other check is running (its state.env was lost), run: env.sh cleanup --markers-only"
 		fi
 	fi
 
@@ -439,7 +484,7 @@ cleanup() {
 	remove_stub
 
 	local product_id="" total_sales="" stock="" stock_status="" admin_order="" edit_lock="" sessions_max="" mails_max="" lookup_max=""
-	if [ -f "$STATE" ] && read_state; then
+	if [ "$have_state" = 1 ]; then
 		# shellcheck disable=SC2153 # read_state sets the STATE_KEYS variables (printf -v)
 		product_id="$PRODUCT_ID"
 		total_sales="$PRODUCT_TOTAL_SALES"
@@ -513,7 +558,7 @@ case "$command" in
 	orders) orders ;;
 	webhook) webhook ;;
 	log) log ;;
-	cleanup) cleanup ;;
+	cleanup) cleanup "$@" ;;
 	*)
 		sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
 		exit 2

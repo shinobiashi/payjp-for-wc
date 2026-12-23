@@ -191,6 +191,8 @@ WC を差し替えた場合は、その版のまま使うか元の固定に戻�
 `scripts/` の各ファイルの役割。
 
 - **`env.sh`:** 入口。`preflight` / `setup` / `stub` / `check` / `orders` / `webhook` / `log` / `cleanup`
+  - `state.env` はシェルとして読み込まず、決まったキーだけをデータとして読む（値はサイトから来るので、`$(…)` を含む値が手元で動かないように）。
+    キーごとに値の形を確かめ、重複したキー・目印の不一致・別の CLI コンテナを断る。`setup` は書いた直後に読み直し、`cleanup` は読めなければ目印だけで片付ける
 - **`wp-tasks.php`:** `wp eval-file` で動く準備・一覧・後片付け
 - **`payjp-api-stub.php`:** `pre_http_request` で `PAYJP_API_BASE` 宛てに答える mu-plugin
   - Payment Flow の作成・取得（最初の取得で `succeeded`）・キャンセル、返金

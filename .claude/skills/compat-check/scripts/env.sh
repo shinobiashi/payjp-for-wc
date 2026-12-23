@@ -94,10 +94,74 @@ urldecode() {
 	python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1]))' "$1"
 }
 
+# state.env is data, never sourced: its values come from the site (home URL, log paths,
+# order meta), and a value such as $(...) would run on this machine. Only the keys below
+# are read, each checked against what it may hold, and the markers must equal the constants.
+STATE_KEYS="CLI_CONTAINER BASE_URL DEBUG_LOG DEBUG_LOG_LINES WC_LOG_DIR STARTED_AT PRODUCT_ID PRODUCT_TOTAL_SALES PRODUCT_STOCK PRODUCT_STOCK_STATUS PAGE_ID CUSTOMER_ID ADMIN_ORDER_ID ADMIN_ORDER_EDIT_LOCK"
+STATE_MARKERS="GUEST_EMAIL CUSTOMER_LOGIN CUSTOMER_EMAIL PAGE_SLUG"
+
+state_value_ok() {
+	local key="$1" value="$2"
+	case "$key" in
+		CLI_CONTAINER) [ "$value" = "$CLI" ] ;;
+		BASE_URL) [[ "$value" =~ ^https?://[A-Za-z0-9.:/_-]+$ ]] ;;
+		DEBUG_LOG | WC_LOG_DIR) [[ "$value" =~ ^(/[A-Za-z0-9/._-]*)?$ ]] ;;
+		DEBUG_LOG_LINES | PRODUCT_ID | PRODUCT_TOTAL_SALES | PAGE_ID | CUSTOMER_ID) [[ "$value" =~ ^[0-9]+$ ]] ;;
+		ADMIN_ORDER_ID) [[ "$value" =~ ^[0-9]*$ ]] ;;
+		PRODUCT_STOCK) [[ "$value" =~ ^(-?[0-9]+(\.[0-9]+)?)?$ ]] ;;
+		PRODUCT_STOCK_STATUS) [[ "$value" =~ ^[a-z_-]*$ ]] ;;
+		ADMIN_ORDER_EDIT_LOCK) [[ "$value" =~ ^([0-9]+:[0-9]+)?$ ]] ;;
+		STARTED_AT) [[ "$value" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] ;;
+		GUEST_EMAIL) [ "$value" = "$GUEST_EMAIL" ] ;;
+		CUSTOMER_LOGIN) [ "$value" = "$CUSTOMER_LOGIN" ] ;;
+		CUSTOMER_EMAIL) [ "$value" = "$CUSTOMER_EMAIL" ] ;;
+		PAGE_SLUG) [ "$value" = "$PAGE_SLUG" ] ;;
+		*) return 0 ;; # other keys (CUSTOMER_PASS, for check.js) are not read here
+	esac
+}
+
+# Read state.env into the STATE_KEYS variables. Returns 1, saying why, when a line is not
+# KEY=VALUE, a key appears twice, a value is not what its key may hold, or a key is missing.
+read_state() {
+	[ -f "$STATE" ] || return 1
+	local line key value seen=" "
+	while IFS= read -r line || [ -n "$line" ]; do
+		[ -n "$line" ] || continue
+		key="${line%%=*}"
+		value="${line#*=}"
+		if [ "$key" = "$line" ] || ! [[ "$key" =~ ^[A-Z_]+$ ]]; then
+			echo "env.sh: $STATE: a line is not KEY=VALUE" >&2
+			return 1
+		fi
+		case "$seen" in
+			*" $key "*)
+				echo "env.sh: $STATE: $key appears twice" >&2
+				return 1
+				;;
+		esac
+		seen="$seen$key "
+		if ! state_value_ok "$key" "$value"; then
+			echo "env.sh: $STATE: unexpected value for $key" >&2
+			return 1
+		fi
+		case " $STATE_KEYS " in
+			*" $key "*) printf -v "$key" '%s' "$value" ;;
+		esac
+	done < "$STATE"
+	for key in $STATE_KEYS $STATE_MARKERS; do
+		case "$seen" in
+			*" $key "*) ;;
+			*)
+				echo "env.sh: $STATE: $key is missing" >&2
+				return 1
+				;;
+		esac
+	done
+}
+
 load_state() {
 	[ -f "$STATE" ] || die "no $STATE. Run setup first."
-	# shellcheck disable=SC1090
-	. "$STATE"
+	read_state || die "$STATE is not what setup writes (see above). Run cleanup: it falls back to the markers."
 }
 
 debug_log_path() {
@@ -209,6 +273,7 @@ setup() {
 		echo "$out" | grep -E '^[A-Z_]+='
 	} > "$STATE"
 	chmod 600 "$STATE"
+	read_state || die "the state setup wrote does not read back (see above)."
 
 	install_stub
 	trap - EXIT
@@ -284,17 +349,16 @@ cleanup() {
 	remove_stub
 
 	local product_id="" total_sales="" stock="" stock_status="" admin_order="" edit_lock=""
-	if [ -f "$STATE" ]; then
-		# shellcheck disable=SC1090
-		. "$STATE"
-		product_id="${PRODUCT_ID:-}"
-		total_sales="${PRODUCT_TOTAL_SALES:-}"
-		stock="${PRODUCT_STOCK:-}"
-		stock_status="${PRODUCT_STOCK_STATUS:-}"
-		admin_order="${ADMIN_ORDER_ID:-}"
-		edit_lock="${ADMIN_ORDER_EDIT_LOCK:-}"
+	if [ -f "$STATE" ] && read_state; then
+		# shellcheck disable=SC2153 # read_state sets the STATE_KEYS variables (printf -v)
+		product_id="$PRODUCT_ID"
+		total_sales="$PRODUCT_TOTAL_SALES"
+		stock="$PRODUCT_STOCK"
+		stock_status="$PRODUCT_STOCK_STATUS"
+		admin_order="$ADMIN_ORDER_ID"
+		edit_lock="$ADMIN_ORDER_EDIT_LOCK"
 	else
-		echo "no $STATE: cleaning up by markers only; the product counters and the admin order's edit lock are not restored"
+		echo "no usable $STATE: cleaning up by markers only; the product counters and the admin order's edit lock are not restored"
 	fi
 	tasks cleanup "$GUEST_EMAIL" "$CUSTOMER_LOGIN" "$CUSTOMER_EMAIL" "$PAGE_SLUG" "$product_id" "$total_sales" "$stock" "$stock_status" "$admin_order" "$edit_lock"
 

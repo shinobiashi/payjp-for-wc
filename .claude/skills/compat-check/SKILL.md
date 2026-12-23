@@ -110,7 +110,12 @@ COMPAT_RUN_DIR=$R $S/env.sh webhook
 COMPAT_RUN_DIR=$R $S/env.sh log
 ```
 
-`check` と `webhook` は、始める前に `setup` の手順 6 と同じ照合をする。照合できなければ、ブラウザーや curl を走らせずに止まる。
+`check` と `webhook` は、始める前に次の 2 つを確かめる。どちらかが合わなければ、ブラウザーや curl を走らせずに止まる。
+
+- DB の目印: `state.env` の `RUN_TOKEN` と、サイトのオプション `compatcheck_run_token` が同じか（「2. 準備する」の手順 3）。
+  `setup` の後に wp-env を `clean` したり作り直したりすると、スタブのファイルは残るのでサイトの照合は通るが、`state.env` の ID が別の商品や注文を指す。
+  止まったときは、`state.env` を `$R` の外へ移して `cleanup`（目印だけで片付ける）し、`setup` からやり直す
+- サイトの照合: `setup` の手順 6 と同じ
 
 **`check` が確かめること（セクションごと）**
 - **admin:** ダッシュボード、プラグイン一覧、PAY.JP のタブ、カードと PayPay の設定、決済方法の一覧（ゲートウェイの行 `#payjp_card`・`#payjp_paypay`）、
@@ -223,6 +228,7 @@ WC を差し替えた場合は、その版のまま使うか元の固定に戻�
   - `setup` は書いた内容を読み直してから `state.env` にする。`cleanup` は、記録した CLI コンテナか DB の目印（`RUN_TOKEN`）が違えば何かを変える前に止まり、ほかの理由で読めなければ目印だけで片付ける
   - PHP から取ったログの場所と、コンテナのファイル一覧のパス・数は、形を確かめてからシェルのコマンド（`sh -c`・`$(( ))`）に入れる
   - `setup`・`check`・`webhook` は、HTTP で URL がこのサイトかを確かめる（スタブが返すトークン。「2. 準備する」の手順 6）
+  - `check`・`webhook`・`cleanup` は、`state.env` の `RUN_TOKEN` をサイトのオプション `compatcheck_run_token` と比べ、違えば何も走らせない・変えない
 - **`wp-tasks.php`:** `wp eval-file` で動く準備・一覧・後片付け
 - **`payjp-api-stub.php`:** `pre_http_request` で `PAYJP_API_BASE` 宛てに答える mu-plugin
   - Payment Flow の作成・取得（最初の取得で `succeeded`）・キャンセル、返金

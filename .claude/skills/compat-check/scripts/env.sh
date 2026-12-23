@@ -219,6 +219,18 @@ remove_stub() {
 # The fixtures go in through the CLI container; the browser and curl reach the site over HTTP.
 # The CLI writes a random token for 60 seconds and the stub sends it back in a header, so another
 # site answering on the same URL cannot pass. Needs the stub installed.
+# The database's half of the run token: setup wrote it in the option and in state.env. The same
+# container name can front another database (wp-env clean, or destroy and start), where state.env's
+# IDs name other products and orders, and the stub file (so the site probe) can still be there.
+verify_run_token() {
+	local token="$1" outcome="$2" site_token
+	site_token="$(wpc option get "$RUN_OPTION" 2> /dev/null)" || site_token=""
+	[ "$site_token" != "$token" ] || return 0
+	# The site's value is not printed: it comes from the database.
+	[ -n "$site_token" ] && site_token="another token" || site_token="missing"
+	die "$STATE was written for another database: the site's $RUN_OPTION option is $site_token, not the one in $STATE; $outcome"
+}
+
 verify_site() {
 	local base="$1" token got
 	token="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
@@ -323,6 +335,8 @@ setup() {
 
 check() {
 	load_state
+	# Before the browser runs: it would place orders with state.env's product and open its admin order.
+	verify_run_token "$RUN_TOKEN" "nothing was run. If wp-env was cleaned or recreated since setup, move it out of $RUN_DIR, run cleanup (it then goes by the markers only), and run setup again."
 	local sections=("$@")
 	[ "${#sections[@]}" -gt 0 ] || sections=(all)
 	csh "test -e '$MU_STUB'" || die "the stub is not installed. Run setup (or stub)."
@@ -353,6 +367,7 @@ orders() {
 
 webhook() {
 	load_state
+	verify_run_token "$RUN_TOKEN" "nothing was run. If wp-env was cleaned or recreated since setup, move it out of $RUN_DIR, run cleanup (it then goes by the markers only), and run setup again."
 	csh "test -e '$MU_STUB'" || die "the stub is not installed. Run setup (or stub): it proves the URL is this site."
 	verify_site "$BASE_URL"
 	local url="$BASE_URL/wp-json/payjp/v2/webhook" code
@@ -399,17 +414,11 @@ cleanup() {
 		if [ "$recorded" != "$CLI" ]; then
 			die "$STATE was written for the CLI container ${recorded:-(none)}, not $CLI; nothing was changed. If it belongs to this site after all, move it out of $RUN_DIR and run cleanup again: it then goes by the markers only."
 		fi
-		# The same container name can front another database (wp-env clean, or destroy and start), where
-		# state.env's IDs name other products and orders. setup wrote the token in both places.
-		local token site_token
+		# A state.env without a usable token line does not read either, and goes by the markers below.
+		local token
 		token="$(sed -n 's/^RUN_TOKEN=//p' "$STATE" | head -n 1)"
 		if [[ "$token" =~ ^[0-9a-f]{32}$ ]]; then
-			site_token="$(wpc option get "$RUN_OPTION" 2> /dev/null)" || site_token=""
-			if [ "$site_token" != "$token" ]; then
-				# The site's value is not printed: it comes from the database.
-				[ -n "$site_token" ] && site_token="another token" || site_token="missing"
-				die "$STATE was written for another database: the site's $RUN_OPTION option is $site_token, not the one in $STATE; nothing was changed. If wp-env was cleaned or recreated since setup, move it out of $RUN_DIR and run cleanup again: it then goes by the markers only."
-			fi
+			verify_run_token "$token" "nothing was changed. If wp-env was cleaned or recreated since setup, move it out of $RUN_DIR and run cleanup again: it then goes by the markers only."
 		fi
 	fi
 

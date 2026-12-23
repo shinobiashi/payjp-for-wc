@@ -53,7 +53,7 @@
 - PHPStan → `wp-phpstan` スキル
 - WooCommerce Marketplace 提出 → `woo-marketplace-submission` スキル
 
-共有スキル（上記の `payjp-v2-woocommerce`、`wc-development`、`wp-*`、`woo-marketplace-*` と `check-pr`）はこのリポジトリに同梱しない。元本は [shinobiashi/claude-skills](https://github.com/shinobiashi/claude-skills) で、`bash install.sh` により `~/.claude/skills/` に配置して使う（2026-09-09 から）。`.claude/skills/` にはプロジェクト固有の `release-version` / `update-i18n` だけを置く。
+共有スキル（上記の `payjp-v2-woocommerce`、`wc-development`、`wp-*`、`woo-marketplace-*` と `check-pr`）はこのリポジトリに同梱しない。元本は [shinobiashi/claude-skills](https://github.com/shinobiashi/claude-skills) で、`bash install.sh` により `~/.claude/skills/` に配置して使う（2026-09-09 から）。`.claude/skills/` にはプロジェクト固有の `release-version` / `update-i18n` / `compat-check` だけを置く。
 
 ---
 
@@ -204,7 +204,7 @@ npm run lint:css     # CSS lint
   SVN 認証情報は Environment `wp-org` の secrets（リポジトリ secrets ではない）
 - 10up のデプロイはワークスペース全体を `.distignore` で rsync する。`release.yml` でワークスペースに
   生成物を足したら `.distignore` にも足す（リリース ZIP が配布物に混入しかけた。#36 の教訓）
-- `Tested up to` の更新は必ず実環境で動作確認してから（wp-env は `core: null` で常に最新 WP。
+- `Tested up to` の更新は必ず実環境で動作確認してから（`compat-check` スキル。wp-env は `core: null` で常に最新 WP。
   WC はベータ版が入ることがあるので、先に WC のバージョンを確かめる。固定する手順は `docs/testing.md`）。
   main で上げても、WP.org に出るのは次のリリースのとき（WP.org は Stable tag の readme を読み、readme だけを送るワークフローは無い。#66）
 - readme.txt の Description 内の小見出しは `###` を使う。`== Description ==` の直後に `=== … ===` を

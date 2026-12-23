@@ -1,0 +1,213 @@
+---
+name: compat-check
+description: WordPress / WooCommerce の新しい版で PAY.JP for WooCommerce が動くかを wp-env の開発環境で確かめ、必要なら `Tested up to` / `WC tested up to` を上げる。PAY.JP の API はローカルのスタブ（mu-plugin）が答えるので、本物のキーも課金も要らない。準備（固定の商品・ショートコードのページ・顧客）・ブラウザの確認（管理画面、ブロックとショートコードのチェックアウト、注文の出し直し、マイアカウント）・注文とログの確認・後片付けをスクリプトで行う。「最新の WordPress で動くか確認して」「WC の新しい版で確かめて」「互換性を確認して」「Tested up to を上げて」などと言われたら使う。
+---
+
+# 互換性の確認（compat-check）
+
+WordPress 7.2 と WooCommerce 11.4.1 の確認（#66）で手で行った手順を、スクリプトにしたもの。
+
+**このスキルで確かめられること**
+- 管理画面に PHP のエラーが出ないこと
+- チェックアウトにカードと PayPay が出ること
+- 注文 → 注文支払いページ → 戻り URL → 注文完了まで通り、注文が支払い済み（取引 ID あり）になり、カートが空になること
+- 注文の出し直し、ショートコードのチェックアウト
+- マイアカウントの「決済方法を追加」の REST
+- Webhook がトークン無しを 401 で断ること
+- `debug.log`（PHP のエラー）と WooCommerce のログに新しいエラーが無いこと
+
+**確かめられないこと**（スタブが答えるため）
+- payments.js のカード入力欄の表示と本物の決済。偽の client_secret なので、payments.js がエラーを出す
+- PayPay、3D セキュア
+- WooCommerce Subscriptions の更新の課金（`docs/testing.md` の「WooCommerce Subscriptions の更新・リトライを確かめる」）
+- Webhook の 401 より先の処理
+
+これらまで見るときは、本物のテストキーで確かめる。PAY.JP のテスト環境へリクエストが飛ぶので、先にユーザーに確認する。
+
+## 前提
+
+- 開発環境（`npm run env:start`、`localhost:8892`）だけで使う。テスト環境（8893）と `tests/e2e/` には向けない
+- `COMPAT_RUN_DIR` に、リポジトリの外のディレクトリ（セッションの scratchpad など）を絶対パスで指定する。状態・スクリーンショット・顧客のパスワードがそこに入る
+  （リポジトリはサイトが配信するプラグインのディレクトリなので、中は断る）
+  - Claude Code の Bash は環境変数を次の呼び出しへ引き継がないので、毎回コマンドの前に付ける
+- `env.sh` は、このリポジトリを payjp-for-wc としてマウントしている wp-env の CLI コンテナを `docker inspect` で探し、`docker exec` で動かす。ほかのプロジェクトの wp-env が動いていても取り違えない
+- 管理者は wp-env の既定（`admin` / `password`）。違うときは `COMPAT_ADMIN_USER` と `COMPAT_ADMIN_PASS` を渡す
+
+```bash
+S=.claude/skills/compat-check/scripts
+R=<scratchpad>/compat-check          # COMPAT_RUN_DIR
+COMPAT_RUN_DIR=$R $S/env.sh preflight
+```
+
+## 手順
+
+### 1. 最新版と今の環境を調べる
+
+```bash
+curl -s https://api.wordpress.org/core/version-check/1.7/ | python3 -c 'import json,sys; o=json.load(sys.stdin)["offers"][0]; print(o["version"], o["php_version"])'
+curl -s https://api.wordpress.org/plugins/info/1.0/woocommerce.json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["version"], d.get("requires"), d.get("tested"))'
+COMPAT_RUN_DIR=$R $S/env.sh preflight
+```
+
+`plugins/info/1.2` は JSON 以外を返すことがあるので、1.0 の `.json` を使う。
+
+`preflight` は何も変えずに、次を出す。wp-cli が失敗したときや、出力に要る行が無いときも `BLOCKER:` にする。
+
+- WP・WC（読み込まれている版と DB の版）・PHP の版
+- HPOS、チェックアウトがブロックか、テストモード、通貨
+- ゲストの購入、Coming soon、各ゲートウェイの状態
+- `BLOCKER:`（このままでは確かめられない設定）と `LEFTOVERS:`（前の確認の残り）
+
+それぞれ次のように扱う。
+
+- **`BLOCKER:` が出たとき:** 設定を勝手に変えない。何を変えるかをユーザーに確認してから直し、確認の後で戻す。
+- **`LEFTOVERS:` が出たとき:** 先に `cleanup` する。
+- **WC の版が欲しい版と違うとき（ベータ版を含む）:** `docs/testing.md` の「WC を特定バージョンに固定して確認する」の手順 1〜3 で差し替える。
+- **2 つの版を比べるとき:** 古い版で手順 2〜3 を通して基準を取ってから、差し替える。
+
+### 2. 準備する
+
+```bash
+COMPAT_RUN_DIR=$R $S/env.sh setup
+```
+
+`setup` は次を行う。途中で失敗したら、自分で `cleanup` する。
+
+1. `preflight` を通す
+2. ゲストが買える商品を 1 つ選ぶ。在庫を管理していない商品を優先する
+3. ショートコードのチェックアウトのページ（`/compat-check-classic-checkout/`）と、顧客 `compatcheck` を作る
+4. 次を基準として `$R/state.env`（と `$R/wc-logs.before`）に控える
+   - `debug.log` の行数
+   - WooCommerce のログのサイズ（何かを変える前に取る）
+   - 商品の販売数と在庫
+   - admin の確認で開く注文（直近の、支払い済みで返金の残っているカードの注文）の `_edit_lock`
+5. スタブを `wp-content/mu-plugins/zz-compat-check-payjp-stub.php` に置く
+
+スタブは置いてから 3 時間たつと、PAY.JP へのリクエストをすべて失敗させる（後片付けを忘れても、サイトが決済を装い続けず、保存済みのキーで本物の PAY.JP へも行かないように）。
+`check` は、置いてから 150 分を過ぎたスタブでは始めない。そのときや、WC を差し替えた後に `check` が「the stub is not installed」と言うときは、`env.sh stub` で置き直す。
+
+### 3. 確かめる
+
+```bash
+COMPAT_RUN_DIR=$R $S/env.sh check all        # または admin order resubmit shortcode customer
+COMPAT_RUN_DIR=$R $S/env.sh orders
+COMPAT_RUN_DIR=$R $S/env.sh webhook
+COMPAT_RUN_DIR=$R $S/env.sh log
+```
+
+**`check` が確かめること（セクションごと）**
+- **admin:** ダッシュボード、プラグイン一覧、PAY.JP のタブ、カードと PayPay の設定、決済方法の一覧（ゲートウェイの行 `#payjp_card`・`#payjp_paypay`）、
+  HPOS の注文一覧、直近のカードの注文の編集画面（ゲートウェイの返金ボタン `button.do-api-refund`）
+- **order:** ブロックのチェックアウトにカードと PayPay が出ること。カードで注文 → 注文支払いページ（受付フォームと payments.js）→ 戻り URL → 注文完了、カートが 0 件。
+  さらに注文そのものを読み、`processing`（または `completed`）・支払い済み・取引 ID がスタブのフローであること（`paymentRecorded`）
+  - 注文完了ページとカードの空は、決済が記録されなくても来る（処理中のフローや WC 自身のカートの消去）ので、それだけでは見ない
+- **resubmit:** カードで出す → 戻ってカードでもう一度 → 代引きに切り替える。同じ注文が使い回されること、代引きの確定後にカートが 0 件になること、
+  代引きの注文から取引 ID と `_payjp_payment_flow_id` が消えていること（`flowCleared`）
+- **shortcode:** ショートコードのチェックアウトで、order と同じ流れ
+- **customer:** 顧客でログインし、「決済方法を追加」で `payjp/v2/setup-flow` が 200 を返し、プラグインのカード入力欄の置き場所 `#payjp-setup-form` が出ること
+
+**`check` の出力**
+- 各ステップが `[ok]` か `[NG]` で出る。NG になるのは、期待が外れた・ステップが止まった・ページに PHP のエラー・
+  payjp-for-wc のスクリプトが例外か `console.error` を出した・payjp-for-wc の REST が 5xx を返した、のどれか
+- 最後に、確認の間に `debug.log` に出た PHP のエラー（スタブの行を除く）を出す。あれば NG。`.wp-env.json` は `WP_DEBUG_DISPLAY: false` なので、ページには出ない
+- `!!` 付きのイベントは、payjp-for-wc のファイルから出たもの。警告でも必ず中身を見る
+- 下の「既知のイベント」は種類ごとに数だけ出る
+- スクリーンショットとレポートは `$R/out/` に入る
+
+**`orders`・`webhook`・`log` で見ること**
+- **orders:** 作った注文の状態・決済方法・取引 ID・`_payjp_*` メタ・注文メモ
+  - order と shortcode の注文は `processing` で、取引 ID が入っている
+  - 代引きに切り替えた注文は、`_payjp_*` と取引 ID が消えている
+- **webhook:** トークン無しと違うトークンが、どちらも 401 になる
+- **log:** 基準からの `debug.log`（スタブの行は除く）、スタブが受けた呼び出しの数、増えた WooCommerce のログのエラー・警告
+
+影響の見当を付けるには、前後の WC の ZIP の `src/StoreApi/`、`includes/class-wc-checkout.php`、`includes/wc-cart-functions.php`、`includes/shortcodes/` を `diff` する。
+
+### 4. 後片付けする（途中で失敗しても必ず）
+
+```bash
+COMPAT_RUN_DIR=$R $S/env.sh cleanup
+```
+
+`cleanup` は次の順で行う。
+
+1. **スタブを消す。** 最初に行い、消えたことも確かめる
+2. **作ったものを消す。** 対象は次のとおり。どれも目印で選び、ID の範囲では選ばない
+   - 請求先メールが `compat-check@example.invalid` の注文と、そのポーリングの予約
+   - ページ、顧客
+   - `compatcheck_` の一時データ
+   - 顧客の lookup の行、WooCommerce のセッション（カートと顧客の情報に目印のメールが入る）
+   - WP Mail Logging のメールの記録（目印のメールあての注文のメール）
+   - admin の確認で開いた注文の `_edit_lock`（基準の値に戻す。無かったなら消す）
+3. **商品の販売数と在庫を、基準の値に戻す**
+4. **ログを片付ける:**
+   - `debug.log` から、スタブの行を消す
+   - この確認の後に増えた `place-order-debug-*` のログを消す。ほかのログは残す
+   - 基準（`wc-logs.before`）は `wc-logs.cleaned` に移す。同じ `COMPAT_RUN_DIR` の次の確認が、古い基準でログを消さないように
+
+残るもの: WP の自動更新の cron が `debug.log` に書いた行、その日の `wc_logger-*`・`wc-analytics-order-import-*` のログ（確認の外でも書かれるもので、消さない）。
+5. **残りを確かめる:** `after cleanup: nothing left` が出ること。残りがあれば `after cleanup: LEFT …` を出して終了コード 1
+
+WC を差し替えた場合は、その版のまま使うか元の固定に戻すかをユーザーと決める。古い WC へ戻しても、DB の版（`woocommerce_db_version`）は戻らない。
+
+### 5. 報告する
+
+報告には、次を書く。
+
+- **確かめた組み合わせ:** WP / WC / WC Subscriptions / PHP の版。新しく入れた環境か、動いていた環境のままか
+- **確かめたこと:** セクションごとの結果
+- **確かめていないこと:** 冒頭の「確かめられないこと」から当てはまるもの。スタブで答えたことも書く
+- **メモ:** 既知のイベントで新しいもの、`debug.log`、DB の版、後片付けの結果
+
+### 6. Tested up to を上げる（ユーザーが頼んだとき）
+
+- `readme.txt`
+  - `Tested up to:` には WP の版を、`7.2` のようにメジャー.マイナーで書く
+  - `WC tested up to:` には WC の版を、`11.4.1` のように書く
+- `payjp-for-wc.php` のヘッダー: `WC tested up to:` だけ。WordPress の `Tested up to` はヘッダーに無い
+- `python3 .claude/skills/update-i18n/scripts/check-readme-po.py readme.txt docs/wporg/payjp-for-wc-stable-readme-ja.po` で、readme と PO の突き合わせが崩れていないこと
+- PHP のファイルを変えるので、CLAUDE.md の必須チェック（PHPCS・PHPStan・PHPUnit）を通す
+- ブランチを切って PR にする。WP.org に出るのは次のリリースのとき（WP.org は Stable tag の readme を読む）
+
+## 既知のイベント
+
+`summarize.py` が数だけ出すもの。payjp-for-wc から出るものではない。payjp-for-wc のファイルから出たイベントは、どれにも当てはめず必ず一覧に出す。
+
+- **payments.js の「引数が不正です」「Widgets session not loaded」:** スタブの偽の client_secret のため
+- **`privateApis.Menu`:** WC の管理画面のスクリプトが使っている。WP 7.2 で非推奨、7.3 で削除
+- **`useSelect` の警告:** 警告がキーに `getValidationError`・`alerts`・`previewSiteBtnTrackData`（WC のセレクター）を挙げるものだけ。
+  プラグインのブロック（`src/blocks/checkout/payment-method-card.js`）も `useSelect` を使うので、ほかのキーの警告は一覧に出る
+- **`wc.wcBlocksData` の依存の警告:** WC Subscriptions のビルドから出る
+- **WC の placeholder 画像の 404**
+- **WC の管理画面の `List with items prop is deprecated`**
+- **jQuery Migrate の `jQuery.fn.sort()`:** ショートコードのチェックアウトで出る。payjp-for-wc のスクリプトは `.sort()` を使わない
+
+数が版の前後で大きく変わったときは、スクリーンショットと `$R/out/report-*.json` で中身を確かめる。
+
+注文メモの「メールの送信に失敗」と、`log` に出る `transactional-emails` の WARNING は、wp-env にメールサーバーが無いため。`_payjp_flow_livemode` が代引きに切り替えた注文に残るのは、v1.0.3 時点の既知の動きで、実害は無い（読むのは処理中フローのポーリングだけ）。
+
+## スクリプトの中身
+
+`scripts/` の各ファイルの役割。
+
+- **`env.sh`:** 入口。`preflight` / `setup` / `stub` / `check` / `orders` / `webhook` / `log` / `cleanup`
+- **`wp-tasks.php`:** `wp eval-file` で動く準備・一覧・後片付け
+- **`payjp-api-stub.php`:** `pre_http_request` で `PAYJP_API_BASE` 宛てに答える mu-plugin
+  - Payment Flow の作成・取得（最初の取得で `succeeded`）・キャンセル、返金
+  - 顧客と Setup Flow の作成
+  - それ以外は 404 にし、`debug.log` に `[compat-check-stub]` を残す
+- **`check.js`:** Playwright で確かめる。入力欄はラベルでなく ID で探す（サイトの言語が日本語でも動くように）
+  - 決済方法を選んだ後は、`networkidle` を待ってから注文する。重なると、WC の `SessionConcurrencyGuard` が 409 を返す
+- **`summarize.py`:** `check.js` の出力をまとめる。NG があれば終了コード 1
+
+目印（後片付けはこれで選ぶ）は `env.sh` の冒頭と `payjp-api-stub.php` の DocBlock にある。
+
+- **注文の請求先メール:** `compat-check@example.invalid`
+- **顧客:** `compatcheck`（`compat-check-user@example.invalid`）
+- **ページのスラッグ:** `compat-check-classic-checkout`
+- **スタブ:**
+  - ID の接頭辞: `pfw_compatcheck_` など
+  - 一時データ: `compatcheck_`
+  - ログの印: `[compat-check-stub]`
+
+片方を変えたら、もう片方も揃える。揃っていないと、`cleanup` は何も消さずに終わる。

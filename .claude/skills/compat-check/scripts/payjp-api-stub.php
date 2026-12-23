@@ -15,8 +15,13 @@
  *
  * Markers that `env.sh cleanup` looks for (keep both files in step):
  * - IDs: pfw_compatcheck_*, sfw_compatcheck_*, cus_compatcheck_*, pr_compatcheck_*
- * - transients: compatcheck_*
+ * - transients: compatcheck_* (compatcheck_site_probe is the token below)
  * - debug.log lines: [compat-check-stub]
+ *
+ * It also proves to `env.sh` that the URL the browser and curl reach is this site:
+ * env.sh writes a random token in the compatcheck_site_probe transient through the CLI
+ * container, and the stub sends it back in the X-Compat-Check-Probe header of a front-end
+ * page. Another site on the same URL has no such token.
  *
  * @package Payjp_For_WooCommerce
  * @license GPL-2.0-or-later
@@ -130,4 +135,14 @@ add_filter(
 	},
 	10,
 	3
+);
+
+add_action(
+	'send_headers',
+	static function () {
+		$token = get_transient( 'compatcheck_site_probe' );
+		if ( is_string( $token ) && 1 === preg_match( '/^[0-9a-f]{32}$/', $token ) ) {
+			header( 'X-Compat-Check-Probe: ' . $token );
+		}
+	}
 );

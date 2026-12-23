@@ -4,15 +4,18 @@
  * `wp eval-file <this file> <task> [args...]` on the wp-env development site.
  *
  * Tasks:
- * - preflight <guest_email> <customer_login> <page_slug>: report the site and anything an earlier check left
+ * - preflight <guest_email> <customer_login> <customer_email> <page_slug>: report the site and anything an earlier check left
  * - setup <guest_email> <customer_login> <customer_email> <page_slug>: create the fixtures and print KEY=VALUE state
  * - orders <guest_email>: list the orders the check created
  * - order <order_id> <guest_email>: one of those orders as JSON (check.js reads it)
  * - cleanup <guest_email> <customer_login> <customer_email> <page_slug>
  *           [product_id total_sales stock stock_status admin_order_id admin_order_edit_lock]
  *
- * Every deletion is keyed on the markers above (the order billing email, the user login and email, the page slug)
- * and on the compatcheck_ transient prefix the stub uses, never on an ID range.
+ * Every deletion is keyed on the markers above (guest orders billed to the guest email, the user login and email,
+ * the page slug) and on the compatcheck_ transient prefix the stub uses, never on an ID range. The page and the user
+ * also carry the _compat_check_fixture meta from the moment setup creates them: a page or a user with a marker slug,
+ * login or email but without the meta is the store's, so preflight stops on it, setup does not reuse it and cleanup
+ * leaves it (and the rows keyed on its email) alone.
  *
  * @package Payjp_For_WooCommerce
  * @license GPL-2.0-or-later
@@ -20,6 +23,8 @@
 
 defined( 'ABSPATH' ) || exit;
 defined( 'WP_CLI' ) || exit;
+
+defined( 'COMPAT_CHECK_FIXTURE_META' ) || define( 'COMPAT_CHECK_FIXTURE_META', '_compat_check_fixture' );
 
 /**
  * Print one line to the WP-CLI output.
@@ -31,7 +36,8 @@ function compat_check_out( string $line ): void {
 }
 
 /**
- * IDs of every order (any status, checkout drafts included) billed to the marker email.
+ * IDs of every guest order (any status, checkout drafts included) billed to the marker email. The check
+ * places only guest orders; an order of a registered customer is not its, whatever the billing email.
  *
  * @param string $email Marker billing email.
  * @return int[]
@@ -48,23 +54,65 @@ function compat_check_order_ids( string $email ): array {
 	);
 	$ids    = array();
 	foreach ( is_array( $orders ) ? $orders : array() as $order ) {
-		$ids[] = $order->get_id();
+		if ( 0 === $order->get_customer_id() ) {
+			$ids[] = $order->get_id();
+		}
 	}
 	return $ids;
 }
 
 /**
- * The classic checkout page the check created, if it is still there.
+ * IDs of every page with the marker slug, in any status: a trashed page still holds the slug, and
+ * WordPress would give a new page another one.
  *
  * @param string $slug Marker page slug.
- * @return WP_Post|null
+ * @return int[]
  */
-function compat_check_page( string $slug ): ?WP_Post {
-	$page = get_page_by_path( $slug, OBJECT, 'page' );
-	if ( ! $page instanceof WP_Post || ! has_shortcode( $page->post_content, 'woocommerce_checkout' ) ) {
-		return null;
+function compat_check_pages_with_slug( string $slug ): array {
+	$ids = get_posts(
+		array(
+			'post_type'   => 'page',
+			'name'        => $slug,
+			'post_status' => array_keys( get_post_stati() ),
+			'numberposts' => -1,
+			'fields'      => 'ids',
+			'orderby'     => 'ID',
+			'order'       => 'ASC',
+		)
+	);
+	return array_map( 'intval', $ids );
+}
+
+/**
+ * Whether setup created this page or user: it writes the meta in the same call that creates it.
+ *
+ * @param string $type 'post' or 'user'.
+ * @param int    $id   Post or user ID.
+ * @return bool
+ */
+function compat_check_is_fixture( string $type, int $id ): bool {
+	return '1' === (string) get_metadata( $type, $id, COMPAT_CHECK_FIXTURE_META, true );
+}
+
+/**
+ * The users that hold the marker login or one of the marker emails.
+ *
+ * @param string   $login  Marker customer login.
+ * @param string[] $emails Marker emails.
+ * @return WP_User[] Keyed by user ID.
+ */
+function compat_check_marker_users( string $login, array $emails ): array {
+	$users = array();
+	$found = array( get_user_by( 'login', $login ) );
+	foreach ( $emails as $email ) {
+		$found[] = get_user_by( 'email', $email );
 	}
-	return $page;
+	foreach ( $found as $user ) {
+		if ( $user instanceof WP_User ) {
+			$users[ $user->ID ] = $user;
+		}
+	}
+	return $users;
 }
 
 /**
@@ -82,12 +130,16 @@ function compat_check_gateway_state( string $id ): string {
 }
 
 /**
- * Report the site, and stop when it cannot run the check or an earlier check left something behind.
+ * Report the site, and stop when it cannot run the check, an earlier check left something behind, or
+ * the store has a page or a user that a marker would pick.
  *
- * @param string[] $args Guest email, customer login, page slug.
+ * @param string[] $args Guest email, customer login, customer email, page slug.
  */
 function compat_check_preflight( array $args ): void {
-	list( $guest_email, $customer_login, $page_slug ) = array_pad( $args, 3, '' );
+	list( $guest_email, $customer_login, $customer_email, $page_slug ) = array_pad( $args, 4, '' );
+	if ( '' === $guest_email || '' === $customer_login || '' === $customer_email || '' === $page_slug ) {
+		WP_CLI::error( 'preflight needs <guest_email> <customer_login> <customer_email> <page_slug>.' );
+	}
 
 	$blockers = array();
 	$settings = get_option( 'payjp_settings', array() );
@@ -133,16 +185,26 @@ function compat_check_preflight( array $args ): void {
 		$blockers[] = 'PAY.JP test mode is off';
 	}
 
+	// Ours (the meta) go to LEFTOVERS, for cleanup. The store's go to BLOCKER: cleanup leaves them,
+	// so "run cleanup first" would never clear them, and setup must not take them over.
 	$leftovers = array();
-	$orders    = $guest_email ? compat_check_order_ids( $guest_email ) : array();
+	$orders    = compat_check_order_ids( $guest_email );
 	if ( $orders ) {
 		$leftovers[] = 'orders ' . implode( ',', $orders );
 	}
-	if ( $customer_login && get_user_by( 'login', $customer_login ) ) {
-		$leftovers[] = 'user ' . $customer_login;
+	foreach ( compat_check_marker_users( $customer_login, array( $customer_email, $guest_email ) ) as $user ) {
+		if ( compat_check_is_fixture( 'user', $user->ID ) ) {
+			$leftovers[] = 'user ' . $user->user_login . ' (#' . $user->ID . ')';
+		} else {
+			$blockers[] = 'user #' . $user->ID . ' (' . $user->user_login . ', ' . $user->user_email . ') has a marker login or email but was not created by this check; change it by hand';
+		}
 	}
-	if ( $page_slug && compat_check_page( $page_slug ) ) {
-		$leftovers[] = 'page ' . $page_slug;
+	foreach ( compat_check_pages_with_slug( $page_slug ) as $page_id ) {
+		if ( compat_check_is_fixture( 'post', $page_id ) ) {
+			$leftovers[] = 'page ' . $page_slug . ' (#' . $page_id . ')';
+		} else {
+			$blockers[] = 'page #' . $page_id . ' has the marker slug ' . $page_slug . ' but was not created by this check; change its slug by hand';
+		}
 	}
 	compat_check_out( 'LEFTOVERS=' . ( $leftovers ? rawurlencode( implode( '; ', $leftovers ) ) : 'none' ) );
 
@@ -199,44 +261,58 @@ function compat_check_setup( array $args ): void {
 		WP_CLI::error( 'No published, purchasable simple product in stock priced at 50 or more.' );
 	}
 
-	$page = compat_check_page( $page_slug );
-	if ( null === $page ) {
-		$page_id = wp_insert_post(
-			array(
-				'post_type'    => 'page',
-				'post_status'  => 'publish',
-				'post_title'   => 'Compat Check Classic Checkout',
-				'post_name'    => $page_slug,
-				'post_content' => '<!-- wp:shortcode -->[woocommerce_checkout]<!-- /wp:shortcode -->',
-			),
-			true
-		);
-		if ( is_wp_error( $page_id ) ) {
-			WP_CLI::error( $page_id->get_error_message() );
-		}
-		$page = get_post( $page_id );
+	// Nothing is reused: before anything is created, any page with the slug and any user with the
+	// login or a marker email stops setup, ours (left by an earlier check) or the store's.
+	$pages = compat_check_pages_with_slug( $page_slug );
+	if ( $pages ) {
+		WP_CLI::error( 'A page with the slug ' . $page_slug . ' exists (#' . implode( ', #', $pages ) . '). Run env.sh preflight.' );
+	}
+	$users = compat_check_marker_users( $customer_login, array( $customer_email, $guest_email ) );
+	if ( $users ) {
+		WP_CLI::error( 'A user with the login ' . $customer_login . ' or a marker email exists (#' . implode( ', #', array_keys( $users ) ) . '). Run env.sh preflight.' );
+	}
+
+	// The meta goes in with the insert, so there is no moment when the page or the user exists without it.
+	$page_id = wp_insert_post(
+		array(
+			'post_type'    => 'page',
+			'post_status'  => 'publish',
+			'post_title'   => 'Compat Check Classic Checkout',
+			'post_name'    => $page_slug,
+			'post_content' => '<!-- wp:shortcode -->[woocommerce_checkout]<!-- /wp:shortcode -->',
+			'meta_input'   => array( COMPAT_CHECK_FIXTURE_META => '1' ),
+		),
+		true
+	);
+	if ( is_wp_error( $page_id ) ) {
+		WP_CLI::error( $page_id->get_error_message() );
+	}
+	$page = get_post( $page_id );
+	if ( ! $page instanceof WP_Post || $page_slug !== $page->post_name || ! compat_check_is_fixture( 'post', $page->ID ) ) {
+		// cleanup finds pages by the slug, so one with another slug (WordPress also keeps slugs apart from
+		// attachments) would be left behind: it goes here, by the ID just created.
+		wp_delete_post( (int) $page_id, true );
+		WP_CLI::error( 'The checkout page #' . $page_id . ' did not get the slug ' . $page_slug . ' and the marker meta, so it was deleted again. Is the slug taken by an attachment?' );
 	}
 
 	$password = wp_generate_password( 24, false );
-	$user     = get_user_by( 'login', $customer_login );
-	if ( $user ) {
-		if ( $customer_email !== $user->user_email ) {
-			WP_CLI::error( 'User ' . $customer_login . ' exists with another email; not touching it.' );
-		}
-		wp_set_password( $password, $user->ID );
-		$user_id = $user->ID;
-	} else {
-		$user_id = wp_insert_user(
-			array(
-				'user_login' => $customer_login,
-				'user_email' => $customer_email,
-				'user_pass'  => $password,
-				'role'       => 'customer',
-			)
-		);
-		if ( is_wp_error( $user_id ) ) {
-			WP_CLI::error( $user_id->get_error_message() );
-		}
+	$user_id  = wp_insert_user(
+		array(
+			'user_login' => $customer_login,
+			'user_email' => $customer_email,
+			'user_pass'  => $password,
+			'role'       => 'customer',
+			'meta_input' => array( COMPAT_CHECK_FIXTURE_META => '1' ),
+		)
+	);
+	if ( is_wp_error( $user_id ) ) {
+		WP_CLI::error( $user_id->get_error_message() );
+	}
+	if ( ! compat_check_is_fixture( 'user', (int) $user_id ) ) {
+		// cleanup deletes only a customer with the meta, so this one goes here, by the ID just created.
+		require_once ABSPATH . 'wp-admin/includes/user.php';
+		wp_delete_user( (int) $user_id );
+		WP_CLI::error( 'The customer #' . $user_id . ' did not get the marker meta, so it was deleted again.' );
 	}
 
 	// The admin check opens a paid card order that can still be refunded, so the refund
@@ -262,7 +338,7 @@ function compat_check_setup( array $args ): void {
 	compat_check_out( 'PRODUCT_TOTAL_SALES=' . (int) $product->get_total_sales( 'edit' ) );
 	compat_check_out( 'PRODUCT_STOCK=' . ( $product->managing_stock() ? (int) $product->get_stock_quantity( 'edit' ) : '' ) );
 	compat_check_out( 'PRODUCT_STOCK_STATUS=' . $product->get_stock_status( 'edit' ) );
-	compat_check_out( 'PAGE_ID=' . ( $page instanceof WP_Post ? $page->ID : '' ) );
+	compat_check_out( 'PAGE_ID=' . $page->ID );
 	compat_check_out( 'CUSTOMER_ID=' . (int) $user_id );
 	compat_check_out( 'CUSTOMER_PASS=' . $password );
 	compat_check_out( 'ADMIN_ORDER_ID=' . ( $admin_order ? $admin_order->get_id() : '' ) );
@@ -370,9 +446,21 @@ function compat_check_cleanup( array $args ): void {
 		WP_CLI::error( 'cleanup needs <guest_email> <customer_login> <customer_email> <page_slug>.' );
 	}
 
-	foreach ( compat_check_order_ids( $guest_email ) as $id ) {
+	// A marker email that a user this check did not create holds is that user's: its orders, sessions,
+	// mail log rows and customer lookup row are left alone. Checked before the fixture user goes.
+	$emails = array();
+	foreach ( array( $guest_email, $customer_email ) as $email ) {
+		$owner = get_user_by( 'email', $email );
+		if ( $owner instanceof WP_User && ! compat_check_is_fixture( 'user', $owner->ID ) ) {
+			WP_CLI::warning( 'User #' . $owner->ID . ' was not created by this check but has ' . $email . '; the rows keyed on that email are left alone.' );
+			continue;
+		}
+		$emails[] = $email;
+	}
+
+	foreach ( in_array( $guest_email, $emails, true ) ? compat_check_order_ids( $guest_email ) : array() as $id ) {
 		$order = wc_get_order( $id );
-		if ( ! $order instanceof WC_Order || $guest_email !== $order->get_billing_email() ) {
+		if ( ! $order instanceof WC_Order || $guest_email !== $order->get_billing_email() || 0 !== $order->get_customer_id() ) {
 			continue;
 		}
 		if ( function_exists( 'as_unschedule_all_actions' ) ) {
@@ -382,19 +470,22 @@ function compat_check_cleanup( array $args ): void {
 		compat_check_out( 'deleted order #' . $id );
 	}
 
-	$page = compat_check_page( $page_slug );
-	if ( $page ) {
-		wp_delete_post( $page->ID, true );
-		compat_check_out( 'deleted page ' . $page_slug . ' (#' . $page->ID . ')' );
+	foreach ( compat_check_pages_with_slug( $page_slug ) as $page_id ) {
+		if ( ! compat_check_is_fixture( 'post', $page_id ) ) {
+			WP_CLI::warning( 'Page #' . $page_id . ' has the slug ' . $page_slug . ' but was not created by this check; left alone.' );
+			continue;
+		}
+		wp_delete_post( $page_id, true );
+		compat_check_out( 'deleted page ' . $page_slug . ' (#' . $page_id . ')' );
 	}
 
 	$user = get_user_by( 'login', $customer_login );
-	if ( $user && $customer_email === $user->user_email ) {
+	if ( $user instanceof WP_User && $customer_email === $user->user_email && compat_check_is_fixture( 'user', $user->ID ) ) {
 		require_once ABSPATH . 'wp-admin/includes/user.php';
 		wp_delete_user( $user->ID );
 		compat_check_out( 'deleted user ' . $customer_login . ' (#' . $user->ID . ')' );
-	} elseif ( $user ) {
-		WP_CLI::warning( 'User ' . $customer_login . ' has another email; left alone.' );
+	} elseif ( $user instanceof WP_User ) {
+		WP_CLI::warning( 'User ' . $customer_login . ' (#' . $user->ID . ') was not created by this check; left alone.' );
 	}
 
 	// phpcs:disable WordPress.DB.DirectDatabaseQuery -- one-off cleanup of rows only this check writes.
@@ -407,43 +498,41 @@ function compat_check_cleanup( array $args ): void {
 	);
 	compat_check_out( 'deleted transient rows: ' . (int) $transients );
 
-	// The browser sessions of the check: their cart and customer data hold the marker emails.
-	$sessions = $wpdb->query(
-		$wpdb->prepare(
-			"DELETE FROM {$wpdb->prefix}woocommerce_sessions WHERE session_value LIKE %s OR session_value LIKE %s",
-			'%' . $wpdb->esc_like( $guest_email ) . '%',
-			'%' . $wpdb->esc_like( $customer_email ) . '%'
-		)
+	$mails    = $wpdb->prefix . 'wpml_mails';
+	$has_mail = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $mails ) ) === $mails;
+	$lookup   = $wpdb->prefix . 'wc_customer_lookup';
+	$has_look = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $lookup ) ) === $lookup;
+	$counts   = array(
+		'sessions' => 0,
+		'mails'    => 0,
+		'lookup'   => 0,
 	);
-	compat_check_out( 'deleted WooCommerce session rows: ' . (int) $sessions );
-
-	// WP Mail Logging (in .wp-env.json) logs the order emails; only the check's orders name the marker emails.
-	$mails = $wpdb->prefix . 'wpml_mails';
-	if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $mails ) ) === $mails ) {
-		$rows = $wpdb->query(
-			$wpdb->prepare(
-				"DELETE FROM {$mails} WHERE receiver LIKE %s OR receiver LIKE %s OR message LIKE %s OR message LIKE %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
-				'%' . $wpdb->esc_like( $guest_email ) . '%',
-				'%' . $wpdb->esc_like( $customer_email ) . '%',
-				'%' . $wpdb->esc_like( $guest_email ) . '%',
-				'%' . $wpdb->esc_like( $customer_email ) . '%'
-			)
+	foreach ( $emails as $email ) {
+		$like = '%' . $wpdb->esc_like( $email ) . '%';
+		// The browser sessions of the check: their cart and customer data hold the marker emails.
+		$counts['sessions'] += (int) $wpdb->query(
+			$wpdb->prepare( "DELETE FROM {$wpdb->prefix}woocommerce_sessions WHERE session_value LIKE %s", $like )
 		);
-		compat_check_out( 'deleted mail log rows: ' . (int) $rows );
-	}
-
-	$lookup = $wpdb->prefix . 'wc_customer_lookup';
-	if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $lookup ) ) === $lookup ) {
-		$rows = $wpdb->query(
-			$wpdb->prepare(
-				"DELETE FROM {$lookup} WHERE email IN (%s, %s)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
-				$guest_email,
-				$customer_email
-			)
-		);
-		compat_check_out( 'deleted customer lookup rows: ' . (int) $rows );
+		// WP Mail Logging (in .wp-env.json) logs the order emails; only the check's orders name the marker emails.
+		if ( $has_mail ) {
+			$counts['mails'] += (int) $wpdb->query(
+				$wpdb->prepare( "DELETE FROM {$mails} WHERE receiver LIKE %s OR message LIKE %s", $like, $like ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
+			);
+		}
+		if ( $has_look ) {
+			$counts['lookup'] += (int) $wpdb->query(
+				$wpdb->prepare( "DELETE FROM {$lookup} WHERE email = %s", $email ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
+			);
+		}
 	}
 	// phpcs:enable WordPress.DB.DirectDatabaseQuery
+	compat_check_out( 'deleted WooCommerce session rows: ' . $counts['sessions'] );
+	if ( $has_mail ) {
+		compat_check_out( 'deleted mail log rows: ' . $counts['mails'] );
+	}
+	if ( $has_look ) {
+		compat_check_out( 'deleted customer lookup rows: ' . $counts['lookup'] );
+	}
 
 	$product = '' !== $product_id ? wc_get_product( (int) $product_id ) : null;
 	if ( $product instanceof WC_Product ) {

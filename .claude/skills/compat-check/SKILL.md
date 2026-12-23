@@ -57,10 +57,13 @@ COMPAT_RUN_DIR=$R $S/env.sh preflight
 - HPOS、チェックアウトがブロックか、テストモード、通貨
 - ゲストの購入、Coming soon、各ゲートウェイの状態
 - `BLOCKER:`（このままでは確かめられない設定）と `LEFTOVERS:`（前の確認の残り）
+  - 目印のスラッグのページ（ゴミ箱も含む）と、目印のログイン名・メールのユーザーは、この確認が作ったもの（目印のメタ `_compat_check_fixture` が付いている）なら `LEFTOVERS:`、
+    ストアのもの（メタが無い）なら `BLOCKER:` にする。ストアのものは `cleanup` が消さないので、「先に `cleanup`」では片付かない
+  - 請求先メールが目印のメールの注文は、ゲストの注文だけを数える（登録した顧客の注文は、この確認のものではない）
 
 それぞれ次のように扱う。
 
-- **`BLOCKER:` が出たとき:** 設定を勝手に変えない。何を変えるかをユーザーに確認してから直し、確認の後で戻す。
+- **`BLOCKER:` が出たとき:** 設定を勝手に変えない。何を変えるかをユーザーに確認してから直し、確認の後で戻す。ストアのページやユーザーが目印と重なるときも、消したり名前を変えたりする前に確認する。
 - **`LEFTOVERS:` が出たとき:** 先に `cleanup` する。
 - **WC の版が欲しい版と違うとき（ベータ版を含む）:** `docs/testing.md` の「WC を特定バージョンに固定して確認する」の手順 1〜3 で差し替える。
 - **2 つの版を比べるとき:** 古い版で手順 2〜3 を通して基準を取ってから、差し替える。
@@ -76,12 +79,18 @@ COMPAT_RUN_DIR=$R $S/env.sh setup
 1. `preflight` を通す
 2. ゲストが買える商品を 1 つ選ぶ。在庫を管理していない商品を優先する
 3. ショートコードのチェックアウトのページ（`/compat-check-classic-checkout/`）と、顧客 `compatcheck` を作る
-4. 次を基準として `$R/state.env`（と `$R/wc-logs.before`）に控える
+   - どちらも、作るのと同じ呼び出しで目印のメタ `_compat_check_fixture` を付ける。`cleanup` は、このメタの付いたものしか消さない
+   - 同じスラッグのページ（ゴミ箱も含む）や、同じログイン名・目印のメールのユーザーがあれば、何かを作る前に止まる。前の確認の残りでも使い回さない
+   - 作った後にスラッグとメタを読み直し、違えば作ったものを ID で消して止まる（同じスラッグの添付ファイルがあると、ページは別のスラッグになる）
+4. 次を基準として `$R/state.env`（と `$R/wc-logs.before`）に控える。書いた内容を読み直して確かめてから `state.env` にする
    - `debug.log` の行数
    - WooCommerce のログのサイズ（何かを変える前に取る）
    - 商品の販売数と在庫
    - admin の確認で開く注文（直近の、支払い済みで返金の残っているカードの注文）の `_edit_lock`
 5. スタブを `wp-content/mu-plugins/zz-compat-check-payjp-stub.php` に置く
+6. **HTTP で、URL がこのサイトかを確かめる。** CLI コンテナから一時データ `compatcheck_site_probe` に乱数のトークンを 60 秒だけ書き、
+   IPv4 でトップページを開いて、スタブがヘッダー `X-Compat-Check-Probe` で返したトークンと比べる。
+   同じ URL で別のサイトが応えていると（`localhost` が別のプロセスに届くなど）、トークンが返らずに止まる。`preflight` のサイト名の照合だけでは、同じ名前の別のサイトを見分けられない
 
 スタブは置いてから 3 時間たつと、PAY.JP へのリクエストをすべて失敗させる（後片付けを忘れても、サイトが決済を装い続けず、保存済みのキーで本物の PAY.JP へも行かないように）。
 `check` は、置いてから 150 分を過ぎたスタブでは始めない。そのときや、WC を差し替えた後に `check` が「the stub is not installed」と言うときは、`env.sh stub` で置き直す。
@@ -94,6 +103,8 @@ COMPAT_RUN_DIR=$R $S/env.sh orders
 COMPAT_RUN_DIR=$R $S/env.sh webhook
 COMPAT_RUN_DIR=$R $S/env.sh log
 ```
+
+`check` と `webhook` は、始める前に `setup` の手順 6 と同じ照合をする。照合できなければ、ブラウザーや curl を走らせずに止まる。
 
 **`check` が確かめること（セクションごと）**
 - **admin:** ダッシュボード、プラグイン一覧、PAY.JP のタブ、カードと PayPay の設定、決済方法の一覧（ゲートウェイの行 `#payjp_card`・`#payjp_paypay`）、
@@ -131,22 +142,27 @@ COMPAT_RUN_DIR=$R $S/env.sh cleanup
 
 `cleanup` は次の順で行う。
 
-1. **スタブを消す。** 最初に行い、消えたことも確かめる
-2. **作ったものを消す。** 対象は次のとおり。どれも目印で選び、ID の範囲では選ばない
-   - 請求先メールが `compat-check@example.invalid` の注文と、そのポーリングの予約
-   - ページ、顧客
+1. **`state.env` がこのサイトのものかを確かめる。** `state.env` が記録した CLI コンテナが今のコンテナと違えば、何も変えずに止まる（別の wp-env の `state.env`）。
+   このサイトのものだと分かっているときは、`state.env` を `$R` の外へ移してから `cleanup` すると、目印だけで片付ける。
+   コンテナは同じで、ほかの理由で読めない `state.env` は目印だけで片付け、商品の数と `_edit_lock` は戻さない（途中の行で断ったファイルからは、どの値も使わない）
+2. **スタブを消す。** 消えたことも確かめる
+3. **作ったものを消す。** 対象は次のとおり。どれも目印で選び、ID の範囲では選ばない
+   - 請求先メールが `compat-check@example.invalid` のゲストの注文と、そのポーリングの予約
+   - ページ、顧客。どちらも目印のメタが付いたものだけ。ストアのものは残して警告を出す
    - `compatcheck_` の一時データ
    - 顧客の lookup の行、WooCommerce のセッション（カートと顧客の情報に目印のメールが入る）
    - WP Mail Logging のメールの記録（目印のメールあての注文のメール）
    - admin の確認で開いた注文の `_edit_lock`（基準の値に戻す。無かったなら消す）
-3. **商品の販売数と在庫を、基準の値に戻す**
-4. **ログを片付ける:**
+
+   目印のメールを、この確認が作っていないユーザーが持っていれば、そのメールで選ぶもの（注文・セッション・メールの記録・lookup の行）は残して警告を出す。
+4. **商品の販売数と在庫を、基準の値に戻す**
+5. **ログを片付ける:**
    - `debug.log` から、スタブの行を消す
    - この確認の後に増えた `place-order-debug-*` のログを消す。ほかのログは残す
    - 基準（`wc-logs.before`）は `wc-logs.cleaned` に移す。同じ `COMPAT_RUN_DIR` の次の確認が、古い基準でログを消さないように
 
 残るもの: WP の自動更新の cron が `debug.log` に書いた行、その日の `wc_logger-*`・`wc-analytics-order-import-*` のログ（確認の外でも書かれるもので、消さない）。
-5. **残りを確かめる:** `after cleanup: nothing left` が出ること。残りがあれば `after cleanup: LEFT …` を出して終了コード 1
+6. **残りを確かめる:** `after cleanup: nothing left` が出ること。残りがあれば `after cleanup: LEFT …` を出して終了コード 1
 
 WC を差し替えた場合は、その版のまま使うか元の固定に戻すかをユーザーと決める。古い WC へ戻しても、DB の版（`woocommerce_db_version`）は戻らない。
 
@@ -192,24 +208,29 @@ WC を差し替えた場合は、その版のまま使うか元の固定に戻�
 
 - **`env.sh`:** 入口。`preflight` / `setup` / `stub` / `check` / `orders` / `webhook` / `log` / `cleanup`
   - `state.env` はシェルとして読み込まず、決まったキーだけをデータとして読む（値はサイトから来るので、`$(…)` を含む値が手元で動かないように）。
-    キーごとに値の形を確かめ、重複したキー・目印の不一致・別の CLI コンテナを断る。`setup` は書いた直後に読み直し、`cleanup` は読めなければ目印だけで片付ける
+    キーごとに値の形を確かめ、重複したキー・目印の不一致・別の CLI コンテナを断る。すべての行を確かめてから値を入れるので、断ったファイルの値はどれも使わない
+  - `setup` は書いた内容を読み直してから `state.env` にする。`cleanup` は、記録した CLI コンテナが違えば何かを変える前に止まり、ほかの理由で読めなければ目印だけで片付ける
+  - PHP から取ったログの場所と、コンテナのファイル一覧のパス・数は、形を確かめてからシェルのコマンド（`sh -c`・`$(( ))`）に入れる
+  - `setup`・`check`・`webhook` は、HTTP で URL がこのサイトかを確かめる（スタブが返すトークン。「2. 準備する」の手順 6）
 - **`wp-tasks.php`:** `wp eval-file` で動く準備・一覧・後片付け
 - **`payjp-api-stub.php`:** `pre_http_request` で `PAYJP_API_BASE` 宛てに答える mu-plugin
   - Payment Flow の作成・取得（最初の取得で `succeeded`）・キャンセル、返金
   - 顧客と Setup Flow の作成
   - それ以外は 404 にし、`debug.log` に `[compat-check-stub]` を残す
+  - 一時データ `compatcheck_site_probe` があれば、フロントのページのヘッダー `X-Compat-Check-Probe` でそのトークンを返す（サイトの照合）
 - **`check.js`:** Playwright で確かめる。入力欄はラベルでなく ID で探す（サイトの言語が日本語でも動くように）
   - 決済方法を選んだ後は、`networkidle` を待ってから注文する。重なると、WC の `SessionConcurrencyGuard` が 409 を返す
 - **`summarize.py`:** `check.js` の出力をまとめる。NG があれば終了コード 1
 
-目印（後片付けはこれで選ぶ）は `env.sh` の冒頭と `payjp-api-stub.php` の DocBlock にある。
+目印（後片付けはこれで選ぶ）は `env.sh` の冒頭、`wp-tasks.php` の冒頭、`payjp-api-stub.php` の DocBlock にある。
 
-- **注文の請求先メール:** `compat-check@example.invalid`
+- **注文の請求先メール:** `compat-check@example.invalid`（ゲストの注文だけ）
 - **顧客:** `compatcheck`（`compat-check-user@example.invalid`）
 - **ページのスラッグ:** `compat-check-classic-checkout`
+- **作ったページと顧客のメタ:** `_compat_check_fixture`（`1`）。これが無いものは、目印と重なってもストアのもの
 - **スタブ:**
   - ID の接頭辞: `pfw_compatcheck_` など
-  - 一時データ: `compatcheck_`
+  - 一時データ: `compatcheck_`（サイトの照合の `compatcheck_site_probe` も）
   - ログの印: `[compat-check-stub]`
 
 片方を変えたら、もう片方も揃える。揃っていないと、`cleanup` は何も消さずに終わる。

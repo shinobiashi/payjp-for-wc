@@ -4,10 +4,11 @@
 #
 # Usage: COMPAT_RUN_DIR=<dir outside the repo> env.sh <command> [args]
 #   preflight          report the site and anything an earlier check left (changes nothing)
-#   setup              create the fixtures, install the stub, record the baseline
+#   setup              create the fixtures, install the stub, check over HTTP that the URL is this
+#                      site, record the baseline
 #   stub               install the stub again (3 hours after it is copied, it fails PAY.JP requests)
-#   check [section...] run check.js (all | admin order resubmit shortcode customer), summarize it and
-#                      show the PHP errors debug.log got meanwhile
+#   check [section...] check over HTTP that the URL is this site, run check.js (all | admin order
+#                      resubmit shortcode customer), summarize it and show the PHP errors debug.log got meanwhile
 #   orders             list the orders the check created
 #   webhook            probe the webhook endpoint without a valid token (expects 401)
 #   log                debug.log lines and WooCommerce log entries since setup
@@ -27,6 +28,7 @@ CUSTOMER_LOGIN="compatcheck"
 CUSTOMER_EMAIL="compat-check-user@example.invalid"
 PAGE_SLUG="compat-check-classic-checkout"
 STUB_TAG="[compat-check-stub]"
+PROBE_TRANSIENT="compatcheck_site_probe"
 
 # Screenshots and the customer password go to COMPAT_RUN_DIR, so it must be outside the
 # repository: the repository is the plugin directory the dev site serves.
@@ -49,6 +51,7 @@ mkdir -p "$RUN_DIR"
 RUN_DIR="$(cd "$RUN_DIR" && pwd -P)"
 outside_repo "$RUN_DIR" || { echo "COMPAT_RUN_DIR must be outside the repository (it resolves into it)." >&2; exit 2; }
 STATE="$RUN_DIR/state.env"
+STATE_NEW="$RUN_DIR/state.new.env"
 BASELINE_LOGS="$RUN_DIR/wc-logs.before"
 
 die() {
@@ -120,56 +123,71 @@ state_value_ok() {
 	esac
 }
 
-# Read state.env into the STATE_KEYS variables. Returns 1, saying why, when a line is not
-# KEY=VALUE, a key appears twice, a value is not what its key may hold, or a key is missing.
+# Read a state file (state.env by default) into the STATE_KEYS variables. Returns 1, saying why,
+# when a line is not KEY=VALUE, a key appears twice, a value is not what its key may hold, or a key
+# is missing. Every line is checked before any variable is set, so a refused file sets none.
 read_state() {
-	[ -f "$STATE" ] || return 1
-	local line key value seen=" "
+	local file="${1:-$STATE}" line key value seen=" "
+	[ -f "$file" ] || return 1
 	while IFS= read -r line || [ -n "$line" ]; do
 		[ -n "$line" ] || continue
 		key="${line%%=*}"
 		value="${line#*=}"
 		if [ "$key" = "$line" ] || ! [[ "$key" =~ ^[A-Z_]+$ ]]; then
-			echo "env.sh: $STATE: a line is not KEY=VALUE" >&2
+			echo "env.sh: $file: a line is not KEY=VALUE" >&2
 			return 1
 		fi
 		case "$seen" in
 			*" $key "*)
-				echo "env.sh: $STATE: $key appears twice" >&2
+				echo "env.sh: $file: $key appears twice" >&2
 				return 1
 				;;
 		esac
 		seen="$seen$key "
 		if ! state_value_ok "$key" "$value"; then
-			echo "env.sh: $STATE: unexpected value for $key" >&2
+			echo "env.sh: $file: unexpected value for $key" >&2
 			return 1
 		fi
-		case " $STATE_KEYS " in
-			*" $key "*) printf -v "$key" '%s' "$value" ;;
-		esac
-	done < "$STATE"
+	done < "$file"
 	for key in $STATE_KEYS $STATE_MARKERS; do
 		case "$seen" in
 			*" $key "*) ;;
 			*)
-				echo "env.sh: $STATE: $key is missing" >&2
+				echo "env.sh: $file: $key is missing" >&2
 				return 1
 				;;
 		esac
 	done
+	while IFS= read -r line || [ -n "$line" ]; do
+		key="${line%%=*}"
+		case " $STATE_KEYS " in
+			*" $key "*) printf -v "$key" '%s' "${line#*=}" ;;
+		esac
+	done < "$file"
 }
 
 load_state() {
 	[ -f "$STATE" ] || die "no $STATE. Run setup first."
-	read_state || die "$STATE is not what setup writes (see above). Run cleanup: it falls back to the markers."
+	read_state || die "$STATE is not what setup writes (see above). Run cleanup: if it names this CLI container, it falls back to the markers."
+}
+
+# Paths go into sh -c strings in single quotes (csh), so only these characters are let through.
+safe_path() {
+	[[ "$1" =~ ^/[A-Za-z0-9/._-]+$ ]]
 }
 
 debug_log_path() {
-	wpc eval 'echo ini_get( "error_log" );'
+	local path
+	path="$(wpc eval 'echo ini_get( "error_log" );')"
+	[ -z "$path" ] || safe_path "$path" || die "PHP reports a debug.log path with characters this script does not put in a shell command: $path"
+	echo "$path"
 }
 
 wc_log_dir() {
-	wpc eval 'echo defined( "WC_LOG_DIR" ) ? WC_LOG_DIR : "";'
+	local dir
+	dir="$(wpc eval 'echo defined( "WC_LOG_DIR" ) ? WC_LOG_DIR : "";')"
+	[ -z "$dir" ] || safe_path "$dir" || die "WC_LOG_DIR has characters this script does not put in a shell command: $dir"
+	echo "$dir"
 }
 
 debug_log_lines() {
@@ -196,10 +214,25 @@ remove_stub() {
 	echo "stub removed"
 }
 
+# The fixtures go in through the CLI container; the browser and curl reach the site over HTTP.
+# The CLI writes a random token for 60 seconds and the stub sends it back in a header, so another
+# site answering on the same URL cannot pass. Needs the stub installed.
+verify_site() {
+	local base="$1" token got
+	token="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+	wpc transient set "$PROBE_TRANSIENT" "$token" 60 >/dev/null
+	got="$(curl -4 -s --max-time 10 -o /dev/null -D - "$base/" | tr -d '\r' | sed -n 's/^[Xx]-[Cc]ompat-[Cc]heck-[Pp]robe: *//p' | head -n 1 || true)"
+	wpc transient delete "$PROBE_TRANSIENT" >/dev/null || true
+	if [ -z "$got" ] || [ "$got" != "$token" ]; then
+		die "$base/ over IPv4 is not the site the CLI container $CLI changes (the stub's probe header did not come back)."
+	fi
+	echo "site: $base/ over IPv4 is the site the CLI container changes"
+}
+
 preflight() {
 	local out home name blockers leftovers
 	# Fail closed: without the task's report there is nothing to say the site is safe to change.
-	if ! out="$(tasks preflight "$GUEST_EMAIL" "$CUSTOMER_LOGIN" "$PAGE_SLUG")"; then
+	if ! out="$(tasks preflight "$GUEST_EMAIL" "$CUSTOMER_LOGIN" "$CUSTOMER_EMAIL" "$PAGE_SLUG")"; then
 		echo "BLOCKER: wp-tasks.php preflight failed (see the error above)"
 		return 1
 	fi
@@ -240,6 +273,7 @@ preflight() {
 
 setup_failed() {
 	echo "setup failed; cleaning up" >&2
+	rm -f "$STATE_NEW"
 	cleanup || true
 }
 
@@ -271,11 +305,14 @@ setup() {
 		echo "WC_LOG_DIR=$log_dir"
 		echo "STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 		echo "$out" | grep -E '^[A-Z_]+='
-	} > "$STATE"
-	chmod 600 "$STATE"
-	read_state || die "the state setup wrote does not read back (see above)."
+	} > "$STATE_NEW"
+	chmod 600 "$STATE_NEW"
+	# Checked before it becomes state.env: cleanup refuses a state.env it cannot read.
+	read_state "$STATE_NEW" || die "the state setup wrote does not read back (see above)."
+	mv "$STATE_NEW" "$STATE"
 
 	install_stub
+	verify_site "$BASE_URL"
 	trap - EXIT
 	SETTING_UP=0
 	echo "state: $STATE"
@@ -289,9 +326,11 @@ check() {
 	csh "test -e '$MU_STUB'" || die "the stub is not installed. Run setup (or stub)."
 	# The stub fails PAY.JP requests at 180 minutes; do not start a run that would cross it.
 	csh "find '$MU_STUB' -mmin -150 | grep -q ." || die "the stub was copied more than 150 minutes ago. Run stub to copy it again."
+	verify_site "$BASE_URL"
 
 	local before status=0 errors
 	before="$(debug_log_lines "$DEBUG_LOG")"
+	[[ "$before" =~ ^[0-9]+$ ]] || die "debug.log line count is not a number: $before"
 	COMPAT_RUN_DIR="$RUN_DIR" COMPAT_TASKS="$TASKS_IN_CONTAINER" node "$SCRIPT_DIR/check.js" "${sections[@]}" | python3 "$SCRIPT_DIR/summarize.py" || status=$?
 
 	# WP_DEBUG_DISPLAY is off, so PHP errors show only in debug.log.
@@ -312,6 +351,8 @@ orders() {
 
 webhook() {
 	load_state
+	csh "test -e '$MU_STUB'" || die "the stub is not installed. Run setup (or stub): it proves the URL is this site."
+	verify_site "$BASE_URL"
 	local url="$BASE_URL/wp-json/payjp/v2/webhook" code
 	code="$(curl -4 -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' "$url")"
 	echo "no token    -> $code (expect 401)"
@@ -331,7 +372,10 @@ log() {
 	now="$(wc_log_sizes "$WC_LOG_DIR")"
 	while read -r size path; do
 		[ -n "${path:-}" ] || continue
+		# Both come from the container's file listing and go into sh -c and $(( )).
+		safe_path "$path" && [[ "$size" =~ ^[0-9]+$ ]] || continue
 		old="$(awk -v p="$path" '$2 == p { print $1 }' "$RUN_DIR/wc-logs.before")"
+		[ -z "$old" ] || [[ "$old" =~ ^[0-9]+$ ]] || continue
 		if [ -z "$old" ]; then
 			echo "new: $(basename "$path")"
 			old=0
@@ -345,6 +389,16 @@ log() {
 }
 
 cleanup() {
+	# Before anything changes: state.env names the CLI container setup used, and another container
+	# is another wp-env, so nothing is touched there. The line is read as data, like the rest.
+	if [ -f "$STATE" ]; then
+		local recorded
+		recorded="$(sed -n 's/^CLI_CONTAINER=//p' "$STATE" | head -n 1)"
+		if [ "$recorded" != "$CLI" ]; then
+			die "$STATE was written for the CLI container ${recorded:-(none)}, not $CLI; nothing was changed. If it belongs to this site after all, move it out of $RUN_DIR and run cleanup again: it then goes by the markers only."
+		fi
+	fi
+
 	# The stub goes first: left behind, it makes the site fake PAY.JP payments.
 	remove_stub
 
@@ -363,9 +417,9 @@ cleanup() {
 	tasks cleanup "$GUEST_EMAIL" "$CUSTOMER_LOGIN" "$CUSTOMER_EMAIL" "$PAGE_SLUG" "$product_id" "$total_sales" "$stock" "$stock_status" "$admin_order" "$edit_lock"
 
 	local log_path="${DEBUG_LOG:-}" log_dir="${WC_LOG_DIR:-}"
-	[ -n "$log_path" ] || log_path="$(debug_log_path)"
-	[ -n "$log_dir" ] || log_dir="$(wc_log_dir)"
-	if csh "test -f '$log_path'"; then
+	[ -n "$log_path" ] || log_path="$(debug_log_path)" || log_path=""
+	[ -n "$log_dir" ] || log_dir="$(wc_log_dir)" || log_dir=""
+	if [ -n "$log_path" ] && csh "test -f '$log_path'"; then
 		csh "grep -cF '$STUB_TAG' '$log_path' | sed 's/^/debug.log stub lines removed: /'; sed -i '/\\] \\[compat-check-stub\\] /d' '$log_path'; true"
 		echo "debug.log lines: $(csh "grep -c '' '$log_path' || true") (before the check: ${DEBUG_LOG_LINES:-unknown})"
 	fi
@@ -376,6 +430,7 @@ cleanup() {
 		local size path removed=0
 		while read -r size path; do
 			[ -n "${path:-}" ] || continue
+			safe_path "$path" || continue
 			case "$(basename "$path")" in
 				place-order-debug-*) ;;
 				*) continue ;;
@@ -397,7 +452,7 @@ cleanup() {
 	fi
 
 	local left
-	left="$(tasks preflight "$GUEST_EMAIL" "$CUSTOMER_LOGIN" "$PAGE_SLUG" | sed -n 's/^LEFTOVERS=//p')"
+	left="$(tasks preflight "$GUEST_EMAIL" "$CUSTOMER_LOGIN" "$CUSTOMER_EMAIL" "$PAGE_SLUG" | sed -n 's/^LEFTOVERS=//p')"
 	if csh "test -e '$MU_STUB'"; then
 		left="stub"
 	fi

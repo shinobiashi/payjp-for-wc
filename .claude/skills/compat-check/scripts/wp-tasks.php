@@ -5,11 +5,12 @@
  *
  * Tasks:
  * - preflight <guest_email> <customer_login> <customer_email> <page_slug>: report the site and anything an earlier check left
- * - setup <guest_email> <customer_login> <customer_email> <page_slug>: create the fixtures and print KEY=VALUE state
+ * - setup <guest_email> <customer_login> <customer_email> <page_slug> <run_token>: create the fixtures and print KEY=VALUE state
  * - orders <guest_email>: list the guest orders billed to the marker email (fixture=yes: the check created it)
  * - order <order_id> <guest_email>: one of those orders as JSON (check.js reads it)
  * - cleanup <guest_email> <customer_login> <customer_email> <page_slug>
- *           [product_id total_sales stock stock_status admin_order_id admin_order_edit_lock]
+ *           [product_id total_sales stock stock_status admin_order_id admin_order_edit_lock
+ *            sessions_max_id mails_max_id lookup_max_id]
  *
  * Every deletion is keyed on the markers above (guest orders billed to the guest email, the user login and email,
  * the page slug) and on the compatcheck_ transient prefix the stub uses, never on an ID range. The page, the user and
@@ -17,7 +18,9 @@
  * and the user, the stub on every guest order created while it is installed): a page, a user or a guest order with a
  * marker slug, login or email but without the meta is the store's, so preflight stops on it, setup does not reuse it
  * and cleanup leaves it (and the rows keyed on its email) alone. setup also writes a run token in the
- * compatcheck_run_token option, which env.sh compares with state.env before cleanup changes anything.
+ * compatcheck_run_token option, which env.sh compares with state.env before cleanup changes anything, and
+ * records the highest ID of the session, mail log and customer lookup tables: cleanup takes only the newer
+ * rows that name a marker email, so a row that named one before the check stays.
  *
  * @package Payjp_For_WooCommerce
  * @license GPL-2.0-or-later
@@ -109,6 +112,27 @@ function compat_check_is_fixture_order( WC_Order $order ): bool {
 }
 
 /**
+ * The guest rows of the customer lookup table that hold the marker email. WooCommerce counts the
+ * check's guest orders on such a row (it finds guests by email), and deletes the row when cleanup
+ * deletes those orders and the row has none left, so a row there before the check would go with them.
+ *
+ * @param string $email Marker guest email.
+ * @return int[] Customer lookup IDs.
+ */
+function compat_check_guest_lookup_ids( string $email ): array {
+	global $wpdb;
+
+	$tables = compat_check_row_tables();
+	if ( ! isset( $tables['lookup'] ) ) {
+		return array();
+	}
+	$table = $tables['lookup'][0];
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from compat_check_row_tables().
+	$ids = $wpdb->get_col( $wpdb->prepare( "SELECT customer_id FROM {$table} WHERE user_id IS NULL AND email = %s ORDER BY customer_id", $email ) );
+	return array_map( 'intval', $ids );
+}
+
+/**
  * The guest orders billed to the marker email that the check did not create: the store's.
  *
  * @param string $email Marker guest email.
@@ -144,6 +168,47 @@ function compat_check_marker_users( string $login, array $emails ): array {
 		}
 	}
 	return $users;
+}
+
+/**
+ * The tables cleanup takes rows from by the marker emails, each with its auto-increment key: the
+ * WooCommerce sessions, and the WP Mail Logging and customer lookup tables when they exist.
+ *
+ * @return array<string, string[]> Name => array( table, ID column ).
+ */
+function compat_check_row_tables(): array {
+	global $wpdb;
+
+	$tables = array( 'sessions' => array( $wpdb->prefix . 'woocommerce_sessions', 'session_id' ) );
+	$extra  = array(
+		'mails'  => array( $wpdb->prefix . 'wpml_mails', 'mail_id' ),
+		'lookup' => array( $wpdb->prefix . 'wc_customer_lookup', 'customer_id' ),
+	);
+	foreach ( $extra as $name => $table ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- whether an optional table exists.
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table[0] ) ) === $table[0] ) {
+			$tables[ $name ] = $table;
+		}
+	}
+	return $tables;
+}
+
+/**
+ * The highest ID in each of those tables, taken by setup before it creates anything: a row the check
+ * writes gets a higher one.
+ *
+ * @return array<string, int>
+ */
+function compat_check_row_max_ids(): array {
+	global $wpdb;
+
+	$ids = array();
+	foreach ( compat_check_row_tables() as $name => $table ) {
+		list( $table_name, $column ) = $table;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table and column names from compat_check_row_tables().
+		$ids[ $name ] = (int) $wpdb->get_var( "SELECT COALESCE(MAX({$column}), 0) FROM {$table_name}" );
+	}
+	return $ids;
 }
 
 /**
@@ -227,6 +292,10 @@ function compat_check_preflight( array $args ): void {
 	foreach ( $store as $order_id ) {
 		$blockers[] = 'guest order #' . $order_id . ' is billed to ' . $guest_email . ' but was not created by this check; change its billing email by hand';
 	}
+	// Not told apart from a run's own row by its content, and setup would let WooCommerce delete it.
+	foreach ( compat_check_guest_lookup_ids( $guest_email ) as $lookup_id ) {
+		$blockers[] = 'customer lookup row #' . $lookup_id . ' is a guest with the email ' . $guest_email . ': WooCommerce would count the check\'s guest orders on it and delete it when cleanup deletes them; delete it or change its email by hand';
+	}
 	if ( false !== get_option( COMPAT_CHECK_RUN_OPTION ) ) {
 		$leftovers[] = 'run token (option ' . COMPAT_CHECK_RUN_OPTION . ')';
 	}
@@ -286,12 +355,17 @@ function compat_check_pick_product(): ?WC_Product {
 /**
  * Create the fixtures and print the state env.sh stores.
  *
- * @param string[] $args Guest email, customer login, customer email, page slug.
+ * @param string[] $args Guest email, customer login, customer email, page slug, run token.
  */
 function compat_check_setup( array $args ): void {
-	list( $guest_email, $customer_login, $customer_email, $page_slug ) = array_pad( $args, 4, '' );
+	list( $guest_email, $customer_login, $customer_email, $page_slug, $token ) = array_pad( $args, 5, '' );
 	if ( '' === $guest_email || '' === $customer_login || '' === $customer_email || '' === $page_slug ) {
-		WP_CLI::error( 'setup needs <guest_email> <customer_login> <customer_email> <page_slug>.' );
+		WP_CLI::error( 'setup needs <guest_email> <customer_login> <customer_email> <page_slug> <run_token>.' );
+	}
+	// env.sh makes the token, so it knows whose it is when this setup fails: a setup that lost a race
+	// for the option must not clean up the run that holds it.
+	if ( 1 !== preg_match( '/^[0-9a-f]{32}$/', $token ) ) {
+		WP_CLI::error( 'The run token must be 32 lowercase hex characters.' );
 	}
 
 	$product = compat_check_pick_product();
@@ -313,6 +387,10 @@ function compat_check_setup( array $args ): void {
 	if ( $store_orders ) {
 		WP_CLI::error( 'A guest order billed to ' . $guest_email . ' exists that this check did not create (#' . implode( ', #', $store_orders ) . '). Run env.sh preflight.' );
 	}
+	$lookup_ids = compat_check_guest_lookup_ids( $guest_email );
+	if ( $lookup_ids ) {
+		WP_CLI::error( 'A customer lookup row for a guest with the email ' . $guest_email . ' exists (#' . implode( ', #', $lookup_ids ) . '). Run env.sh preflight.' );
+	}
 	if ( false !== get_option( COMPAT_CHECK_RUN_OPTION ) ) {
 		WP_CLI::error( 'The option ' . COMPAT_CHECK_RUN_OPTION . ' exists: an earlier check was not cleaned up. Run env.sh preflight.' );
 	}
@@ -320,10 +398,11 @@ function compat_check_setup( array $args ): void {
 	// The database's half of the run token; state.env keeps the other. env.sh compares them before cleanup
 	// changes anything, so a state.env from before wp-env was cleaned or recreated (the same container name,
 	// another database) cannot restore a product or an order there by its stale IDs.
-	$token = bin2hex( random_bytes( 16 ) );
 	if ( ! add_option( COMPAT_CHECK_RUN_OPTION, $token, '', false ) || get_option( COMPAT_CHECK_RUN_OPTION ) !== $token ) {
 		WP_CLI::error( 'Could not write the run token (option ' . COMPAT_CHECK_RUN_OPTION . ').' );
 	}
+	// Before anything is created: the rows the check writes (the customer's lookup row included) come after.
+	$max_ids = compat_check_row_max_ids();
 
 	// The meta goes in with the insert, so there is no moment when the page or the user exists without it.
 	$page_id = wp_insert_post(
@@ -388,6 +467,9 @@ function compat_check_setup( array $args ): void {
 	}
 
 	compat_check_out( 'RUN_TOKEN=' . $token );
+	compat_check_out( 'SESSIONS_MAX_ID=' . $max_ids['sessions'] );
+	compat_check_out( 'MAILS_MAX_ID=' . ( $max_ids['mails'] ?? '' ) );
+	compat_check_out( 'LOOKUP_MAX_ID=' . ( $max_ids['lookup'] ?? '' ) );
 	compat_check_out( 'PRODUCT_ID=' . $product->get_id() );
 	compat_check_out( 'PRODUCT_TOTAL_SALES=' . (int) $product->get_total_sales( 'edit' ) );
 	compat_check_out( 'PRODUCT_STOCK=' . ( $product->managing_stock() ? (int) $product->get_stock_quantity( 'edit' ) : '' ) );
@@ -495,12 +577,18 @@ function compat_check_order( array $args ): void {
  *
  * @param string[] $args Guest email, customer login, customer email, page slug, then optionally
  *                       product ID, total sales, stock, stock status, admin order ID and its
- *                       _edit_lock, recorded by setup.
+ *                       _edit_lock, and the highest session, mail log and customer lookup IDs,
+ *                       recorded by setup.
  */
 function compat_check_cleanup( array $args ): void {
 	global $wpdb;
 
-	list( $guest_email, $customer_login, $customer_email, $page_slug, $product_id, $total_sales, $stock, $stock_status, $admin_order_id, $edit_lock ) = array_pad( $args, 10, '' );
+	list( $guest_email, $customer_login, $customer_email, $page_slug, $product_id, $total_sales, $stock, $stock_status, $admin_order_id, $edit_lock, $sessions_max, $mails_max, $lookup_max ) = array_pad( $args, 13, '' );
+	$row_baseline = array(
+		'sessions' => $sessions_max,
+		'mails'    => $mails_max,
+		'lookup'   => $lookup_max,
+	);
 	if ( '' === $guest_email || '' === $customer_login || '' === $customer_email || '' === $page_slug ) {
 		WP_CLI::error( 'cleanup needs <guest_email> <customer_login> <customer_email> <page_slug>.' );
 	}
@@ -563,41 +651,39 @@ function compat_check_cleanup( array $args ): void {
 	);
 	compat_check_out( 'deleted transient rows: ' . (int) $transients );
 
-	$mails    = $wpdb->prefix . 'wpml_mails';
-	$has_mail = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $mails ) ) === $mails;
-	$lookup   = $wpdb->prefix . 'wc_customer_lookup';
-	$has_look = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $lookup ) ) === $lookup;
-	$counts   = array(
-		'sessions' => 0,
-		'mails'    => 0,
-		'lookup'   => 0,
+	// Only the rows written since setup took the highest IDs: a row that named a marker email before the
+	// check is not told apart from the check's by its content, so it stays. Without those IDs (cleanup by
+	// the markers only) none of these rows go.
+	$labels = array(
+		'sessions' => 'WooCommerce session rows',
+		'mails'    => 'mail log rows',
+		'lookup'   => 'customer lookup rows',
 	);
-	foreach ( $emails as $email ) {
-		$like = '%' . $wpdb->esc_like( $email ) . '%';
-		// The browser sessions of the check: their cart and customer data hold the marker emails.
-		$counts['sessions'] += (int) $wpdb->query(
-			$wpdb->prepare( "DELETE FROM {$wpdb->prefix}woocommerce_sessions WHERE session_value LIKE %s", $like )
-		);
-		// WP Mail Logging (in .wp-env.json) logs the order emails; only the check's orders name the marker emails.
-		if ( $has_mail ) {
-			$counts['mails'] += (int) $wpdb->query(
-				$wpdb->prepare( "DELETE FROM {$mails} WHERE receiver LIKE %s OR message LIKE %s", $like, $like ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
-			);
+	foreach ( compat_check_row_tables() as $name => $table ) {
+		list( $table_name, $column ) = $table;
+		$after                       = (string) ( $row_baseline[ $name ] ?? '' );
+		if ( ! ctype_digit( $after ) ) {
+			WP_CLI::warning( 'No highest ID from setup for ' . $table_name . ': its rows that name a marker email are left alone.' );
+			continue;
 		}
-		if ( $has_look ) {
-			$counts['lookup'] += (int) $wpdb->query(
-				$wpdb->prepare( "DELETE FROM {$lookup} WHERE email = %s", $email ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
-			);
+		$deleted = 0;
+		foreach ( $emails as $email ) {
+			$like = '%' . $wpdb->esc_like( $email ) . '%';
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table and column names from compat_check_row_tables().
+			if ( 'sessions' === $name ) {
+				// The browser sessions of the check: their cart and customer data hold the marker emails.
+				$deleted += (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$table_name} WHERE {$column} > %d AND session_value LIKE %s", (int) $after, $like ) );
+			} elseif ( 'mails' === $name ) {
+				// WP Mail Logging (in .wp-env.json) logs the order emails.
+				$deleted += (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$table_name} WHERE {$column} > %d AND ( receiver LIKE %s OR message LIKE %s )", (int) $after, $like, $like ) );
+			} else {
+				$deleted += (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$table_name} WHERE {$column} > %d AND email = %s", (int) $after, $email ) );
+			}
+			// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		}
+		compat_check_out( 'deleted ' . $labels[ $name ] . ': ' . $deleted );
 	}
 	// phpcs:enable WordPress.DB.DirectDatabaseQuery
-	compat_check_out( 'deleted WooCommerce session rows: ' . $counts['sessions'] );
-	if ( $has_mail ) {
-		compat_check_out( 'deleted mail log rows: ' . $counts['mails'] );
-	}
-	if ( $has_look ) {
-		compat_check_out( 'deleted customer lookup rows: ' . $counts['lookup'] );
-	}
 
 	$product = '' !== $product_id ? wc_get_product( (int) $product_id ) : null;
 	if ( $product instanceof WC_Product ) {

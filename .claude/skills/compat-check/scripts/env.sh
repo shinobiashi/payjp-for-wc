@@ -101,7 +101,7 @@ urldecode() {
 # state.env is data, never sourced: its values come from the site (home URL, log paths,
 # order meta), and a value such as $(...) would run on this machine. Only the keys below
 # are read, each checked against what it may hold, and the markers must equal the constants.
-STATE_KEYS="CLI_CONTAINER RUN_TOKEN BASE_URL DEBUG_LOG DEBUG_LOG_LINES WC_LOG_DIR STARTED_AT PRODUCT_ID PRODUCT_TOTAL_SALES PRODUCT_STOCK PRODUCT_STOCK_STATUS PAGE_ID CUSTOMER_ID ADMIN_ORDER_ID ADMIN_ORDER_EDIT_LOCK"
+STATE_KEYS="CLI_CONTAINER RUN_TOKEN BASE_URL DEBUG_LOG DEBUG_LOG_LINES WC_LOG_DIR STARTED_AT PRODUCT_ID PRODUCT_TOTAL_SALES PRODUCT_STOCK PRODUCT_STOCK_STATUS PAGE_ID CUSTOMER_ID ADMIN_ORDER_ID ADMIN_ORDER_EDIT_LOCK SESSIONS_MAX_ID MAILS_MAX_ID LOOKUP_MAX_ID"
 STATE_MARKERS="GUEST_EMAIL CUSTOMER_LOGIN CUSTOMER_EMAIL PAGE_SLUG"
 
 state_value_ok() {
@@ -111,8 +111,8 @@ state_value_ok() {
 		RUN_TOKEN) [[ "$value" =~ ^[0-9a-f]{32}$ ]] ;;
 		BASE_URL) [[ "$value" =~ ^https?://[A-Za-z0-9.:/_-]+$ ]] ;;
 		DEBUG_LOG | WC_LOG_DIR) [[ "$value" =~ ^(/[A-Za-z0-9/._-]*)?$ ]] ;;
-		DEBUG_LOG_LINES | PRODUCT_ID | PRODUCT_TOTAL_SALES | PAGE_ID | CUSTOMER_ID) [[ "$value" =~ ^[0-9]+$ ]] ;;
-		ADMIN_ORDER_ID) [[ "$value" =~ ^[0-9]*$ ]] ;;
+		DEBUG_LOG_LINES | PRODUCT_ID | PRODUCT_TOTAL_SALES | PAGE_ID | CUSTOMER_ID | SESSIONS_MAX_ID) [[ "$value" =~ ^[0-9]+$ ]] ;;
+		ADMIN_ORDER_ID | MAILS_MAX_ID | LOOKUP_MAX_ID) [[ "$value" =~ ^[0-9]*$ ]] ;;
 		PRODUCT_STOCK) [[ "$value" =~ ^(-?[0-9]+(\.[0-9]+)?)?$ ]] ;;
 		PRODUCT_STOCK_STATUS) [[ "$value" =~ ^[a-z_-]*$ ]] ;;
 		ADMIN_ORDER_EDIT_LOCK) [[ "$value" =~ ^([0-9]+:[0-9]+)?$ ]] ;;
@@ -286,8 +286,17 @@ preflight() {
 }
 
 setup_failed() {
-	echo "setup failed; cleaning up" >&2
 	rm -f "$STATE_NEW"
+	# Two setups can pass preflight together; the one that did not write the run token must not clean
+	# up by the markers: they would take the other run's stub and fixtures while it uses them.
+	local site_token
+	site_token="$(wpc option get "$RUN_OPTION" 2> /dev/null)" || site_token=""
+	if [ -n "$site_token" ] && [ "$site_token" != "${SETUP_TOKEN:-}" ]; then
+		echo "setup failed; another check holds this site (the $RUN_OPTION option is not this setup's), so nothing is cleaned up" >&2
+		rm -f "$BASELINE_LOGS"
+		return 0
+	fi
+	echo "setup failed; cleaning up" >&2
 	cleanup || true
 }
 
@@ -302,10 +311,14 @@ setup() {
 	# Taken before anything changes, so cleanup removes only the logs this check writes.
 	wc_log_sizes "$log_dir" > "$BASELINE_LOGS"
 
+	# Made here, not in wp-tasks.php, so setup_failed knows whether the token in the database is this setup's.
+	SETUP_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+	[[ "$SETUP_TOKEN" =~ ^[0-9a-f]{32}$ ]] || die "could not make a run token."
+
 	# EXIT, not ERR: it runs once however setup stops (die, or a failing command in a function).
 	SETTING_UP=1
 	trap setup_failed EXIT
-	out="$(tasks setup "$GUEST_EMAIL" "$CUSTOMER_LOGIN" "$CUSTOMER_EMAIL" "$PAGE_SLUG")"
+	out="$(tasks setup "$GUEST_EMAIL" "$CUSTOMER_LOGIN" "$CUSTOMER_EMAIL" "$PAGE_SLUG" "$SETUP_TOKEN")"
 
 	{
 		echo "CLI_CONTAINER=$CLI"
@@ -425,7 +438,7 @@ cleanup() {
 	# The stub goes first: left behind, it makes the site fake PAY.JP payments.
 	remove_stub
 
-	local product_id="" total_sales="" stock="" stock_status="" admin_order="" edit_lock=""
+	local product_id="" total_sales="" stock="" stock_status="" admin_order="" edit_lock="" sessions_max="" mails_max="" lookup_max=""
 	if [ -f "$STATE" ] && read_state; then
 		# shellcheck disable=SC2153 # read_state sets the STATE_KEYS variables (printf -v)
 		product_id="$PRODUCT_ID"
@@ -434,10 +447,13 @@ cleanup() {
 		stock_status="$PRODUCT_STOCK_STATUS"
 		admin_order="$ADMIN_ORDER_ID"
 		edit_lock="$ADMIN_ORDER_EDIT_LOCK"
+		sessions_max="$SESSIONS_MAX_ID"
+		mails_max="$MAILS_MAX_ID"
+		lookup_max="$LOOKUP_MAX_ID"
 	else
-		echo "no usable $STATE: cleaning up by markers only; the product counters and the admin order's edit lock are not restored"
+		echo "no usable $STATE: cleaning up by markers only; the product counters and the admin order's edit lock are not restored, and the session, mail log and customer lookup rows are left alone"
 	fi
-	tasks cleanup "$GUEST_EMAIL" "$CUSTOMER_LOGIN" "$CUSTOMER_EMAIL" "$PAGE_SLUG" "$product_id" "$total_sales" "$stock" "$stock_status" "$admin_order" "$edit_lock"
+	tasks cleanup "$GUEST_EMAIL" "$CUSTOMER_LOGIN" "$CUSTOMER_EMAIL" "$PAGE_SLUG" "$product_id" "$total_sales" "$stock" "$stock_status" "$admin_order" "$edit_lock" "$sessions_max" "$mails_max" "$lookup_max"
 
 	local log_path="${DEBUG_LOG:-}" log_dir="${WC_LOG_DIR:-}"
 	[ -n "$log_path" ] || log_path="$(debug_log_path)" || log_path=""

@@ -152,9 +152,11 @@ add_action(
 
 // Tag the guest orders created while the stub is installed, before their first save writes them
 // (the ID is still 0), so the meta is there from the start. A later save does not tag: re-saving an
-// order the store already had leaves it the store's. Every guest order, whatever its email, because
-// the block checkout writes its draft before the billing email is set; cleanup also wants the marker
-// email. Not tied to the expiry above: an order placed late is still the check's to clean up.
+// order the store already had leaves it the store's. Every guest order, whatever its email: the first
+// save can come before the email is set (wc_create_order() saves the order before its caller sets the
+// billing email), and cleanup also wants the marker email. A tagged order whose email never becomes the
+// marker is not found by cleanup (docs/review-backlog.md G1-17). Not tied to the expiry above: an
+// order placed late is still the check's to clean up.
 add_action(
 	'woocommerce_before_order_object_save',
 	static function ( $order ) {

@@ -6,16 +6,18 @@
  * Tasks:
  * - preflight <guest_email> <customer_login> <customer_email> <page_slug>: report the site and anything an earlier check left
  * - setup <guest_email> <customer_login> <customer_email> <page_slug>: create the fixtures and print KEY=VALUE state
- * - orders <guest_email>: list the orders the check created
+ * - orders <guest_email>: list the guest orders billed to the marker email (fixture=yes: the check created it)
  * - order <order_id> <guest_email>: one of those orders as JSON (check.js reads it)
  * - cleanup <guest_email> <customer_login> <customer_email> <page_slug>
  *           [product_id total_sales stock stock_status admin_order_id admin_order_edit_lock]
  *
  * Every deletion is keyed on the markers above (guest orders billed to the guest email, the user login and email,
- * the page slug) and on the compatcheck_ transient prefix the stub uses, never on an ID range. The page and the user
- * also carry the _compat_check_fixture meta from the moment setup creates them: a page or a user with a marker slug,
- * login or email but without the meta is the store's, so preflight stops on it, setup does not reuse it and cleanup
- * leaves it (and the rows keyed on its email) alone.
+ * the page slug) and on the compatcheck_ transient prefix the stub uses, never on an ID range. The page, the user and
+ * the orders also carry the _compat_check_fixture meta from the moment they are created (setup writes it on the page
+ * and the user, the stub on every guest order created while it is installed): a page, a user or a guest order with a
+ * marker slug, login or email but without the meta is the store's, so preflight stops on it, setup does not reuse it
+ * and cleanup leaves it (and the rows keyed on its email) alone. setup also writes a run token in the
+ * compatcheck_run_token option, which env.sh compares with state.env before cleanup changes anything.
  *
  * @package Payjp_For_WooCommerce
  * @license GPL-2.0-or-later
@@ -25,6 +27,7 @@ defined( 'ABSPATH' ) || exit;
 defined( 'WP_CLI' ) || exit;
 
 defined( 'COMPAT_CHECK_FIXTURE_META' ) || define( 'COMPAT_CHECK_FIXTURE_META', '_compat_check_fixture' );
+defined( 'COMPAT_CHECK_RUN_OPTION' ) || define( 'COMPAT_CHECK_RUN_OPTION', 'compatcheck_run_token' );
 
 /**
  * Print one line to the WP-CLI output.
@@ -95,6 +98,34 @@ function compat_check_is_fixture( string $type, int $id ): bool {
 }
 
 /**
+ * Whether the check created this order: the stub writes the meta before an order is first saved,
+ * while the stub is installed. Read through the order, so it works with HPOS.
+ *
+ * @param WC_Order $order Order.
+ * @return bool
+ */
+function compat_check_is_fixture_order( WC_Order $order ): bool {
+	return '1' === (string) $order->get_meta( COMPAT_CHECK_FIXTURE_META );
+}
+
+/**
+ * The guest orders billed to the marker email that the check did not create: the store's.
+ *
+ * @param string $email Marker guest email.
+ * @return int[]
+ */
+function compat_check_store_order_ids( string $email ): array {
+	$ids = array();
+	foreach ( compat_check_order_ids( $email ) as $id ) {
+		$order = wc_get_order( $id );
+		if ( $order instanceof WC_Order && ! compat_check_is_fixture_order( $order ) ) {
+			$ids[] = $id;
+		}
+	}
+	return $ids;
+}
+
+/**
  * The users that hold the marker login or one of the marker emails.
  *
  * @param string   $login  Marker customer login.
@@ -131,7 +162,7 @@ function compat_check_gateway_state( string $id ): string {
 
 /**
  * Report the site, and stop when it cannot run the check, an earlier check left something behind, or
- * the store has a page or a user that a marker would pick.
+ * the store has a page, a user or a guest order that a marker would pick.
  *
  * @param string[] $args Guest email, customer login, customer email, page slug.
  */
@@ -188,9 +219,16 @@ function compat_check_preflight( array $args ): void {
 	// Ours (the meta) go to LEFTOVERS, for cleanup. The store's go to BLOCKER: cleanup leaves them,
 	// so "run cleanup first" would never clear them, and setup must not take them over.
 	$leftovers = array();
-	$orders    = compat_check_order_ids( $guest_email );
+	$store     = compat_check_store_order_ids( $guest_email );
+	$orders    = array_values( array_diff( compat_check_order_ids( $guest_email ), $store ) );
 	if ( $orders ) {
 		$leftovers[] = 'orders ' . implode( ',', $orders );
+	}
+	foreach ( $store as $order_id ) {
+		$blockers[] = 'guest order #' . $order_id . ' is billed to ' . $guest_email . ' but was not created by this check; change its billing email by hand';
+	}
+	if ( false !== get_option( COMPAT_CHECK_RUN_OPTION ) ) {
+		$leftovers[] = 'run token (option ' . COMPAT_CHECK_RUN_OPTION . ')';
 	}
 	foreach ( compat_check_marker_users( $customer_login, array( $customer_email, $guest_email ) ) as $user ) {
 		if ( compat_check_is_fixture( 'user', $user->ID ) ) {
@@ -271,6 +309,21 @@ function compat_check_setup( array $args ): void {
 	if ( $users ) {
 		WP_CLI::error( 'A user with the login ' . $customer_login . ' or a marker email exists (#' . implode( ', #', array_keys( $users ) ) . '). Run env.sh preflight.' );
 	}
+	$store_orders = compat_check_store_order_ids( $guest_email );
+	if ( $store_orders ) {
+		WP_CLI::error( 'A guest order billed to ' . $guest_email . ' exists that this check did not create (#' . implode( ', #', $store_orders ) . '). Run env.sh preflight.' );
+	}
+	if ( false !== get_option( COMPAT_CHECK_RUN_OPTION ) ) {
+		WP_CLI::error( 'The option ' . COMPAT_CHECK_RUN_OPTION . ' exists: an earlier check was not cleaned up. Run env.sh preflight.' );
+	}
+
+	// The database's half of the run token; state.env keeps the other. env.sh compares them before cleanup
+	// changes anything, so a state.env from before wp-env was cleaned or recreated (the same container name,
+	// another database) cannot restore a product or an order there by its stale IDs.
+	$token = bin2hex( random_bytes( 16 ) );
+	if ( ! add_option( COMPAT_CHECK_RUN_OPTION, $token, '', false ) || get_option( COMPAT_CHECK_RUN_OPTION ) !== $token ) {
+		WP_CLI::error( 'Could not write the run token (option ' . COMPAT_CHECK_RUN_OPTION . ').' );
+	}
 
 	// The meta goes in with the insert, so there is no moment when the page or the user exists without it.
 	$page_id = wp_insert_post(
@@ -334,6 +387,7 @@ function compat_check_setup( array $args ): void {
 		}
 	}
 
+	compat_check_out( 'RUN_TOKEN=' . $token );
 	compat_check_out( 'PRODUCT_ID=' . $product->get_id() );
 	compat_check_out( 'PRODUCT_TOTAL_SALES=' . (int) $product->get_total_sales( 'edit' ) );
 	compat_check_out( 'PRODUCT_STOCK=' . ( $product->managing_stock() ? (int) $product->get_stock_quantity( 'edit' ) : '' ) );
@@ -382,8 +436,9 @@ function compat_check_orders( array $args ): void {
 		) : 0;
 		compat_check_out(
 			sprintf(
-				'#%d status=%s method=%s total=%s paid=%s txn=%s polls=%d payjp_meta=[%s]',
+				'#%d fixture=%s status=%s method=%s total=%s paid=%s txn=%s polls=%d payjp_meta=[%s]',
 				$id,
+				compat_check_is_fixture_order( $order ) ? 'yes' : 'no',
 				$order->get_status(),
 				$order->get_payment_method(),
 				$order->get_total(),
@@ -407,8 +462,12 @@ function compat_check_orders( array $args ): void {
 function compat_check_order( array $args ): void {
 	list( $id, $email ) = array_pad( $args, 2, '' );
 	$order              = wc_get_order( (int) $id );
-	if ( ! $order instanceof WC_Order || '' === $email || $email !== $order->get_billing_email() ) {
+	if ( ! $order instanceof WC_Order || '' === $email || $email !== $order->get_billing_email() || 0 !== $order->get_customer_id() ) {
 		WP_CLI::error( 'Order ' . $id . ' is not one the check created.' );
+	}
+	if ( ! compat_check_is_fixture_order( $order ) ) {
+		// Said here, where check.js reports it: cleanup deletes only tagged orders, so this one would stay.
+		WP_CLI::error( 'Order ' . $id . ' has no ' . COMPAT_CHECK_FIXTURE_META . ' meta, so cleanup will leave it: the stub tags the orders created while it is installed.' );
 	}
 	$meta = array();
 	foreach ( $order->get_meta_data() as $item ) {
@@ -446,21 +505,27 @@ function compat_check_cleanup( array $args ): void {
 		WP_CLI::error( 'cleanup needs <guest_email> <customer_login> <customer_email> <page_slug>.' );
 	}
 
-	// A marker email that a user this check did not create holds is that user's: its orders, sessions,
+	// A marker email that a user or a guest order this check did not create holds is the store's: its sessions,
 	// mail log rows and customer lookup row are left alone. Checked before the fixture user goes.
-	$emails = array();
+	$store_orders = compat_check_store_order_ids( $guest_email );
+	$emails       = array();
 	foreach ( array( $guest_email, $customer_email ) as $email ) {
 		$owner = get_user_by( 'email', $email );
 		if ( $owner instanceof WP_User && ! compat_check_is_fixture( 'user', $owner->ID ) ) {
 			WP_CLI::warning( 'User #' . $owner->ID . ' was not created by this check but has ' . $email . '; the rows keyed on that email are left alone.' );
 			continue;
 		}
+		if ( $guest_email === $email && $store_orders ) {
+			WP_CLI::warning( 'Guest order #' . implode( ', #', $store_orders ) . ' is billed to ' . $email . ' but was not created by this check; it and the rows keyed on that email are left alone.' );
+			continue;
+		}
 		$emails[] = $email;
 	}
 
-	foreach ( in_array( $guest_email, $emails, true ) ? compat_check_order_ids( $guest_email ) : array() as $id ) {
+	// Only the orders the stub tagged: the meta, not the email, says the check created them.
+	foreach ( compat_check_order_ids( $guest_email ) as $id ) {
 		$order = wc_get_order( $id );
-		if ( ! $order instanceof WC_Order || $guest_email !== $order->get_billing_email() || 0 !== $order->get_customer_id() ) {
+		if ( ! $order instanceof WC_Order || $guest_email !== $order->get_billing_email() || 0 !== $order->get_customer_id() || ! compat_check_is_fixture_order( $order ) ) {
 			continue;
 		}
 		if ( function_exists( 'as_unschedule_all_actions' ) ) {
@@ -564,6 +629,10 @@ function compat_check_cleanup( array $args ): void {
 		}
 		$admin_order->save_meta_data();
 		compat_check_out( 'order #' . $admin_order->get_id() . ': restored _edit_lock' );
+	}
+
+	if ( delete_option( COMPAT_CHECK_RUN_OPTION ) ) {
+		compat_check_out( 'deleted the run token' );
 	}
 }
 

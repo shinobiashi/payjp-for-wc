@@ -17,6 +17,9 @@
  * - IDs: pfw_compatcheck_*, sfw_compatcheck_*, cus_compatcheck_*, pr_compatcheck_*
  * - transients: compatcheck_* (compatcheck_site_probe is the token below)
  * - debug.log lines: [compat-check-stub]
+ * - order meta: _compat_check_fixture = 1 on every guest order created while it is
+ *   installed (below); cleanup deletes a guest order billed to the marker email only
+ *   when it has this meta, so an order the store already had is never the check's
  *
  * It also proves to `env.sh` that the URL the browser and curl reach is this site:
  * env.sh writes a random token in the compatcheck_site_probe transient through the CLI
@@ -143,6 +146,20 @@ add_action(
 		$token = get_transient( 'compatcheck_site_probe' );
 		if ( is_string( $token ) && 1 === preg_match( '/^[0-9a-f]{32}$/', $token ) ) {
 			header( 'X-Compat-Check-Probe: ' . $token );
+		}
+	}
+);
+
+// Tag the guest orders created while the stub is installed, before their first save writes them
+// (the ID is still 0), so the meta is there from the start. A later save does not tag: re-saving an
+// order the store already had leaves it the store's. Every guest order, whatever its email, because
+// the block checkout writes its draft before the billing email is set; cleanup also wants the marker
+// email. Not tied to the expiry above: an order placed late is still the check's to clean up.
+add_action(
+	'woocommerce_before_order_object_save',
+	static function ( $order ) {
+		if ( $order instanceof WC_Order && 0 === $order->get_id() && 0 === $order->get_customer_id() ) {
+			$order->update_meta_data( '_compat_check_fixture', '1' );
 		}
 	}
 );

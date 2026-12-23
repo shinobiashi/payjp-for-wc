@@ -29,6 +29,7 @@ CUSTOMER_EMAIL="compat-check-user@example.invalid"
 PAGE_SLUG="compat-check-classic-checkout"
 STUB_TAG="[compat-check-stub]"
 PROBE_TRANSIENT="compatcheck_site_probe"
+RUN_OPTION="compatcheck_run_token" # wp-tasks.php COMPAT_CHECK_RUN_OPTION
 
 # Screenshots and the customer password go to COMPAT_RUN_DIR, so it must be outside the
 # repository: the repository is the plugin directory the dev site serves.
@@ -100,13 +101,14 @@ urldecode() {
 # state.env is data, never sourced: its values come from the site (home URL, log paths,
 # order meta), and a value such as $(...) would run on this machine. Only the keys below
 # are read, each checked against what it may hold, and the markers must equal the constants.
-STATE_KEYS="CLI_CONTAINER BASE_URL DEBUG_LOG DEBUG_LOG_LINES WC_LOG_DIR STARTED_AT PRODUCT_ID PRODUCT_TOTAL_SALES PRODUCT_STOCK PRODUCT_STOCK_STATUS PAGE_ID CUSTOMER_ID ADMIN_ORDER_ID ADMIN_ORDER_EDIT_LOCK"
+STATE_KEYS="CLI_CONTAINER RUN_TOKEN BASE_URL DEBUG_LOG DEBUG_LOG_LINES WC_LOG_DIR STARTED_AT PRODUCT_ID PRODUCT_TOTAL_SALES PRODUCT_STOCK PRODUCT_STOCK_STATUS PAGE_ID CUSTOMER_ID ADMIN_ORDER_ID ADMIN_ORDER_EDIT_LOCK"
 STATE_MARKERS="GUEST_EMAIL CUSTOMER_LOGIN CUSTOMER_EMAIL PAGE_SLUG"
 
 state_value_ok() {
 	local key="$1" value="$2"
 	case "$key" in
 		CLI_CONTAINER) [ "$value" = "$CLI" ] ;;
+		RUN_TOKEN) [[ "$value" =~ ^[0-9a-f]{32}$ ]] ;;
 		BASE_URL) [[ "$value" =~ ^https?://[A-Za-z0-9.:/_-]+$ ]] ;;
 		DEBUG_LOG | WC_LOG_DIR) [[ "$value" =~ ^(/[A-Za-z0-9/._-]*)?$ ]] ;;
 		DEBUG_LOG_LINES | PRODUCT_ID | PRODUCT_TOTAL_SALES | PAGE_ID | CUSTOMER_ID) [[ "$value" =~ ^[0-9]+$ ]] ;;
@@ -396,6 +398,18 @@ cleanup() {
 		recorded="$(sed -n 's/^CLI_CONTAINER=//p' "$STATE" | head -n 1)"
 		if [ "$recorded" != "$CLI" ]; then
 			die "$STATE was written for the CLI container ${recorded:-(none)}, not $CLI; nothing was changed. If it belongs to this site after all, move it out of $RUN_DIR and run cleanup again: it then goes by the markers only."
+		fi
+		# The same container name can front another database (wp-env clean, or destroy and start), where
+		# state.env's IDs name other products and orders. setup wrote the token in both places.
+		local token site_token
+		token="$(sed -n 's/^RUN_TOKEN=//p' "$STATE" | head -n 1)"
+		if [[ "$token" =~ ^[0-9a-f]{32}$ ]]; then
+			site_token="$(wpc option get "$RUN_OPTION" 2> /dev/null)" || site_token=""
+			if [ "$site_token" != "$token" ]; then
+				# The site's value is not printed: it comes from the database.
+				[ -n "$site_token" ] && site_token="another token" || site_token="missing"
+				die "$STATE was written for another database: the site's $RUN_OPTION option is $site_token, not the one in $STATE; nothing was changed. If wp-env was cleaned or recreated since setup, move it out of $RUN_DIR and run cleanup again: it then goes by the markers only."
+			fi
 		fi
 	fi
 

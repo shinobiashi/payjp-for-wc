@@ -398,8 +398,22 @@ function compat_check_setup( array $args ): void {
 	// The database's half of the run token; state.env keeps the other. env.sh compares them before cleanup
 	// changes anything, so a state.env from before wp-env was cleaned or recreated (the same container name,
 	// another database) cannot restore a product or an order there by its stale IDs.
-	if ( ! add_option( COMPAT_CHECK_RUN_OPTION, $token, '', false ) || get_option( COMPAT_CHECK_RUN_OPTION ) !== $token ) {
-		WP_CLI::error( 'Could not write the run token (option ' . COMPAT_CHECK_RUN_OPTION . ').' );
+	// Not add_option(): it upserts (INSERT ... ON DUPLICATE KEY UPDATE), so two setups that both passed the
+	// check above would both "write" the token, and each reads its own back from this process's cache. A
+	// plain INSERT fails on the existing key, so at most one setup gets the row; it is read back from the
+	// database. The token is what tells the runs apart, so only the setup that wrote it goes on.
+	global $wpdb;
+	// phpcs:disable WordPress.DB.DirectDatabaseQuery -- the insert must fail on an existing option, and the read skip the cache.
+	$suppressed = $wpdb->suppress_errors( true );
+	$inserted   = $wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')", COMPAT_CHECK_RUN_OPTION, $token ) );
+	$wpdb->suppress_errors( $suppressed );
+	$stored = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", COMPAT_CHECK_RUN_OPTION ) );
+	// phpcs:enable WordPress.DB.DirectDatabaseQuery
+	// The existence check above cached the option as missing.
+	wp_cache_delete( 'notoptions', 'options' );
+	wp_cache_delete( COMPAT_CHECK_RUN_OPTION, 'options' );
+	if ( 1 !== $inserted || $stored !== $token ) {
+		WP_CLI::error( 'Could not write the run token (option ' . COMPAT_CHECK_RUN_OPTION . '): another setup may have written it first.' );
 	}
 	// Before anything is created: the rows the check writes (the customer's lookup row included) come after.
 	$max_ids = compat_check_row_max_ids();

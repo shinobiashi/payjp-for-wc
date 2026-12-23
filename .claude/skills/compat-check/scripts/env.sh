@@ -450,6 +450,7 @@ cleanup() {
 	[ "${SETTING_UP:-0}" = 1 ] || [ ! -d "$SETUP_LOCK" ] || die "$SETUP_LOCK exists: a setup is running in $RUN_DIR; nothing was changed. If none is (it was killed), remove that directory and run cleanup again."
 	local markers_hint="move it out of $RUN_DIR and run cleanup again: it then goes by the markers only (and stops if the site holds a run token, unless you add --markers-only)."
 
+	local verified_token=""
 	# Before anything changes: state.env names the CLI container setup used, and another container
 	# is another wp-env, so nothing is touched there. The line is read as data, like the rest.
 	if [ -f "$STATE" ]; then
@@ -463,6 +464,8 @@ cleanup() {
 		token="$(sed -n 's/^RUN_TOKEN=//p' "$STATE" | head -n 1)"
 		if [[ "$token" =~ ^[0-9a-f]{32}$ ]]; then
 			verify_run_token "$token" "nothing was changed. If wp-env was cleaned or recreated since setup, $markers_hint"
+			# The site's token is this state.env's: an unreadable line further down does not make it another run's.
+			verified_token="$token"
 		fi
 	fi
 
@@ -472,10 +475,10 @@ cleanup() {
 	else
 		# The markers are the same for every run on this site, so by the markers alone this cleanup
 		# would take another check's stub and fixtures, and its run token. It goes ahead only when no
-		# run holds the site, the token is the failing setup's own, or the user said so.
+		# run holds the site, the token is the failing setup's own or this state.env's, or the user said so.
 		local site_token
 		site_token="$(site_run_token)" || die "could not read the $RUN_OPTION option; nothing was changed."
-		if [ -n "$site_token" ] && [ "$site_token" != "${SETUP_TOKEN:-}" ] && [ "$force_markers" = 0 ]; then
+		if [ -n "$site_token" ] && [ "$site_token" != "${SETUP_TOKEN:-}" ] && [ "$site_token" != "$verified_token" ] && [ "$force_markers" = 0 ]; then
 			die "no usable $STATE, and the site holds a run token ($RUN_OPTION) that this cleanup cannot match: another check may be using the site, and the markers would take its stub and fixtures. Nothing was changed. If no other check is running (its state.env was lost), run: env.sh cleanup --markers-only"
 		fi
 	fi

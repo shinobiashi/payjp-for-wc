@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-21T10:38:54+00:00\n"
+"POT-Creation-Date: 2026-12-24T12:11:12+00:00\n"
 "Project-Id-Version: PAY.JP for WooCommerce 1.0.3\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/payjp-for-wc\n"
 "X-Domain: payjp-for-wc\n"
@@ -244,64 +244,64 @@ msgid "PAY.JP: Payment could not be confirmed by status polling. The order is ag
 msgstr ""
 
 #. translators: %s: Current status of the renewal order, e.g. Cancelled.
-#: includes/gateways/payjp/class-payjp-subscriptions.php:118
+#: includes/gateways/payjp/class-payjp-subscriptions.php:125
 #, php-format
 msgid "PAY.JP: This renewal payment was not processed because the order status is %s. Only renewal orders that are pending, failed or on hold are processed, and orders in another status only when that status is in both the woocommerce_valid_order_statuses_for_payment and woocommerce_valid_order_statuses_for_payment_complete filters."
 msgstr ""
 
 #. translators: %s: Transaction ID of the payment, e.g. a PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-payjp-subscriptions.php:136
+#: includes/gateways/payjp/class-payjp-subscriptions.php:143
 #, php-format
 msgid "PAY.JP: This renewal payment was not processed because the order has already been paid (transaction ID: %s)."
 msgstr ""
 
 #. translators: %s: Currency code of the renewal order, e.g. USD.
-#: includes/gateways/payjp/class-payjp-subscriptions.php:155
+#: includes/gateways/payjp/class-payjp-subscriptions.php:162
 #, php-format
 msgid "PAY.JP: This renewal was not charged because PAY.JP supports only Japanese yen (JPY). The order currency is %s."
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:172
+#: includes/gateways/payjp/class-payjp-subscriptions.php:179
 msgid "PAY.JP: No subscription found for this renewal order."
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:184
+#: includes/gateways/payjp/class-payjp-subscriptions.php:191
 msgid "PAY.JP: No saved payment method found for this subscription. Please update the payment method."
 msgstr ""
 
 #. translators: %s: error message from PAY.JP
-#: includes/gateways/payjp/class-payjp-subscriptions.php:205
+#: includes/gateways/payjp/class-payjp-subscriptions.php:212
 #, php-format
 msgid "PAY.JP: The saved card for this subscription could not be used. If this happens again, ask the customer to update the payment method. Error: %s"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:221
+#: includes/gateways/payjp/class-payjp-subscriptions.php:228
 msgid "PAY.JP: The card for this subscription had not been saved to the customer's PAY.JP account. It was saved before this renewal was charged, and now appears in the customer's saved payment methods."
 msgstr ""
 
 #. translators: %s: error message from PAY.JP
-#: includes/gateways/payjp/class-payjp-subscriptions.php:251
+#: includes/gateways/payjp/class-payjp-subscriptions.php:258
 #, php-format
 msgid "PAY.JP: This renewal payment was not processed because another request for the same renewal charge is still in progress, and that request records the result on this order. Error: %s"
 msgstr ""
 
 #. translators: %s: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-payjp-subscriptions.php:286
+#: includes/gateways/payjp/class-payjp-subscriptions.php:293
 #, php-format
 msgid "PAY.JP: Another request for this renewal completed it with the same charge (Payment Flow ID: %s). The customer was not charged again."
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:325
+#: includes/gateways/payjp/class-payjp-subscriptions.php:332
 msgid "PAY.JP: Renewal payment failed or requires additional authentication."
 msgstr ""
 
 #. translators: 1: Subscription ID, 2: error message from WooCommerce Subscriptions
-#: includes/gateways/payjp/class-payjp-subscriptions.php:426
+#: includes/gateways/payjp/class-payjp-subscriptions.php:433
 #, php-format
 msgid "PAY.JP: WooCommerce Subscriptions could not record this failed renewal payment for subscription #%1$d. Error: %2$s"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-subscriptions.php:571
+#: includes/gateways/payjp/class-payjp-subscriptions.php:578
 msgid "Your card will be saved to your account so that subscription renewals can be charged automatically."
 msgstr ""
 
@@ -497,7 +497,7 @@ msgid "Immediate: the card is charged at checkout. Authorize only: funds are res
 msgstr ""
 
 #: includes/gateways/payjp/class-wc-gateway-payjp-card.php:147
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:691
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:748
 msgid "Pay now"
 msgstr ""
 
@@ -520,62 +520,63 @@ msgstr ""
 msgid "Unable to load the order for payment."
 msgstr ""
 
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:317
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:325
 msgid "The minimum order amount for PAY.JP card payments is ¥50."
 msgstr ""
 
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:339
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:416
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:347
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:424
 #: includes/gateways/payjp/class-wc-gateway-payjp-paypay.php:193
 msgid "PAY.JP returned an incomplete payment session. Please try again."
 msgstr ""
 
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:382
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:646
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:390
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:708
 msgid "Invalid payment token. Please try again."
 msgstr ""
 
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:446
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:454
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:643
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:369
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:410
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:428
 msgid "This order can no longer be paid."
 msgstr ""
 
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:473
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:481
 msgid "Payment failed. Please try a different card."
 msgstr ""
 
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:537
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:545
 msgid "JavaScript is required to add a payment method. Please enable JavaScript and try again."
 msgstr ""
 
 #. translators: PAY.JP capture success note shown in WooCommerce order admin.
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:578
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:586
 msgid "PAY.JP: Payment captured successfully."
 msgstr ""
 
 #. translators: %s: PAY.JP error message
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:584
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:592
 #, php-format
 msgid "PAY.JP: Payment capture failed — %s"
 msgstr ""
 
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:634
-msgid "Please select a saved card to update your subscription payment method."
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:700
+msgid "Please select a saved card for your subscription. To use a new card, first add it under Payment methods in My Account."
 msgstr ""
 
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:676
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:733
 #: includes/gateways/payjp/class-wc-gateway-payjp-paypay.php:312
 msgid "Payment session expired."
 msgstr ""
 
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:678
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:735
 #: includes/gateways/payjp/class-wc-gateway-payjp-paypay.php:314
 msgid "Return to checkout"
 msgstr ""
 
-#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:695
+#: includes/gateways/payjp/class-wc-gateway-payjp-card.php:752
 #: includes/gateways/payjp/class-wc-gateway-payjp-paypay.php:326
 msgid "Change payment method"
 msgstr ""

@@ -27,6 +27,20 @@ abstract class WC_Subscription extends WC_Order {
 }
 
 /**
+ * Stub for WC_Subscriptions_Change_Payment_Gateway. Set the flag to simulate a
+ * request for the "Change payment" page.
+ */
+class WC_Subscriptions_Change_Payment_Gateway {
+
+	/**
+	 * Whether the request is for the "Change payment" page.
+	 *
+	 * @var bool
+	 */
+	public static $is_request_to_change_payment = false;
+}
+
+/**
  * Stub for WC_Subscriptions_Cart. Set $contains_subscription to choose the answer.
  */
 class WC_Subscriptions_Cart {

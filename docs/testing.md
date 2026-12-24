@@ -93,12 +93,11 @@ WCS の入口から `wp eval-file` で動かす（#41・#47）。
 2. `.wp-env.override.json` の `plugins` に `.wp-env.json` の一覧を写し、WC の URL だけを展開先の絶対パスに替える
    （override は一覧を丸ごと置き換える。ディレクトリ名は `woocommerce` のままにする）。override が既にあれば WC の行だけを替える
 3. `npm run env:start` のあと、`wp plugin list` で WC のバージョンを確かめる
-4. テストキーがダミーなら、`pre_http_request` で `PAYJP_API_BASE` 宛ての応答を返す一時 mu-plugin を
-   `docker cp` で `wp-content/mu-plugins/` に置く。偽の client_secret では、payments.js が「引数が不正です」
-   「Widgets session not loaded」を出す（想定どおり）
-5. Store API で注文 → order-pay を表示 → `/?payjp-return=1&order_id=<ID>&key=<注文キー>` へアクセスし、
-   注文が `processing` になること、`wp-content/debug.log` に新しいエラーが無いことを確かめる
-6. テスト注文と mu-plugin を削除する。確かめた版をそのまま使うか元の固定に戻すかを決め、override の WC の行だけを替えて
+4. `compat-check` スキル（`.claude/skills/compat-check/`）で確かめる。PAY.JP の API はスキルのスタブ（mu-plugin）が答えるので、
+   テストキーはダミーでよい。管理画面、チェックアウトから戻り URL までの注文、出し直し、ショートコード、マイアカウント、
+   Webhook の 401、ログを見る。偽の client_secret では、payments.js が「引数が不正です」「Widgets session not loaded」を出す（想定どおり）
+5. スキルの `env.sh cleanup` で、スタブ・テスト注文・一時ページ・顧客を消し、商品の販売数と在庫を戻す
+6. 確かめた版をそのまま使うか元の固定に戻すかを決め、override の WC の行だけを替えて
    `npm run env:start` する（`.wp-env.json` の URL はベータ版を落とすことがあるので戻さない。override に WC 以外の差し替えがあれば消さない）
 
 - `localhost` が IPv6 で別のプロセスに届く環境では `curl -4` を使う。

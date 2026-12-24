@@ -172,7 +172,8 @@ npm run lint:css     # CSS lint
 12. **カード決済の確定経路は、どれも `Payjp_Token_Manager::after_card_payment()` を呼ぶ**: 最初に届いた
     経路だけが確定し他は `is_paid()` で止まるので、カード保存と定期購入へのカード記録は各経路で行う（#42 の教訓）
 13. **同時に走りうる PAY.JP の作成リクエストは Idempotency-Key で 1 つにする**（`Payjp_API::post()` の第 4 引数。
-    `add_user_meta( …, true )` は SELECT→INSERT で原子的でなく、排他に使えない。#42 の教訓）。PAY.JP は同じキーに初回の応答を
+    `add_user_meta( …, true )` は SELECT→INSERT、`add_option()` は存在の確認の後の `INSERT … ON DUPLICATE KEY UPDATE`（上書き）で、
+    どちらも原子的でなく、排他に使えない。#42・#67 の教訓）。PAY.JP は同じキーに初回の応答を
     最低 24 時間返し、拒否（402 など）も返し直すので、やり直しのある課金はキーに試行の単位を入れ、課金が終わった後に進める
     （答えが無かったときも進める。返金したフローも同じキーには `succeeded` で返るため。止めるのは 409 だけで、例外のコードが HTTP ステータス）。
     同じキーの 2 つ目は同じフローを受け取るので、確定済みかを先に見て返金しない（更新の課金の `_payjp_renewal_attempt`。#57 の教訓）

@@ -419,7 +419,7 @@ delete_option( 'woocommerce_payjp_paypay_settings' );
   - サブスクリプション親注文の `_payjp_customer_id` を取得 → `customer_id` + `confirm: true` で自動課金
   - 失敗時は `update_status('failed')` → WCS_Retry_Manager が自動的にリトライをスケジュール
 - [x] `WC_Gateway_Payjp_Card` の `supports` に全サブスクリプションケイパビリティを追加
-- [x] 支払い方法変更: 保存カード選択 → `process_subscription_method_change()` で $0 注文を処理 → `on_payment_method_updated()` で PM ID を更新
+- [x] 支払い方法変更: 保存カード選択 → `process_subscription_card_change()` で選んだカードの PM ID を記録（#75）
 - [x] Webhook `payment_flow.succeeded` / `payment_flow.payment_failed` → WCS が `payment_complete()` / `update_status('failed')` に自動フックしてサブスクリプションステータスを更新
 
 **完了条件:** 定期購入商品の初回購入・自動更新課金・支払い方法変更が正常に動作する。

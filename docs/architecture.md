@@ -507,3 +507,27 @@ Customer に attach されていないと、更新は失敗する（Customer が
 - **更新注文にもカードを記録する**: `store_payment_method_on_subscriptions()` は parent・
   switch・resubscribe・renewal の定期購入にカードを記録する。renewal の注文がここに来るのは、
   失敗した更新や早期更新を顧客がチェックアウトで支払ったときで、以後はそのカードで更新する
+
+### 顧客が選んだカードを定期購入に記録する（#75）
+
+WooCommerce Subscriptions（WCS）のマイアカウント「支払い方法の変更」は、$0 の注文を作らない。
+`process_payment()` に**定期購入そのもの**の ID を渡し、合計を 0 に見せる（9.4.1・9.5.1 で確認）。
+`wcs_order_contains_subscription()` は定期購入には偽を返すので、注文としての判定では見分けられない。
+
+- **定期購入が渡されたら課金しない**: `process_payment()` は金額を見る前に `instanceof WC_Subscription` で
+  分け、`process_subscription_card_change()` が選ばれた保存済みカードを記録する。PAY.JP へは何も
+  送らず、`payment_complete()` も呼ばない（WCS は変更の要求の外では、直近の注文を支払い済みにする）
+- **変更ページ以外から届いた定期購入は断る**: WC の支払いフォームと Store API は、WCS 9.5.0 より前は
+  定期購入を断らない。`WC_Subscriptions_Change_Payment_Gateway::$is_request_to_change_payment` で見分ける
+- **カードの持ち主**: `find_customer_card()` は、操作している人と定期購入の顧客が同じで、カードもその人の
+  ものであることを確かめる。更新は顧客の PAY.JP Customer で課金するので、他人のカードは使えない
+- **断るときは何も変えない**: WCS はゲートウェイを呼ぶ前に支払い方法を切り替え、「変更した」とメモを残す。
+  使えるカードが選ばれていなければ、`keep_payment_method_without_usable_card()` が
+  `woocommerce_subscriptions_update_payment_via_pay_shortcode` でその切り替えを止める。同じフィルターは
+  フォームの表示（「すべての定期購入に使う」の判定）にも使われるので、送信を処理する `wp_loaded` の間だけ働く
+- **フックだけでは選んだカードにならない**: `on_payment_method_updated()` はゲートウェイより先に呼ばれ、
+  記録済みのカードか既定のカードしか引けない。選んだカードを記録するのは `process_payment()`
+- **$0 の注文**（無料お試し・100% クーポン）: `process_free_subscription_order()` が、注文を確定する前に
+  選んだカードを定期購入に記録する。記録しないと、更新は顧客の既定のカードで課金する
+- **未対応**: 新しいカードの入力（#72）と、「すべての定期購入に使う」（`woocommerce_subscription_payment_meta`
+  が要る。#76）。後者はチェックが入っていても、変わるのは操作した定期購入だけ

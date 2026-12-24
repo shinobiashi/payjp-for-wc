@@ -671,6 +671,12 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 	 * @return array{result: string, redirect?: string}
 	 */
 	private function process_free_subscription_order( WC_Order $order, string $raw_token_id ): array {
+		// payment_complete() would also take a cancelled order (#22).
+		if ( ! Payjp_Settings::is_payable_status( $order ) ) {
+			wc_add_notice( esc_html__( 'This order can no longer be paid.', 'payjp-for-wc' ), 'error' );
+			return array( 'result' => 'failure' );
+		}
+
 		$token = $this->get_selected_subscription_card( $raw_token_id, (int) $order->get_customer_id() );
 		if ( ! $token ) {
 			return array( 'result' => 'failure' );

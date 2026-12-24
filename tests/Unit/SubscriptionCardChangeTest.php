@@ -315,10 +315,11 @@ class SubscriptionCardChangeTest extends TestCase {
 	/**
 	 * A ¥0 order whose subscription records its meta in $this->meta.
 	 *
-	 * @param int $completions Expected calls of payment_complete().
+	 * @param int    $completions Expected calls of payment_complete().
+	 * @param string $status      Order status.
 	 * @return WC_Order&Mockery\MockInterface
 	 */
-	private function free_order( int $completions ) {
+	private function free_order( int $completions, string $status = 'pending' ) {
 		Functions\when( 'wcs_order_contains_subscription' )->justReturn( true );
 		Functions\when( 'wcs_get_subscriptions_for_order' )->justReturn( [ $this->subscription() ] );
 
@@ -327,6 +328,7 @@ class SubscriptionCardChangeTest extends TestCase {
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
 		$order->shouldReceive( 'get_total' )->andReturn( '0' );
+		$order->shouldReceive( 'has_status' )->andReturnUsing( static fn( $statuses ): bool => in_array( $status, (array) $statuses, true ) );
 		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_card' );
 		$order->shouldReceive( 'set_payment_method' );
 		$order->shouldReceive( 'set_payment_method_title' );
@@ -356,5 +358,17 @@ class SubscriptionCardChangeTest extends TestCase {
 
 		$this->assertSame( 'failure', $result['result'] );
 		$this->assertSame( [], $this->meta );
+	}
+
+	/**
+	 * WooCommerce's payment_complete() would move a cancelled order to processing.
+	 */
+	#[Test]
+	public function free_order_that_can_no_longer_be_paid_is_left_as_it_is(): void {
+		$result = $this->pay( $this->free_order( 0, 'cancelled' ), '22' );
+
+		$this->assertSame( 'failure', $result['result'] );
+		$this->assertSame( [], $this->meta );
+		$this->assertSame( [ 'This order can no longer be paid.' ], $this->notices );
 	}
 }

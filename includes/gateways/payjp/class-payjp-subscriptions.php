@@ -88,6 +88,20 @@ class Payjp_Subscriptions {
 			10,
 			3
 		);
+
+		add_filter(
+			'woocommerce_subscription_payment_meta',
+			array( self::class, 'add_payment_meta' ),
+			10,
+			2
+		);
+
+		add_action(
+			'woocommerce_subscription_validate_payment_meta_payjp_card',
+			array( self::class, 'validate_payment_meta' ),
+			10,
+			2
+		);
 	}
 
 	/**
@@ -747,6 +761,142 @@ class Payjp_Subscriptions {
 
 		$subscription->update_meta_data( '_payjp_payment_method_id', $pm_id );
 		$subscription->save();
+	}
+
+	/**
+	 * Tell WooCommerce Subscriptions which subscription meta holds the card.
+	 *
+	 * WooCommerce Subscriptions replaces the card itself when the customer deletes it,
+	 * chooses a new default card, or changes the card of all subscriptions at once. It
+	 * finds the meta key here; without it, the customer was told that the subscription
+	 * had been moved to another card while the meta kept the deleted one (#76).
+	 *
+	 * The value is the stored one, without the fallbacks of resolve_payment_method_id():
+	 * WooCommerce Subscriptions compares it with the card being replaced, and writes it
+	 * back when an administrator saves the subscription.
+	 *
+	 * @param mixed $payment_meta Payment meta by gateway ID, table and meta key.
+	 * @param mixed $subscription Subscription the meta is read from.
+	 * @return mixed
+	 */
+	public static function add_payment_meta( $payment_meta, $subscription ) {
+		if ( ! is_array( $payment_meta ) || ! $subscription instanceof WC_Subscription ) {
+			return $payment_meta;
+		}
+
+		$payment_meta['payjp_card'] = array(
+			'post_meta' => array(
+				'_payjp_payment_method_id' => array(
+					'value' => (string) $subscription->get_meta( '_payjp_payment_method_id' ),
+					'label' => __( 'PAY.JP saved card (PaymentMethod ID)', 'payjp-for-wc' ),
+				),
+			),
+		);
+
+		return $payment_meta;
+	}
+
+	/**
+	 * Check the card that WooCommerce Subscriptions is about to record on a subscription.
+	 *
+	 * Runs when an administrator saves the subscription, for REST API requests, and for
+	 * each subscription changed by "use for all of my current subscriptions". The first
+	 * two also run when nothing about the card was changed, and an exception then has side
+	 * effects: the edit screen skips the status change, and the REST API turns off automatic
+	 * renewals. The recorded card is therefore accepted as it is, even one that is not among
+	 * the customer's saved cards (it was not saved before 1.0.2).
+	 *
+	 * Nothing is sent to PAY.JP. The renewal checks the card there before it is charged:
+	 * see Payjp_Token_Manager::ensure_payment_method_attached().
+	 *
+	 * @param mixed           $payment_meta Payment meta by table and meta key.
+	 * @param WC_Subscription $subscription Subscription being changed. It still has its current gateway.
+	 * @throws RuntimeException If the subscription cannot renew with the card.
+	 */
+	public static function validate_payment_meta( $payment_meta, WC_Subscription $subscription ): void {
+		$pm_id = $payment_meta['post_meta']['_payjp_payment_method_id']['value'] ?? '';
+		if ( ! is_string( $pm_id ) ) {
+			throw new RuntimeException( esc_html__( 'The PAY.JP PaymentMethod ID must be a text value.', 'payjp-for-wc' ) );
+		}
+
+		$is_switch = 'payjp_card' !== $subscription->get_payment_method();
+		if ( ! $is_switch && (string) $subscription->get_meta( '_payjp_payment_method_id' ) === $pm_id ) {
+			return;
+		}
+
+		// Every renewal of such a subscription would fail: see handle_scheduled_payment().
+		if ( $is_switch && ! Payjp_Settings::is_supported_currency( $subscription->get_currency() ) ) {
+			throw new RuntimeException( esc_html__( 'PAY.JP supports only Japanese yen (JPY). Please choose another payment method.', 'payjp-for-wc' ) );
+		}
+
+		// Without a recorded card, the subscription renews with the customer's default card.
+		if ( '' === $pm_id ) {
+			return;
+		}
+
+		if ( ! self::is_saved_card( $pm_id, (int) $subscription->get_customer_id() ) ) {
+			throw new RuntimeException( esc_html__( 'The PAY.JP PaymentMethod ID is not one of the saved cards of the customer of this subscription.', 'payjp-for-wc' ) );
+		}
+	}
+
+	/**
+	 * Leave subscriptions PAY.JP cannot renew out of "use for all of my current subscriptions".
+	 *
+	 * WooCommerce Subscriptions first tells the current gateway that the subscription was
+	 * cancelled, and only then calls validate_payment_meta(). Refusing the currency there
+	 * is too late: a gateway that ends its agreement on that hook, such as PayPal Standard,
+	 * would no longer pay for a subscription that stays with it. Subscriptions that do not
+	 * support cancellation are skipped before that.
+	 *
+	 * Only added once the customer has changed the card of a subscription, for the rest of
+	 * that request: see WC_Gateway_Payjp_Card::process_subscription_card_change().
+	 *
+	 * @param mixed $supports     Whether the subscription's payment method supports the feature.
+	 * @param mixed $feature      Feature.
+	 * @param mixed $subscription Subscription.
+	 * @return mixed
+	 */
+	public static function leave_out_unsupported_currency( $supports, $feature, $subscription ) {
+		if ( 'subscription_cancellation' !== $feature || ! $subscription instanceof WC_Subscription || 'payjp_card' === $subscription->get_payment_method() ) {
+			return $supports;
+		}
+
+		return Payjp_Settings::is_supported_currency( $subscription->get_currency() ) ? $supports : false;
+	}
+
+	/**
+	 * Whether a PAY.JP PaymentMethod is one of a customer's saved cards.
+	 *
+	 * Unlike find_customer_card(), the current user can be somebody else, such as an
+	 * administrator who edits the subscription.
+	 *
+	 * @param string $pm_id       PAY.JP PaymentMethod ID.
+	 * @param int    $customer_id WordPress user ID.
+	 * @return bool
+	 */
+	private static function is_saved_card( string $pm_id, int $customer_id ): bool {
+		// WooCommerce reads a user ID of 0 as "any user".
+		if ( ! $customer_id ) {
+			return false;
+		}
+
+		// WC_Payment_Tokens::get_customer_tokens() stops at the "posts per page" setting.
+		$tokens = WC_Payment_Tokens::get_tokens(
+			array(
+				'user_id'    => $customer_id,
+				'gateway_id' => 'payjp_card',
+				'limit'      => PHP_INT_MAX,
+			)
+		);
+
+		foreach ( $tokens as $token ) {
+			// WooCommerce also returns tokens that have no gateway.
+			if ( 'payjp_card' === $token->get_gateway_id() && $token->get_token() === $pm_id ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

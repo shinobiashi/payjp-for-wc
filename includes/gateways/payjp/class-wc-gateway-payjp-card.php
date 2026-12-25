@@ -652,6 +652,9 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 
 		Payjp_Subscriptions::store_card_on_subscription( $subscription, $token->get_token(), $user_id );
 
+		// WooCommerce Subscriptions now changes the customer's other subscriptions, if asked to.
+		add_filter( 'woocommerce_subscription_payment_gateway_supports', array( Payjp_Subscriptions::class, 'leave_out_unsupported_currency' ), 20, 3 );
+
 		return array(
 			'result'   => 'success',
 			// WooCommerce Subscriptions filters this to the subscription's page.

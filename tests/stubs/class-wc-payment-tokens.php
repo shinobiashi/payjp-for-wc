@@ -54,6 +54,23 @@ class WC_Payment_Tokens {
 	}
 
 	/**
+	 * Tokens found like WooCommerce's data store does: a user ID of 0 means any user,
+	 * tokens without a gateway are included, and 10 tokens ("posts per page") are
+	 * returned when no limit is given.
+	 *
+	 * @param array<string, mixed> $args 'user_id', 'gateway_id' and 'limit'.
+	 * @return array<int, WC_Payment_Token>
+	 */
+	public static function get_tokens( $args ): array {
+		$found = array_filter(
+			array_merge( array_values( self::$customer_tokens ), self::$saved ),
+			static fn( WC_Payment_Token $token ): bool => ( empty( $args['user_id'] ) || $token->get_user_id() === $args['user_id'] )
+				&& ( empty( $args['gateway_id'] ) || in_array( $token->get_gateway_id(), array( $args['gateway_id'], '' ), true ) )
+		);
+		return array_slice( array_values( $found ), 0, $args['limit'] ?? 10 );
+	}
+
+	/**
 	 * @param int $token_id Token ID.
 	 * @return WC_Payment_Token|null
 	 */

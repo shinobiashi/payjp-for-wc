@@ -242,10 +242,11 @@ class GatewayCancelTest extends TestCase {
 		$this->expectNotToPerformAssertions();
 
 		$order = $this->make_order( 'payjp_card', 'pflw_paid' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed_pflw_paid' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'automatic' );
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_refund_processed_pyr_auto', '1' )->once();
-		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_cancel_refund_processed', 'pflw_paid' )->once();
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_cancel_refund_processed_pflw_paid', '1' )->once();
 		$order->shouldReceive( 'save' )->twice();
 		$order->shouldReceive( 'add_order_note' )->once();
 		Functions\when( 'wc_get_order' )->justReturn( $order );
@@ -276,7 +277,7 @@ class GatewayCancelTest extends TestCase {
 		$this->expectNotToPerformAssertions();
 
 		$order = $this->make_order( 'payjp_card', 'pflw_paid2' );
-		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed' )->andReturn( 'pflw_paid2' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed_pflw_paid2' )->andReturn( '1' );
 		$order->shouldNotReceive( 'add_order_note' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 
@@ -384,10 +385,11 @@ class GatewayCancelTest extends TestCase {
 		$this->expectNotToPerformAssertions();
 
 		$order = $this->make_order( 'payjp_card', 'pflw_race' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed_pflw_race' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'automatic' );
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_refund_processed_pyr_race', '1' )->once();
-		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_cancel_refund_processed', 'pflw_race' )->once();
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_cancel_refund_processed_pflw_race', '1' )->once();
 		$order->shouldReceive( 'save' )->twice();
 		$order->shouldReceive( 'add_order_note' )->twice();
 		Functions\when( 'wc_get_order' )->justReturn( $order );
@@ -441,7 +443,7 @@ class GatewayCancelTest extends TestCase {
 		$this->expectNotToPerformAssertions();
 
 		$order = $this->make_order( 'payjp_card', 'pflw_race2' );
-		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed' )->andReturn( 'pflw_race2' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed_pflw_race2' )->andReturn( '1' );
 		$order->shouldReceive( 'add_order_note' )->once();
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 
@@ -484,6 +486,7 @@ class GatewayCancelTest extends TestCase {
 		$this->expectNotToPerformAssertions();
 
 		$order = $this->make_order( 'payjp_card', 'pflw_race4' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed_pflw_race4' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'automatic' );
 		$order->shouldNotReceive( 'update_meta_data' );

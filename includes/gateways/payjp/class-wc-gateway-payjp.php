@@ -667,15 +667,18 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	 * @param int        $order_id   WooCommerce order ID.
 	 * @param float|null $amount     Refund amount; null triggers a full refund.
 	 * @param string     $note_label Gateway-specific label for the order note (e.g. "PAY.JP" or "PAY.JP PayPay").
+	 * @param string     $flow_id    PAY.JP Payment Flow ID to refund; empty for the order's current flow.
 	 * @return bool|\WP_Error True on success; WP_Error on failure.
 	 */
-	protected function do_refund( int $order_id, ?float $amount, string $note_label ): bool|\WP_Error {
+	protected function do_refund( int $order_id, ?float $amount, string $note_label, string $flow_id = '' ): bool|\WP_Error {
 		$order = wc_get_order( $order_id );
 		if ( ! $order ) {
 			return new \WP_Error( 'invalid_order', __( 'Order not found.', 'payjp-for-wc' ) );
 		}
 
-		$flow_id = (string) $order->get_meta( '_payjp_payment_flow_id' );
+		if ( '' === $flow_id ) {
+			$flow_id = (string) $order->get_meta( '_payjp_payment_flow_id' );
+		}
 		if ( ! $flow_id ) {
 			return new \WP_Error(
 				'no_flow_id',
@@ -939,9 +942,9 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	/**
 	 * Issue the cancellation-time automatic full refund for a captured (succeeded) flow.
 	 *
-	 * Guarded by the `_payjp_cancel_refund_processed` order meta, which holds the ID
-	 * of the refunded flow, so repeated cancellations (or the race fallback) never
-	 * refund one flow twice, and a later payment of the order is still refunded (#77).
+	 * Guarded by the `_payjp_cancel_refund_processed_{flow ID}` order meta, so repeated
+	 * cancellations (or the race fallback) never refund one flow twice, and a later
+	 * payment of the order is still refunded (#77).
 	 *
 	 * @param WC_Order $order      WooCommerce order object.
 	 * @param string   $flow_id    PAY.JP Payment Flow ID of the order.
@@ -974,7 +977,9 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			return;
 		}
 
-		$result = $this->do_refund( $order_id, null, $note_label );
+		// Refund the flow that was checked: do_refund() reads the order again, and its
+		// flow may have been replaced since.
+		$result = $this->do_refund( $order_id, null, $note_label, $flow_id );
 		if ( is_wp_error( $result ) ) {
 			$order->add_order_note(
 				sprintf(
@@ -988,7 +993,7 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 		} else {
 			// Persist the guard so a future cancellation of the same order does not
 			// trigger a second automatic refund of this flow.
-			$order->update_meta_data( '_payjp_cancel_refund_processed', $flow_id );
+			$order->update_meta_data( '_payjp_cancel_refund_processed_' . $flow_id, '1' );
 			$order->save();
 		}
 		// On success: do_refund() already adds "PAY.JP refund processed. Refund ID: xxx." order note.

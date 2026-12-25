@@ -144,8 +144,8 @@ npm run lint:css     # CSS lint
    注文メモ + 管理者メール（`Payjp_Admin_Notifier`）+ ログで可視化する（#23 の教訓）
 7. **cancel と決済確定のレース**: `cancel_payment_flow()` の cancel API 呼び出しが失敗したら、
    エラー種別を判定せず必ずフローを再取得する。`succeeded` に遷移していれば
-   `refund_succeeded_flow_on_cancel()`（`_payjp_cancel_refund_processed` ガード共有）で
-   自動返金へフォールバックする。ガードは注文単位でなく、返金したフロー ID で比べる（旧値 `'1'` は返金せずメモ。#77）。呼び出し元の注文メモ文言は、このガードで返金が
+   `refund_succeeded_flow_on_cancel()`（`_payjp_cancel_refund_processed_{flow_id}` ガード共有）で
+   自動返金へフォールバックする。ガードは注文単位でなくフローごと（1.0.3 までのフロー ID の無い目印は返金せずメモ。#77）。呼び出し元の注文メモ文言は、このガードで返金が
    スキップされうる分岐も正しく表現すること（#24 の教訓）
 8. **処理中フローの注文は自動キャンセルを保留し、ポーリングで確定する**:
    `Payjp_Pending_Payment_Monitor` が `_payjp_awaiting_webhook`（保留 30 分）で

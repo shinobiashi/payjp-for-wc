@@ -203,24 +203,25 @@ class Payjp_Settings {
 	/**
 	 * Whether cancelling the order already refunded this Payment Flow automatically.
 	 *
-	 * The order keeps the ID of the last flow refunded that way in
-	 * `_payjp_cancel_refund_processed`. An order can be paid again with a new flow
-	 * after it was cancelled and refunded, and that payment must be refunded too
-	 * (#77). Up to 1.0.3 the value was '1', which does not say which flow was
-	 * refunded; the caller must not treat it as either answer.
+	 * The order keeps one `_payjp_cancel_refund_processed_{flow ID}` for each flow
+	 * refunded that way. An order can be paid again with a new flow after it was
+	 * cancelled and refunded, and that payment must be refunded too (#77). Up to
+	 * 1.0.3 there was one `_payjp_cancel_refund_processed` for the whole order,
+	 * which does not say which flow was refunded; the caller must not treat it as
+	 * either answer.
 	 *
 	 * @param WC_Order $order   Order the payment is for.
 	 * @param string   $flow_id PAY.JP Payment Flow ID.
 	 * @return string One of the CANCEL_REFUND_* constants.
 	 */
 	public static function get_cancel_refund_state( WC_Order $order, string $flow_id ): string {
-		$refunded = (string) $order->get_meta( '_payjp_cancel_refund_processed' );
-
-		if ( '1' === $refunded ) {
-			return self::CANCEL_REFUND_UNKNOWN;
+		if ( '1' === (string) $order->get_meta( '_payjp_cancel_refund_processed_' . $flow_id ) ) {
+			return self::CANCEL_REFUND_DONE;
 		}
 
-		return '' !== $flow_id && $flow_id === $refunded ? self::CANCEL_REFUND_DONE : self::CANCEL_REFUND_NONE;
+		return '1' === (string) $order->get_meta( '_payjp_cancel_refund_processed' )
+			? self::CANCEL_REFUND_UNKNOWN
+			: self::CANCEL_REFUND_NONE;
 	}
 
 	/**

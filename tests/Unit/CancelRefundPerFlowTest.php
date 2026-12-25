@@ -4,7 +4,7 @@
  * late-webhook alerts (#23), are recorded per Payment Flow, not per order.
  *
  * An order can be cancelled and refunded, set back to pending, and paid again
- * with a new flow. Up to 1.0.3 the flags held '1', so the second payment was
+ * with a new flow. Up to 1.0.3 each flag was kept once per order, so the second payment was
  * neither refunded nor reported. The order mock here keeps its meta, so that a
  * test can run through both payments.
  *
@@ -29,8 +29,9 @@ use WC_Order;
 use WP_REST_Request;
 
 /**
- * Tests for the flags `_payjp_cancel_refund_processed`,
- * `_payjp_alerted_late_succeeded` and `_payjp_alerted_late_capturable`.
+ * Tests for the flags `_payjp_cancel_refund_processed_{flow ID}`,
+ * `_payjp_alerted_late_succeeded_{flow ID}` and `_payjp_alerted_late_capturable_{flow ID}`.
+ * Up to 1.0.3 they had no flow ID (the "old" flags below).
  */
 class CancelRefundPerFlowTest extends TestCase {
 
@@ -109,7 +110,7 @@ class CancelRefundPerFlowTest extends TestCase {
 		$card->cancel_order( 1 );
 
 		$this->assertSame( [ 'pfw_1' ], $this->refunded_flows() );
-		$this->assertSame( 'pfw_1', $this->meta[ self::REFUND_FLAG ] );
+		$this->assertSame( [ 'pfw_1' ], $this->flagged( self::REFUND_FLAG ) );
 		$this->assertSame( $notes, $this->notes, 'The second cancellation adds nothing.' );
 	}
 
@@ -124,7 +125,7 @@ class CancelRefundPerFlowTest extends TestCase {
 		$card->cancel_order( 1 );
 
 		$this->assertSame( [ 'pfw_1', 'pfw_2' ], $this->refunded_flows() );
-		$this->assertSame( 'pfw_2', $this->meta[ self::REFUND_FLAG ] );
+		$this->assertSame( [ 'pfw_1', 'pfw_2' ], $this->flagged( self::REFUND_FLAG ) );
 	}
 
 	/**
@@ -133,15 +134,30 @@ class CancelRefundPerFlowTest extends TestCase {
 	 */
 	#[Test]
 	public function a_failed_refund_of_the_second_flow_is_not_recorded(): void {
-		$order = $this->order( 'pfw_2', [ self::REFUND_FLAG => 'pfw_1' ] );
+		$order = $this->order( 'pfw_2', [ self::REFUND_FLAG . '_pfw_1' => '1' ] );
 		$api   = $this->api( [ 'succeeded' ], new RuntimeException( 'refund declined' ) );
 
 		$this->card( $order, $api )->cancel_order( 1 );
 
 		$this->assertSame( [ 'pfw_2' ], $this->refunded_flows() );
-		$this->assertSame( 'pfw_1', $this->meta[ self::REFUND_FLAG ] );
+		$this->assertSame( [ 'pfw_1' ], $this->flagged( self::REFUND_FLAG ) );
 		$this->assertCount( 1, $this->notes );
 		$this->assertStringContainsString( 'refund declined', $this->notes[0] );
+	}
+
+	/**
+	 * Another request can replace the order's flow while this cancellation asks
+	 * PAY.JP about it. The flow that was asked about is refunded and recorded.
+	 */
+	#[Test]
+	public function a_flow_replaced_during_the_cancellation_is_not_refunded_instead(): void {
+		$order = $this->order( 'pfw_1' );
+		$api   = $this->api( [ 'succeeded' ], null, false, fn() => $this->meta['_payjp_payment_flow_id'] = 'pfw_2' );
+
+		$this->card( $order, $api )->cancel_order( 1 );
+
+		$this->assertSame( [ 'pfw_1' ], $this->refunded_flows() );
+		$this->assertSame( [ 'pfw_1' ], $this->flagged( self::REFUND_FLAG ) );
 	}
 
 	/**
@@ -157,7 +173,7 @@ class CancelRefundPerFlowTest extends TestCase {
 		$this->assertSame( [], $this->posts );
 		$this->assertSame( '1', $this->meta[ self::REFUND_FLAG ] );
 		$this->assertCount( 1, $this->notes );
-		$this->assertStringContainsString( 'No automatic refund was issued', $this->notes[0] );
+		$this->assertStringStartsWith( 'PAY.JP: No automatic refund was issued', $this->notes[0] );
 		$this->assertStringContainsString( 'pfw_2', $this->notes[0] );
 	}
 
@@ -165,7 +181,7 @@ class CancelRefundPerFlowTest extends TestCase {
 	 * The payment completes while the order is being cancelled (#24). The note says
 	 * what is done with this flow, not with an earlier one.
 	 *
-	 * @param string   $flag     Value of the refund flag before the cancellation.
+	 * @param string   $flag     Refund flag set before the cancellation, or ''.
 	 * @param string[] $refunded Flows refunded by the cancellation.
 	 * @param string   $expected Text of the first note.
 	 * @param int      $count    Number of notes.
@@ -173,7 +189,7 @@ class CancelRefundPerFlowTest extends TestCase {
 	#[Test]
 	#[DataProvider( 'race_cases' )]
 	public function the_race_fallback_follows_the_flow( string $flag, array $refunded, string $expected, int $count ): void {
-		$order = $this->order( 'pfw_2', [ self::REFUND_FLAG => $flag ] );
+		$order = $this->order( 'pfw_2', [ $flag => '1' ] );
 		$api   = $this->api( [ 'processing', 'succeeded' ], null, true );
 
 		$this->card( $order, $api )->cancel_order( 1 );
@@ -189,9 +205,9 @@ class CancelRefundPerFlowTest extends TestCase {
 	public static function race_cases(): array {
 		return [
 			'no refund recorded'         => [ '', [ 'pfw_2' ], 'issuing an automatic refund instead', 2 ],
-			'an earlier flow refunded'   => [ 'pfw_1', [ 'pfw_2' ], 'issuing an automatic refund instead', 2 ],
-			'this flow already refunded' => [ 'pfw_2', [], 'already issued previously', 1 ],
-			'old flag, flow unknown'     => [ '1', [], 'No automatic refund was issued', 1 ],
+			'an earlier flow refunded'   => [ self::REFUND_FLAG . '_pfw_1', [ 'pfw_2' ], 'issuing an automatic refund instead', 2 ],
+			'this flow already refunded' => [ self::REFUND_FLAG . '_pfw_2', [], 'already issued previously', 1 ],
+			'old flag, flow unknown'     => [ self::REFUND_FLAG, [], 'No automatic refund was issued', 1 ],
 		];
 	}
 
@@ -201,55 +217,68 @@ class CancelRefundPerFlowTest extends TestCase {
 	 * A payment confirmed for a cancelled order is reported unless this very flow
 	 * was refunded by the cancellation, or was reported before.
 	 *
-	 * @param string $refund_flag Value of the refund flag.
-	 * @param string $alert_flag  Value of the alert flag.
-	 * @param bool   $alerts      Whether the webhook is reported.
+	 * @param string $flag   Flag set on the order, or ''.
+	 * @param bool   $alerts Whether the webhook is reported.
 	 */
 	#[Test]
 	#[DataProvider( 'late_succeeded_cases' )]
-	public function a_late_succeeded_webhook_is_reported_per_flow( string $refund_flag, string $alert_flag, bool $alerts ): void {
-		$this->order(
-			'pfw_2',
-			[
-				self::REFUND_FLAG    => $refund_flag,
-				self::SUCCEEDED_FLAG => $alert_flag,
-			]
-		);
+	public function a_late_succeeded_webhook_is_reported_per_flow( string $flag, bool $alerts ): void {
+		$this->order( 'pfw_2', [ $flag => '1' ] );
 
 		$this->webhook( 'payment_flow.succeeded', [ 'id' => 'pfw_2', 'status' => 'succeeded', 'amount' => 1000 ] );
 		$this->webhook( 'payment_flow.succeeded', [ 'id' => 'pfw_2', 'status' => 'succeeded', 'amount' => 1000 ] );
 
 		$this->assertSame( $alerts ? 1 : 0, $this->mails, 'A redelivery is not reported again.' );
 		$this->assertCount( $alerts ? 1 : 0, $this->notes );
-		$this->assertSame( $alerts ? 'pfw_2' : $alert_flag, $this->meta[ self::SUCCEEDED_FLAG ] );
 	}
 
 	/**
-	 * @return array<string, array{0: string, 1: string, 2: bool}>
+	 * @return array<string, array{0: string, 1: bool}>
 	 */
 	public static function late_succeeded_cases(): array {
 		return [
-			'nothing recorded'         => [ '', '', true ],
-			'this flow refunded'       => [ 'pfw_2', '', false ],
-			'an earlier flow refunded' => [ 'pfw_1', '', true ],
-			'old refund flag'          => [ '1', '', true ],
-			'this flow reported'       => [ '', 'pfw_2', false ],
-			'an earlier flow reported' => [ '', 'pfw_1', true ],
-			'old alert flag'           => [ '', '1', true ],
+			'nothing recorded'         => [ '', true ],
+			'this flow refunded'       => [ self::REFUND_FLAG . '_pfw_2', false ],
+			'an earlier flow refunded' => [ self::REFUND_FLAG . '_pfw_1', true ],
+			'old refund flag'          => [ self::REFUND_FLAG, true ],
+			'this flow reported'       => [ self::SUCCEEDED_FLAG . '_pfw_2', false ],
+			'an earlier flow reported' => [ self::SUCCEEDED_FLAG . '_pfw_1', true ],
+			'old alert flag'           => [ self::SUCCEEDED_FLAG, true ],
 		];
+	}
+
+	/**
+	 * The second flow is refunded before it completes the order, so the order
+	 * still has the first one as its transaction ID, and a redelivered webhook of
+	 * the first flow finds it. That flow was refunded too, so nothing is reported.
+	 */
+	#[Test]
+	public function a_webhook_of_an_earlier_refunded_flow_is_not_reported(): void {
+		$order = $this->order( 'pfw_1' );
+		$card  = $this->card( $order, $this->api( [ 'succeeded', 'succeeded' ] ) );
+		$card->cancel_order( 1 );
+		$this->meta['_payjp_payment_flow_id'] = 'pfw_2';
+		$card->cancel_order( 1 );
+		$notes = $this->notes;
+
+		$this->webhook( 'payment_flow.succeeded', [ 'id' => 'pfw_1', 'status' => 'succeeded' ] );
+		$this->webhook( 'payment_flow.succeeded', [ 'id' => 'pfw_2', 'status' => 'succeeded' ] );
+
+		$this->assertSame( 0, $this->mails );
+		$this->assertSame( $notes, $this->notes );
 	}
 
 	/**
 	 * The flag also stops the automatic void, so an authorization of a later flow
 	 * must not be stopped by the flag of an earlier one.
 	 *
-	 * @param string $flag  Value of the alert flag.
+	 * @param string $flag  Flag set on the order, or ''.
 	 * @param bool   $voids Whether the authorization is voided and reported.
 	 */
 	#[Test]
 	#[DataProvider( 'late_capturable_cases' )]
 	public function a_late_authorization_is_voided_per_flow( string $flag, bool $voids ): void {
-		$this->order( 'pfw_2', [ self::CAPTURABLE_FLAG => $flag ] );
+		$this->order( 'pfw_2', [ $flag => '1' ] );
 		$api = $this->api( [] );
 		Payjp_Webhook_Handler::set_api_factory( static fn( string $key ) => $api );
 
@@ -259,7 +288,6 @@ class CancelRefundPerFlowTest extends TestCase {
 
 		$this->assertSame( $voids ? [ '/payment_flows/pfw_2/cancel' ] : [], array_column( $this->posts, 0 ) );
 		$this->assertSame( $voids ? 1 : 0, $this->mails );
-		$this->assertSame( 'pfw_2', $this->meta[ self::CAPTURABLE_FLAG ] );
 	}
 
 	/**
@@ -268,9 +296,41 @@ class CancelRefundPerFlowTest extends TestCase {
 	public static function late_capturable_cases(): array {
 		return [
 			'nothing recorded'         => [ '', true ],
-			'this flow reported'       => [ 'pfw_2', false ],
-			'an earlier flow reported' => [ 'pfw_1', true ],
-			'old flag'                 => [ '1', true ],
+			'this flow reported'       => [ self::CAPTURABLE_FLAG . '_pfw_2', false ],
+			'an earlier flow reported' => [ self::CAPTURABLE_FLAG . '_pfw_1', true ],
+			'old flag'                 => [ self::CAPTURABLE_FLAG, true ],
+		];
+	}
+
+	/**
+	 * PAY.JP refuses to cancel a flow twice. The funds are reported as reserved
+	 * only when the flow is not canceled.
+	 *
+	 * @param string $status Flow status after the refused void; '' when the request fails.
+	 * @param string $note   Text of the note.
+	 */
+	#[Test]
+	#[DataProvider( 'refused_void_cases' )]
+	public function a_refused_void_is_checked_before_it_is_reported( string $status, string $note ): void {
+		$this->order( 'pfw_2', [ self::CAPTURABLE_FLAG => '1' ] );
+		$api = $this->api( [ $status ], null, true );
+		Payjp_Webhook_Handler::set_api_factory( static fn( string $key ) => $api );
+
+		$this->webhook( 'payment_flow.amount_capturable_updated', [ 'id' => 'pfw_2', 'status' => 'requires_capture', 'livemode' => false ] );
+
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( $note, $this->notes[0] );
+		$this->assertSame( 1, $this->mails );
+	}
+
+	/**
+	 * @return array<string, array{0: string, 1: string}>
+	 */
+	public static function refused_void_cases(): array {
+		return [
+			'already canceled' => [ 'canceled', 'has been automatically voided' ],
+			'still authorized' => [ 'requires_capture', 'Automatic void FAILED' ],
+			'cannot be asked'  => [ '', 'Automatic void FAILED' ],
 		];
 	}
 
@@ -327,7 +387,13 @@ class CancelRefundPerFlowTest extends TestCase {
 		);
 
 		Functions\when( 'wc_get_order' )->justReturn( $order );
-		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
+		// The webhook looks the order up by transaction ID, then by the flow in its meta.
+		Functions\when( 'wc_get_orders' )->alias(
+			fn( array $args ): array => ( $args['transaction_id'] ?? null ) === $flow_id
+				|| ( isset( $args['meta_key'] ) && $this->meta[ $args['meta_key'] ] === $args['meta_value'] )
+				? [ $order ]
+				: []
+		);
 
 		return $order;
 	}
@@ -335,16 +401,24 @@ class CancelRefundPerFlowTest extends TestCase {
 	/**
 	 * Build a PAY.JP mock that records what is posted.
 	 *
-	 * @param string[]              $statuses     Flow statuses returned by the GET requests, in order.
+	 * @param string[]              $statuses     Flow statuses returned by the GET requests, in order; '' throws.
 	 * @param RuntimeException|null $refund_error Error thrown by the refund, if any.
 	 * @param bool                  $cancel_fails Whether cancelling the flow throws.
+	 * @param \Closure|null         $on_get       Runs during each GET request.
 	 * @return Payjp_API&\Mockery\MockInterface
 	 */
-	private function api( array $statuses, ?RuntimeException $refund_error = null, bool $cancel_fails = false ): Payjp_API {
+	private function api( array $statuses, ?RuntimeException $refund_error = null, bool $cancel_fails = false, ?\Closure $on_get = null ): Payjp_API {
 		$api = Mockery::mock( Payjp_API::class );
 		$api->shouldReceive( 'get' )->times( count( $statuses ) )->andReturnUsing(
-			static function () use ( &$statuses ): array {
-				return [ 'status' => array_shift( $statuses ) ];
+			static function () use ( &$statuses, $on_get ): array {
+				if ( null !== $on_get ) {
+					$on_get();
+				}
+				$status = array_shift( $statuses );
+				if ( '' === $status ) {
+					throw new RuntimeException( 'timeout' );
+				}
+				return [ 'status' => $status ];
 			}
 		);
 		$api->shouldReceive( 'post' )->andReturnUsing(
@@ -377,6 +451,17 @@ class CancelRefundPerFlowTest extends TestCase {
 		$card->shouldReceive( 'get_api' )->andReturn( $api );
 		$card->id = $order->get_payment_method();
 		return $card;
+	}
+
+	/**
+	 * Flows the order has the flag for, in order.
+	 *
+	 * @param string $flag Flag name without the flow ID.
+	 * @return string[]
+	 */
+	private function flagged( string $flag ): array {
+		$keys = array_keys( array_filter( $this->meta, static fn( mixed $value ): bool => '1' === $value ) );
+		return array_values( preg_filter( '/^' . $flag . '_/', '', $keys ) );
 	}
 
 	/**

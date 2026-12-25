@@ -284,9 +284,10 @@ class WebhookHandlerTest extends TestCase {
 
 		$order = $this->unpaid_order_in( 'quote-accepted' );
 		$order->shouldNotReceive( 'payment_complete' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed_pflw_quote' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed' )->andReturn( '' );
-		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_succeeded' )->andReturn( '' );
-		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_succeeded', 'pflw_quote' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_succeeded_pflw_quote' )->andReturn( '' );
+		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_succeeded_pflw_quote', '1' );
 		$order->shouldReceive( 'save' )->once();
 		$order->shouldReceive( 'add_order_note' )->once();
 		$order->shouldReceive( 'get_status' )->andReturn( 'quote-accepted' );
@@ -316,7 +317,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$order = $this->unpaid_order_in( 'checkout-draft' );
 		$order->shouldNotReceive( 'payment_complete' );
-		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed' )->andReturn( 'pflw_draft' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed_pflw_draft' )->andReturn( '1' );
 		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
 
 		$payload = [
@@ -363,7 +364,7 @@ class WebhookHandlerTest extends TestCase {
 		$order->shouldNotReceive( 'payment_complete' );
 		// This order was already auto-refunded on cancellation, so the late-webhook
 		// alert path (Issue #23) also stays silent — see alert_succeeded_after_final().
-		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed' )->andReturn( 'pflw_cancelled' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed_pflw_cancelled' )->andReturn( '1' );
 		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
 
 		$payload = [
@@ -384,9 +385,10 @@ class WebhookHandlerTest extends TestCase {
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( false );
 		$order->shouldNotReceive( 'payment_complete' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed_pflw_late' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed' )->andReturn( '' );
-		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_succeeded' )->andReturn( '' );
-		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_succeeded', 'pflw_late' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_succeeded_pflw_late' )->andReturn( '' );
+		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_succeeded_pflw_late', '1' );
 		$order->shouldReceive( 'save' )->once();
 		$order->shouldReceive( 'add_order_note' )->once();
 		$order->shouldReceive( 'get_status' )->andReturn( 'cancelled' );
@@ -415,7 +417,7 @@ class WebhookHandlerTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( false );
-		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed' )->andReturn( 'pflw_refunded' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed_pflw_refunded' )->andReturn( '1' );
 		$order->shouldNotReceive( 'update_meta_data' );
 		$order->shouldNotReceive( 'save' );
 		$order->shouldNotReceive( 'add_order_note' );
@@ -439,8 +441,9 @@ class WebhookHandlerTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( false );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed_pflw_already_alerted' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed' )->andReturn( '' );
-		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_succeeded' )->andReturn( 'pflw_already_alerted' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_succeeded_pflw_already_alerted' )->andReturn( '1' );
 		$order->shouldNotReceive( 'update_meta_data' );
 		$order->shouldNotReceive( 'save' );
 		$order->shouldNotReceive( 'add_order_note' );
@@ -473,8 +476,8 @@ class WebhookHandlerTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( false );
 		$order->shouldReceive( 'get_transaction_id' )->once()->andReturn( '' );
-		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable' )->andReturn( '' );
-		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_capturable', 'pflw_cap' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap' )->andReturn( '' );
+		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap', '1' );
 		$order->shouldReceive( 'save' )->once();
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'cancelled', 'failed' ] )->andReturn( true );
 		$order->shouldReceive( 'add_order_note' )->once();
@@ -503,13 +506,14 @@ class WebhookHandlerTest extends TestCase {
 
 		$api = Mockery::mock( \Payjp_API::class );
 		$api->shouldReceive( 'post' )->once()->andThrow( new \RuntimeException( 'invalid_status' ) );
+		$api->shouldReceive( 'get' )->once()->with( '/payment_flows/pflw_cap_fail', 1 )->andReturn( [ 'status' => 'requires_capture' ] );
 		Payjp_Webhook_Handler::set_api_factory( static fn( string $key ) => $api );
 
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( false );
 		$order->shouldReceive( 'get_transaction_id' )->once()->andReturn( '' );
-		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable' )->andReturn( '' );
-		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_capturable', 'pflw_cap_fail' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap_fail' )->andReturn( '' );
+		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap_fail', '1' );
 		$order->shouldReceive( 'save' )->once();
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'cancelled', 'failed' ] )->andReturn( true );
 		$order->shouldReceive( 'add_order_note' )->once();
@@ -537,8 +541,8 @@ class WebhookHandlerTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( false );
 		$order->shouldReceive( 'get_transaction_id' )->once()->andReturn( '' );
-		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable' )->andReturn( '' );
-		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_capturable', 'pflw_cap_nokey' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap_nokey' )->andReturn( '' );
+		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap_nokey', '1' );
 		$order->shouldReceive( 'save' )->once();
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'cancelled', 'failed' ] )->andReturn( true );
 		// Copilot review fix: skipped (no API key) must not be worded as "FAILED" —
@@ -576,8 +580,8 @@ class WebhookHandlerTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( false );
 		$order->shouldReceive( 'get_transaction_id' )->once()->andReturn( '' );
-		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable' )->andReturn( '' );
-		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_capturable', 'pflw_cap_no_livemode' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap_no_livemode' )->andReturn( '' );
+		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap_no_livemode', '1' );
 		$order->shouldReceive( 'save' )->once();
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'cancelled', 'failed' ] )->andReturn( true );
 		$order->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/not attempted/' ) );
@@ -613,8 +617,8 @@ class WebhookHandlerTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( false );
 		$order->shouldReceive( 'get_transaction_id' )->once()->andReturn( '' );
-		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable' )->andReturn( '' );
-		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_capturable', 'pflw_cap_string_livemode' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap_string_livemode' )->andReturn( '' );
+		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap_string_livemode', '1' );
 		$order->shouldReceive( 'save' )->once();
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'cancelled', 'failed' ] )->andReturn( true );
 		$order->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/not attempted/' ) );
@@ -671,7 +675,7 @@ class WebhookHandlerTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( false );
 		$order->shouldReceive( 'get_transaction_id' )->once()->andReturn( '' );
-		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable' )->andReturn( 'pflw_cap_already' );
+		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap_already' )->andReturn( '1' );
 		$order->shouldNotReceive( 'update_meta_data' );
 		$order->shouldNotReceive( 'save' );
 		$order->shouldNotReceive( 'add_order_note' );

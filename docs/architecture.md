@@ -63,12 +63,12 @@ defined( 'PAYJP_API_BASE' )       || define( 'PAYJP_API_BASE',       'https://ap
 | `_payjp_payment_method` | string | `card` または `paypay` |
 | `_payjp_capture_method` | string | `automatic` または `manual` |
 | `_payjp_refund_processed_{id}` | string `'1'` | 処理済み返金 ID ごとに 1 エントリ（複数部分返金対応）|
-| `_payjp_cancel_refund_processed` | string `'1'` | 注文キャンセル時の自動返金済みフラグ（二重返金防止）|
+| `_payjp_cancel_refund_processed` | string | 注文キャンセル時に自動返金したフロー ID（最後の 1 件。二重返金防止。#77）。1.0.3 までは `'1'` で、どのフローかは分からない |
 | `_payjp_customer_id` | string | PAY.JP Customer ID（トークン保存・Subscriptions 用）|
 | `_payjp_save_card` | string `'1'` | 決済の確定後にカードを保存するフラグ。チェックボックス、または定期購入の注文で強制（#42）。保存に成功すると削除 |
 | `_payjp_payment_method_id` | string | 定期購入の更新に使うカードの PaymentMethod ID。WCS が付け替えることもある（#76）。更新注文にも写るが、そちらは読まない |
-| `_payjp_alerted_late_succeeded` | string `'1'` | 確定済み注文への遅延 `payment_flow.succeeded` webhook 通知済みフラグ（メール二重送信防止）|
-| `_payjp_alerted_late_capturable` | string `'1'` | 同上（`payment_flow.amount_capturable_updated` イベント用）|
+| `_payjp_alerted_late_succeeded` | string | 確定済み注文への遅延 `payment_flow.succeeded` webhook を通知したフロー ID（最後の 1 件。メール二重送信防止。#77）。1.0.3 までは `'1'` |
+| `_payjp_alerted_late_capturable` | string | 同上（`payment_flow.amount_capturable_updated` イベント用。自動 void も止める）|
 | `_payjp_awaiting_webhook` | string | Webhook 確定待ちフラグ（`handle_return()` の in-flight 分岐で設置する Unix タイムスタンプ）。保留ウィンドウ内は未払い自動キャンセルを抑止 |
 | `_payjp_flow_poll_attempts` | string | ポーリング試行回数（int を文字列保存、最大 3）|
 | `_payjp_flow_livemode` | string `'0'`/`'1'` | Payment Flow 作成時のモード（`'1'` = live）。ポーラーの API キー選択に使用 |
@@ -266,7 +266,7 @@ Webhook が GET の間に確定した注文は「支払い済みでも支払い�
 （R1 のレビューで判明）。このフローで支払ってから管理者がキャンセルした注文も、ここでは注文完了ページへ送るだけで、返金は
 キャンセルのフックに任せる。
 
-`release_flow_of_closed_order()` は、注文メモとログを残してから、次のように分ける。メモは結果を言い切らず、注文メモで結果を確かめ、取り消しも返金もされていなければ PAY.JP のダッシュボードで返金するよう書く（決定 7）。`cancel_payment_flow()` には、返金しないまま終わる分岐があるため。フローの取得の失敗、取得したフローに状態が無い、キャンセルの失敗の後に再取得してもまだ `succeeded` でない（PayPay の `processing`）、返金の失敗、`_payjp_cancel_refund_processed` がすでに立っている（このときは何も書かずに飛ばす）の 5 つ。これらの分岐で管理者にメールは送らない（`docs/review-backlog.md`）。
+`release_flow_of_closed_order()` は、注文メモとログを残してから、次のように分ける。メモは結果を言い切らず、注文メモで結果を確かめ、取り消しも返金もされていなければ PAY.JP のダッシュボードで返金するよう書く（決定 7）。`cancel_payment_flow()` には、返金しないまま終わる分岐があるため。フローの取得の失敗、取得したフローに状態が無い、キャンセルの失敗の後に再取得してもまだ `succeeded` でない（PayPay の `processing`）、返金の失敗、`_payjp_cancel_refund_processed` が旧値の `'1'`（確認を促すメモを残す。#77）の 5 つ。このフローをすでに自動返金しているときは、何も書かずに飛ばす。これらの分岐で管理者にメールは送らない（`docs/review-backlog.md`）。
 
 - `cancelled` の注文には何もしない。キャンセルのフック（`cancel_order()` → `cancel_payment_flow()`）が、このフローの
   void か返金を試みている（#24）。ここでもう一度呼ぶと、フックの返金の最中に二度目の返金を送りうる
@@ -415,8 +415,10 @@ wp-env（HPOS、WC 11.3.2、WCS 9.4.1、PAY.JP テストモード）で、同じ
 - **注文ステータスは変更しない**（`processing` 復活は過剰販売リスク、`refunded`
   遷移は `wc_create_refund()` の帳簿と矛盾するため）。返金や手動対応の判断は
   管理者に委ねる
-- `_payjp_cancel_refund_processed` フラグが立っている注文（キャンセル時に
-  既に自動返金済み）は誤報として扱い通知しない
+- `_payjp_cancel_refund_processed` が届いたイベントのフロー ID と同じ注文（キャンセル時に
+  既に自動返金済み）は誤報として扱い通知しない。別のフローや旧値の `'1'` なら通知する（#77）
+- 通知済みの判定もフロー単位。旧値の `'1'` は未通知として扱うので、更新前に通知したイベントが
+  再配信されると、もう一度通知する
 - 通知メールは `wp_mail()` 直送（`WC_Email` サブクラス化しない）。宛先は
   PAY.JP 設定ページの `alert_email` に一元管理し、WooCommerce > 設定 > メール
   との二重管理を避ける
@@ -427,6 +429,24 @@ wp-env（HPOS、WC 11.3.2、WCS 9.4.1、PAY.JP テストモード）で、同じ
   キーを選択する（プラグインの現在のテストモード設定とは独立）
 
 詳細な設計判断（D-1〜D-5）は `docs/plans/issue-23-late-webhook-alert.md` を参照。
+
+### キャンセル時の自動返金はフロー単位で記録する（#77）
+
+キャンセルで自動返金した注文を支払い待ちに戻すと、新しいフローでもう一度支払える。1.0.3 までは返金済みの
+目印が注文単位の `'1'` だったので、2 回目のキャンセルでは返金も注文メモも #23 の通知も出なかった。
+`_payjp_cancel_refund_processed` には返金したフロー ID を保存し、`Payjp_Settings::get_cancel_refund_state()` で
+今のフローと比べる。フローを作り直す経路の側で目印を消す必要は無い。
+
+| 戻り値 | 目印 | キャンセル時の返金 | 遅延 `succeeded` の通知 |
+|---|---|---|---|
+| `CANCEL_REFUND_DONE` | このフロー ID | 飛ばす | しない |
+| `CANCEL_REFUND_NONE` | 空、または別のフロー ID | 返金する | する |
+| `CANCEL_REFUND_UNKNOWN` | 旧値の `'1'` | 返金せず、PAY.JP のダッシュボードで確かめるようメモを残す（キャンセルのたび） | する |
+
+旧値の `'1'` からは、どのフローを返金したかを調べられない。フローのオブジェクトは返金の前後で変わらず、
+返金の一覧（`GET /payment_refunds`）は `payment_flow_id` を渡しても絞り込まれない（2026-12-26 テストモードで確認）。
+返金を試して PAY.JP の拒否に任せる案（カードの全額返金済みは 400 `already_refunded`）もあるが、採らなかった。
+返金済みの注文に「自動返金に失敗」のメモが残り、PayPay の返金が `pending` の間の動きも確かめていないため。
 
 ### 処理中フローの注文は自動キャンセルを保留し、ポーリングで確定する（#25）
 

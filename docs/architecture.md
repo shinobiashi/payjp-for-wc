@@ -66,7 +66,7 @@ defined( 'PAYJP_API_BASE' )       || define( 'PAYJP_API_BASE',       'https://ap
 | `_payjp_cancel_refund_processed` | string `'1'` | 注文キャンセル時の自動返金済みフラグ（二重返金防止）|
 | `_payjp_customer_id` | string | PAY.JP Customer ID（トークン保存・Subscriptions 用）|
 | `_payjp_save_card` | string `'1'` | 決済の確定後にカードを保存するフラグ。チェックボックス、または定期購入の注文で強制（#42）。保存に成功すると削除 |
-| `_payjp_payment_method_id` | string | 保存カードの PaymentMethod ID |
+| `_payjp_payment_method_id` | string | 定期購入の更新に使うカードの PaymentMethod ID。WCS が付け替えることもある（#76）。更新注文にも写るが、そちらは読まない |
 | `_payjp_alerted_late_succeeded` | string `'1'` | 確定済み注文への遅延 `payment_flow.succeeded` webhook 通知済みフラグ（メール二重送信防止）|
 | `_payjp_alerted_late_capturable` | string `'1'` | 同上（`payment_flow.amount_capturable_updated` イベント用）|
 | `_payjp_awaiting_webhook` | string | Webhook 確定待ちフラグ（`handle_return()` の in-flight 分岐で設置する Unix タイムスタンプ）。保留ウィンドウ内は未払い自動キャンセルを抑止 |
@@ -529,5 +529,28 @@ WooCommerce Subscriptions（WCS）のマイアカウント「支払い方法の�
   記録済みのカードか既定のカードしか引けない。選んだカードを記録するのは `process_payment()`
 - **$0 の注文**（無料お試し・100% クーポン）: `process_free_subscription_order()` が、注文を確定する前に
   選んだカードを定期購入に記録する。記録しないと、更新は顧客の既定のカードで課金する
-- **未対応**: 新しいカードの入力（#72）と、「すべての定期購入に使う」（`woocommerce_subscription_payment_meta`
-  が要る。#76）。後者はチェックが入っていても、変わるのは操作した定期購入だけ
+- **未対応**: 新しいカードの入力（#72）
+
+### カードの付け替えを WooCommerce Subscriptions に任せる（#76）
+
+WCS は次の 3 つの場面で、定期購入のカードを自分で書き換える。書き換えるメタキーは `woocommerce_subscription_payment_meta` で知る。
+`add_payment_meta()` がこれに答える。答えないと、WCS は「別のカードに変えた」と案内してメモも残すのに、メタは古いままになる
+（9.5.1 で再現し、直ったことを 9.5.1 と 9.4.1 で確認）。
+
+- 定期購入に使っているカードを、顧客がマイアカウントで削除した
+- 既定のカードを変え、「定期購入にも使いますか」で Yes を選んだ
+- 「支払い方法の変更」で「すべての定期購入に使う」を選んだ（既定でチェック済み。他社の決済方法の定期購入も移る）
+
+- **渡すのは記録された値そのもの**: `resolve_payment_method_id()` の既定カードへのフォールバックは入れない。WCS は付け替え前の
+  カードと比べ、管理画面の保存では表示した値を書き戻すので、フォールバックを渡すと記録に残ってしまう
+- **`_payjp_customer_id` は渡さない**: 更新はユーザーメタの Customer を使い、定期購入のメタは読まない。渡すと、管理画面に効果の無い欄が出る
+- **値の検証**: このフィルターに答えると、管理画面の編集画面と REST でも値を変えられるようになる。`validate_payment_meta()` は、
+  定期購入の顧客の保存済みカードだけを受け付ける（操作しているのは管理者なので `find_customer_card()` は使えない）。
+  空は受け付け、更新では既定のカードを使う。PAY.JP には問い合わせず、更新時の `ensure_payment_method_attached()` に任せる
+- **変わっていない値は必ず通す**: 検証は、カードに触れない保存でも走る。例外を投げると、管理画面では一緒に行った状態の変更が止まり、
+  REST では決済方法が外れて手動更新になる。1.0.2 より前の、保存済みカードの一覧に無いカードがこれに当たる
+- **JPY 以外の定期購入は、ほかの決済方法から移さない**: 移すと更新が必ず失敗する。「すべての定期購入に使う」では、
+  顧客にエラーの案内が出て、その定期購入だけ元の決済方法のまま残る。WCS は検証の前に元のゲートウェイの
+  `cancelled` フックを呼ぶので、それで契約を解約するゲートウェイ（PayPal Standard など）では、元の決済も止まる
+- **カードの違う定期購入をまとめた更新注文**: WCS の自動リトライは支払い方法が 1 つに決まらないと例外を投げる。WCS だけなら
+  更新注文は定期購入ごとに作られるので起きない

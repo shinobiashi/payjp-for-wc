@@ -3,13 +3,13 @@
 - 記録: docs/reviews/fix/77-refund-guard-per-flow/
 - タスク: #77 二度目の支払いも、キャンセルしたら返金する（1.0.4）。`auto-commit`
 - 開始: 2026-12-26
-- PR: 未作成
-- 現在のステップ: 4（push と PR 作成）
-- Copilot: 依頼 0 回 / 未収束
-- Codex: 依頼 0 回 / 未収束（push では自動レビューしない。`--request-codex`）
+- PR: #88 https://github.com/shinobiashi/payjp-for-wc/pull/88
+- 現在のステップ: 6（ゲート G2・Copilot 2 回目）
+- Copilot: 依頼 1 回 / 未収束
+- Codex: 依頼 1 回 / 収束（G1 で新規指摘なし）
 
 ## 計画の要点（2026-12-26 承認）
-- `_payjp_cancel_refund_processed` に、`1` でなく返金したフロー ID を保存する。判定は `Payjp_Settings::get_cancel_refund_state()` にまとめる
+- `_payjp_cancel_refund_processed` に、`1` でなく返金したフロー ID を保存する（G1 で、フローごとのキーに変えた）。判定は `Payjp_Settings::get_cancel_refund_state()` にまとめる
 - 旧値 `1` の注文は返金せず、PAY.JP のダッシュボードで確かめるようメモを残す（案 A。返金を試す案 B は採らない）
 - `_payjp_alerted_late_succeeded` / `_payjp_alerted_late_capturable` もフロー ID にする。旧値 `1` は未通知として扱う
 
@@ -20,3 +20,5 @@
 | 2026-12-26 | 2 | 実装。PHPCS・PHPStan 0 件、PHPUnit 386 件、ミューテーション 15 件すべて検出 |
 | 2026-12-26 | 2 | wp-env（WC 11.4.1、PAY.JP は偽の応答）で 9 場面を main と 39eaf63 の両方で流し、main で返金漏れ・通知漏れ・void 漏れを再現、39eaf63 で解消を確認 |
 | 2026-12-26 | 3 | R1: APPROVE。Low 5 件を backlog、文書の誤り 1 件を修正。コードの変更なし |
+| 2026-12-26 | 4 | push、PR #88 作成 |
+| 2026-12-26 | 7 | G1: Copilot 4 件を修正（685d30e）、Codex は 0 件で収束 |

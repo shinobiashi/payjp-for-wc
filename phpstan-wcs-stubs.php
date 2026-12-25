@@ -13,6 +13,18 @@
 class WC_Subscription extends WC_Order {}
 
 /**
+ * Stub for WC_Subscriptions_Change_Payment_Gateway (WooCommerce Subscriptions plugin).
+ */
+class WC_Subscriptions_Change_Payment_Gateway {
+	/**
+	 * Whether the request is for the "Change payment" page of a subscription.
+	 *
+	 * @var bool
+	 */
+	public static $is_request_to_change_payment = false;
+}
+
+/**
  * Minimal stub for WC_Subscriptions (used only for class_exists() guard).
  */
 class WC_Subscriptions {}

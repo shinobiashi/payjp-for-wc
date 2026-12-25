@@ -269,6 +269,18 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			return array( 'result' => 'failure' );
 		}
 
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- WooCommerce and WooCommerce Subscriptions verify their nonce before calling process_payment().
+		$raw_token_id = isset( $_POST['wc-payjp_card-payment-token'] ) && is_string( $_POST['wc-payjp_card-payment-token'] )
+			? sanitize_text_field( wp_unslash( $_POST['wc-payjp_card-payment-token'] ) )
+			: '';
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		// "Change payment" in My Account passes the subscription itself. It is never
+		// charged, whatever its total is (#75).
+		if ( $order instanceof WC_Subscription ) {
+			return $this->process_subscription_card_change( $order, $raw_token_id );
+		}
+
 		// Always overwrite payment_method and payment_method_title to guarantee the
 		// correct values are persisted. Block Checkout's update_order_from_request()
 		// may fix the gateway ID (string call) without updating payment_method_title,
@@ -278,10 +290,6 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 
 		// WC checkout verifies nonce before calling process_payment; no further nonce check needed here.
 		// phpcs:disable WordPress.Security.NonceVerification.Missing
-		$raw_token_id = isset( $_POST['wc-payjp_card-payment-token'] ) && is_string( $_POST['wc-payjp_card-payment-token'] )
-			? sanitize_text_field( wp_unslash( $_POST['wc-payjp_card-payment-token'] ) )
-			: '';
-
 		// Flag the order for card saving if the customer checked the checkbox.
 		// Classic checkout sends the string 'true'; Block checkout (WC Blocks Store API)
 		// serialises the JS boolean as '1', so both values must be accepted.
@@ -291,13 +299,13 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 		$save_card     = 'true' === $save_card_raw || '1' === $save_card_raw;
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
-		// WCS subscription payment method change: $0 order linked to a subscription.
-		// PAY.JP charges cannot be zero; bypass the payment flow and just validate the token.
+		// A subscription order with nothing to pay now, such as a free trial. PAY.JP
+		// cannot charge zero; only record the card for the renewals.
 		if ( 0 === (int) round( $order->get_total() )
 			&& function_exists( 'wcs_order_contains_subscription' )
 			&& wcs_order_contains_subscription( $order )
 		) {
-			return $this->process_subscription_method_change( $order, $raw_token_id );
+			return $this->process_free_subscription_order( $order, $raw_token_id );
 		}
 
 		if ( $raw_token_id && 'new' !== $raw_token_id ) {
@@ -618,40 +626,95 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 	}
 
 	/**
-	 * Handle a WCS subscription payment method change ($0 order).
+	 * Change the card a subscription renews with (My Account → "Change payment").
 	 *
-	 * WooCommerce Subscriptions creates a $0 order when the customer or admin changes
-	 * the payment method on a subscription. No API charge is needed; validate the
-	 * selected saved token and mark the order paid so WCS updates the subscription.
+	 * WooCommerce Subscriptions passes the subscription itself, not an order. Nothing
+	 * is charged and nothing is sent to PAY.JP: the selected saved card is recorded for
+	 * the renewals. A subscription that gets here in any other way (WooCommerce's pay
+	 * form or the Store API, which WooCommerce Subscriptions refuses itself only since
+	 * 9.5.0) is not a payment for one of its orders, so it is refused.
 	 *
-	 * @param WC_Order $order        Zero-value change-payment-method order from WCS.
-	 * @param string   $raw_token_id Selected WC payment token ID, or empty/'new' if none chosen.
+	 * @param WC_Subscription $subscription Subscription to change.
+	 * @param string          $raw_token_id Selected WC payment token ID, or empty/'new' if none chosen.
 	 * @return array{result: string, redirect?: string}
 	 */
-	private function process_subscription_method_change( WC_Order $order, string $raw_token_id ): array {
-		if ( ! $raw_token_id || 'new' === $raw_token_id ) {
-			wc_add_notice(
-				__( 'Please select a saved card to update your subscription payment method.', 'payjp-for-wc' ),
-				'error'
-			);
+	private function process_subscription_card_change( WC_Subscription $subscription, string $raw_token_id ): array {
+		if ( ! WC_Subscriptions_Change_Payment_Gateway::$is_request_to_change_payment ) {
+			wc_add_notice( esc_html__( 'This order can no longer be paid.', 'payjp-for-wc' ), 'error' );
 			return array( 'result' => 'failure' );
 		}
 
-		$token = WC_Payment_Tokens::get( absint( $raw_token_id ) );
-		if (
-			! $token
-			|| (int) $token->get_user_id() !== get_current_user_id()
-			|| 'payjp_card' !== $token->get_gateway_id()
-		) {
-			wc_add_notice( esc_html__( 'Invalid payment token. Please try again.', 'payjp-for-wc' ), 'error' );
+		$user_id = (int) $subscription->get_customer_id();
+		$token   = $this->get_selected_subscription_card( $raw_token_id, $user_id );
+		if ( ! $token ) {
 			return array( 'result' => 'failure' );
 		}
+
+		Payjp_Subscriptions::store_card_on_subscription( $subscription, $token->get_token(), $user_id );
+
+		return array(
+			'result'   => 'success',
+			// WooCommerce Subscriptions filters this to the subscription's page.
+			'redirect' => $this->get_return_url( $subscription ),
+		);
+	}
+
+	/**
+	 * Complete a subscription order with nothing to pay now (a free trial or a 100% coupon).
+	 *
+	 * No API charge is made. The selected saved card is recorded on the order's
+	 * subscriptions; without that they would renew with the customer's default card,
+	 * which can be a different one (#75).
+	 *
+	 * @param WC_Order $order        Zero-value order that contains a subscription.
+	 * @param string   $raw_token_id Selected WC payment token ID, or empty/'new' if none chosen.
+	 * @return array{result: string, redirect?: string}
+	 */
+	private function process_free_subscription_order( WC_Order $order, string $raw_token_id ): array {
+		// payment_complete() would also take a cancelled order (#22).
+		if ( ! Payjp_Settings::is_payable_status( $order ) ) {
+			wc_add_notice( esc_html__( 'This order can no longer be paid.', 'payjp-for-wc' ), 'error' );
+			return array( 'result' => 'failure' );
+		}
+
+		$token = $this->get_selected_subscription_card( $raw_token_id, (int) $order->get_customer_id() );
+		if ( ! $token ) {
+			return array( 'result' => 'failure' );
+		}
+
+		// Before the order is completed: that activates the subscriptions.
+		Payjp_Subscriptions::store_payment_method_on_subscriptions( $order, array( 'payment_method_id' => $token->get_token() ) );
 
 		$order->payment_complete();
 		return array(
 			'result'   => 'success',
 			'redirect' => $order->get_checkout_order_received_url(),
 		);
+	}
+
+	/**
+	 * Get the saved card selected for a subscription, adding a customer-facing notice
+	 * when there is none that can be used.
+	 *
+	 * @param string $raw_token_id Selected WC payment token ID, or empty/'new' if none chosen.
+	 * @param int    $customer_id  WordPress user ID of the subscription's customer.
+	 * @return WC_Payment_Token|null
+	 */
+	private function get_selected_subscription_card( string $raw_token_id, int $customer_id ): ?WC_Payment_Token {
+		if ( '' === $raw_token_id || 'new' === $raw_token_id ) {
+			wc_add_notice(
+				esc_html__( 'Please select a saved card for your subscription. To use a new card, first add it under Payment methods in My Account.', 'payjp-for-wc' ),
+				'error'
+			);
+			return null;
+		}
+
+		$token = Payjp_Subscriptions::find_customer_card( $raw_token_id, $customer_id );
+		if ( ! $token ) {
+			wc_add_notice( esc_html__( 'Invalid payment token. Please try again.', 'payjp-for-wc' ), 'error' );
+		}
+
+		return $token;
 	}
 
 	/**

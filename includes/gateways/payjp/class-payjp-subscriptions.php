@@ -81,6 +81,13 @@ class Payjp_Subscriptions {
 			10,
 			2
 		);
+
+		add_filter(
+			'woocommerce_subscriptions_update_payment_via_pay_shortcode',
+			array( self::class, 'keep_payment_method_without_usable_card' ),
+			10,
+			3
+		);
 	}
 
 	/**
@@ -631,32 +638,104 @@ class Payjp_Subscriptions {
 			return;
 		}
 
-		$customer_id   = Payjp_Token_Manager::get_customer_id( (int) $order->get_customer_id() );
 		$subscriptions = wcs_get_subscriptions_for_order(
 			$order->get_id(),
 			array( 'order_type' => array( 'parent', 'switch', 'resubscribe', 'renewal' ) )
 		);
 
 		foreach ( $subscriptions as $subscription ) {
-			$subscription->update_meta_data( '_payjp_payment_method_id', $pm_id );
-			if ( $customer_id ) {
-				$subscription->update_meta_data( '_payjp_customer_id', $customer_id );
-			}
-			$subscription->save();
+			self::store_card_on_subscription( $subscription, $pm_id, (int) $order->get_customer_id() );
 		}
+	}
+
+	/**
+	 * Record the card a subscription renews with.
+	 *
+	 * @param WC_Subscription $subscription Subscription.
+	 * @param string          $pm_id        PAY.JP PaymentMethod ID.
+	 * @param int             $user_id      WordPress user ID of the customer the card belongs to.
+	 */
+	public static function store_card_on_subscription( WC_Subscription $subscription, string $pm_id, int $user_id ): void {
+		$customer_id = Payjp_Token_Manager::get_customer_id( $user_id );
+
+		$subscription->update_meta_data( '_payjp_payment_method_id', $pm_id );
+		if ( $customer_id ) {
+			$subscription->update_meta_data( '_payjp_customer_id', $customer_id );
+		}
+		$subscription->save();
+	}
+
+	/**
+	 * Find a saved PAY.JP card by its WC token ID.
+	 *
+	 * The card must belong both to the current user, who selected it, and to the
+	 * customer of the subscription, whose PAY.JP Customer is charged at renewal.
+	 *
+	 * @param string $raw_token_id WC payment token ID from the request; empty or 'new' matches no card.
+	 * @param int    $customer_id  WordPress user ID of the subscription's customer.
+	 * @return WC_Payment_Token|null
+	 */
+	public static function find_customer_card( string $raw_token_id, int $customer_id ): ?WC_Payment_Token {
+		$token_id = absint( $raw_token_id );
+		if ( ! $token_id || ! $customer_id || get_current_user_id() !== $customer_id ) {
+			return null;
+		}
+
+		$token = WC_Payment_Tokens::get( $token_id );
+		if ( ! $token
+			|| (int) $token->get_user_id() !== $customer_id
+			|| 'payjp_card' !== $token->get_gateway_id()
+			|| '' === (string) $token->get_token()
+		) {
+			return null;
+		}
+
+		return $token;
+	}
+
+	/**
+	 * Leave the subscription as it is when "Change payment" is submitted without a
+	 * saved card that can be used.
+	 *
+	 * WooCommerce Subscriptions switches the payment method and adds the note "Payment
+	 * method changed" before it calls the gateway. When the gateway then refuses (a new
+	 * card, or a card that is not the customer's), a subscription paid in another way
+	 * would stay on PAY.JP with a card the customer did not choose. The gateway shows
+	 * the reason: see WC_Gateway_Payjp_Card::process_subscription_card_change() (#75).
+	 *
+	 * @param mixed  $update         Whether WooCommerce Subscriptions updates the payment method now.
+	 * @param string $payment_method New gateway ID.
+	 * @param mixed  $subscription   Subscription being changed.
+	 * @return mixed
+	 */
+	public static function keep_payment_method_without_usable_card( $update, $payment_method, $subscription ) {
+		// The filter also decides whether the form offers "all of my current
+		// subscriptions"; only the submission, handled on wp_loaded, is meant here.
+		if ( 'payjp_card' !== $payment_method || ! $subscription instanceof WC_Subscription || ! doing_action( 'wp_loaded' ) ) {
+			return $update;
+		}
+
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- WooCommerce Subscriptions verifies its nonce before applying the filter.
+		$raw_token_id = isset( $_POST['wc-payjp_card-payment-token'] ) && is_string( $_POST['wc-payjp_card-payment-token'] )
+			? sanitize_text_field( wp_unslash( $_POST['wc-payjp_card-payment-token'] ) )
+			: '';
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		return self::find_customer_card( $raw_token_id, (int) $subscription->get_customer_id() ) ? $update : false;
 	}
 
 	/**
 	 * Update the stored PAY.JP PaymentMethod ID when a subscription payment method changes.
 	 *
-	 * WCS fires this hook after the customer selects a new payment method on the
-	 * "Change payment method" page. We resolve the new PM ID from the selected
-	 * WC token and persist it to subscription meta so that the next renewal uses it.
+	 * WCS fires this hook when the gateway of a subscription is set, including when it
+	 * stays the same. The card already recorded is kept; a subscription that has none
+	 * gets the customer's default card. On the "Change payment" page this runs before
+	 * the gateway is called, which then records the card the customer selected (#75).
 	 *
-	 * @param WC_Subscription $subscription      Updated subscription.
-	 * @param string          $old_payment_method Previous gateway ID.
+	 * @param WC_Subscription $subscription       Updated subscription.
+	 * @param string          $new_payment_method New gateway ID.
 	 */
-	public static function on_payment_method_updated( WC_Subscription $subscription, string $old_payment_method ): void { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed
+	public static function on_payment_method_updated( WC_Subscription $subscription, string $new_payment_method ): void { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed
 		if ( 'payjp_card' !== $subscription->get_payment_method() ) {
 			return;
 		}

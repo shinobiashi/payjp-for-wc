@@ -117,6 +117,14 @@ abstract class WC_Payment_Gateway {
 	public function get_title(): string {
 		return $this->title;
 	}
+
+	/**
+	 * @param WC_Order|null $order Order.
+	 * @return string
+	 */
+	public function get_return_url( $order = null ): string {
+		return 'https://example.com/my-account';
+	}
 }
 
 /**

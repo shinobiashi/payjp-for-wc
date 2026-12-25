@@ -840,6 +840,31 @@ class Payjp_Subscriptions {
 	}
 
 	/**
+	 * Leave subscriptions PAY.JP cannot renew out of "use for all of my current subscriptions".
+	 *
+	 * WooCommerce Subscriptions first tells the current gateway that the subscription was
+	 * cancelled, and only then calls validate_payment_meta(). Refusing the currency there
+	 * is too late: a gateway that ends its agreement on that hook, such as PayPal Standard,
+	 * would no longer pay for a subscription that stays with it. Subscriptions that do not
+	 * support cancellation are skipped before that.
+	 *
+	 * Only added once the customer has changed the card of a subscription, for the rest of
+	 * that request: see WC_Gateway_Payjp_Card::process_subscription_card_change().
+	 *
+	 * @param mixed $supports     Whether the subscription's payment method supports the feature.
+	 * @param mixed $feature      Feature.
+	 * @param mixed $subscription Subscription.
+	 * @return mixed
+	 */
+	public static function leave_out_unsupported_currency( $supports, $feature, $subscription ) {
+		if ( 'subscription_cancellation' !== $feature || ! $subscription instanceof WC_Subscription || 'payjp_card' === $subscription->get_payment_method() ) {
+			return $supports;
+		}
+
+		return Payjp_Settings::is_supported_currency( $subscription->get_currency() ) ? $supports : false;
+	}
+
+	/**
 	 * Whether a PAY.JP PaymentMethod is one of a customer's saved cards.
 	 *
 	 * Unlike find_customer_card(), the current user can be somebody else, such as an

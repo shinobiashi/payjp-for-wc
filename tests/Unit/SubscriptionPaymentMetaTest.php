@@ -277,6 +277,28 @@ class SubscriptionPaymentMetaTest extends TestCase {
 		}
 	}
 
+	/**
+	 * Refusing the currency in validate_payment_meta() is too late for "use for all": the
+	 * other gateway has already been told to end its agreement.
+	 */
+	#[Test]
+	public function a_subscription_in_another_currency_is_left_out_of_use_for_all(): void {
+		$usd = $this->subscription( '', 'other', 'USD' );
+
+		$this->assertFalse( Payjp_Subscriptions::leave_out_unsupported_currency( true, 'subscription_cancellation', $usd ) );
+		$this->assertTrue( Payjp_Subscriptions::leave_out_unsupported_currency( true, 'subscription_suspension', $usd ) );
+	}
+
+	#[Test]
+	public function other_subscriptions_are_not_left_out_of_use_for_all(): void {
+		$feature = 'subscription_cancellation';
+
+		$this->assertTrue( Payjp_Subscriptions::leave_out_unsupported_currency( true, $feature, $this->subscription( '', 'other' ) ) );
+		$this->assertFalse( Payjp_Subscriptions::leave_out_unsupported_currency( false, $feature, $this->subscription( '', 'other' ) ) );
+		$this->assertTrue( Payjp_Subscriptions::leave_out_unsupported_currency( true, $feature, $this->subscription( 'pm_recorded', 'payjp_card', 'USD' ) ) );
+		$this->assertTrue( Payjp_Subscriptions::leave_out_unsupported_currency( true, $feature, false ) );
+	}
+
 	// ── Hooks ────────────────────────────────────────────────────────────────
 
 	/**

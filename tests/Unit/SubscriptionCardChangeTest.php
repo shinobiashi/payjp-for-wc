@@ -189,6 +189,8 @@ class SubscriptionCardChangeTest extends TestCase {
 		$this->assertSame( 'cus_1', $this->meta['_payjp_customer_id'] );
 		$this->assertSame( [], Payjp_API::$post_calls );
 		$this->assertSame( [], $this->notices );
+		// WooCommerce Subscriptions changes the customer's other subscriptions next (#76).
+		$this->assertSame( 20, has_filter( 'woocommerce_subscription_payment_gateway_supports', [ Payjp_Subscriptions::class, 'leave_out_unsupported_currency' ] ) );
 	}
 
 	/**
@@ -217,6 +219,7 @@ class SubscriptionCardChangeTest extends TestCase {
 		$this->assertSame( [], $this->meta );
 		$this->assertSame( [], Payjp_API::$post_calls );
 		$this->assertCount( 1, $this->notices );
+		$this->assertFalse( has_filter( 'woocommerce_subscription_payment_gateway_supports' ) );
 	}
 
 	/**

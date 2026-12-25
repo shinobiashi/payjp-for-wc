@@ -846,7 +846,7 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 		// refund record that triggers an automatic order status transition to 'refunded',
 		// overriding the 'cancelled' status the merchant just set.
 		if ( 'succeeded' === $status ) {
-			$this->refund_succeeded_flow_on_cancel( $order, $note_label );
+			$this->refund_succeeded_flow_on_cancel( $order, $flow_id, $note_label );
 			return;
 		}
 
@@ -889,29 +889,34 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 
 			if ( 'succeeded' === $refetched_status ) {
 				// Match the order note wording to what refund_succeeded_flow_on_cancel()
-				// will actually do: if its idempotency guard is already set, no refund is
-				// attempted here (it was already issued by an earlier cancellation), so
-				// the note must not claim one is being issued now.
-				$refund_already_processed = '1' === (string) $order->get_meta( '_payjp_cancel_refund_processed' );
-				$order->add_order_note(
-					$refund_already_processed
-						? sprintf(
+				// will actually do: if it already refunded this flow, no refund is
+				// attempted here (it was issued by an earlier cancellation), so the note
+				// must not claim one is being issued now. When it cannot tell, it adds a
+				// note of its own that says so, and nothing is added here (#77).
+				$refund_state = Payjp_Settings::get_cancel_refund_state( $order, $flow_id );
+				if ( Payjp_Settings::CANCEL_REFUND_DONE === $refund_state ) {
+					$order->add_order_note(
+						sprintf(
 							/* translators: %s: Gateway label (e.g. "PAY.JP"). */
 							__( '%s: Payment completed while the order was being cancelled; an automatic refund was already issued previously.', 'payjp-for-wc' ),
 							esc_html( $note_label )
 						)
-						: sprintf(
+					);
+				} elseif ( Payjp_Settings::CANCEL_REFUND_NONE === $refund_state ) {
+					$order->add_order_note(
+						sprintf(
 							/* translators: %s: Gateway label (e.g. "PAY.JP"). */
 							__( '%s: Payment completed while the order was being cancelled; issuing an automatic refund instead.', 'payjp-for-wc' ),
 							esc_html( $note_label )
 						)
-				);
+					);
+				}
 				$logger->log_event(
 					'cancel_race_refund_fallback',
 					$order_id,
 					array( 'flow_id' => $flow_id )
 				);
-				$this->refund_succeeded_flow_on_cancel( $order, $note_label );
+				$this->refund_succeeded_flow_on_cancel( $order, $flow_id, $note_label );
 				return;
 			}
 
@@ -934,22 +939,41 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	/**
 	 * Issue the cancellation-time automatic full refund for a captured (succeeded) flow.
 	 *
-	 * Guarded by the `_payjp_cancel_refund_processed` order meta so repeated
-	 * cancellations (or the race fallback) never refund twice.
+	 * Guarded by the `_payjp_cancel_refund_processed` order meta, which holds the ID
+	 * of the refunded flow, so repeated cancellations (or the race fallback) never
+	 * refund one flow twice, and a later payment of the order is still refunded (#77).
 	 *
 	 * @param WC_Order $order      WooCommerce order object.
+	 * @param string   $flow_id    PAY.JP Payment Flow ID of the order.
 	 * @param string   $note_label Gateway-specific label for order notes, e.g. "PAY.JP".
 	 */
-	private function refund_succeeded_flow_on_cancel( WC_Order $order, string $note_label ): void {
+	private function refund_succeeded_flow_on_cancel( WC_Order $order, string $flow_id, string $note_label ): void {
 		$order_id = $order->get_id();
 		$logger   = $this->get_logger();
 
 		// Idempotency guard: a succeeded flow stays 'succeeded' even after a refund,
 		// so if the order is cancelled more than once (e.g. status toggled away and
 		// back) we must not issue a duplicate refund.
-		if ( '1' === (string) $order->get_meta( '_payjp_cancel_refund_processed' ) ) {
+		$refund_state = Payjp_Settings::get_cancel_refund_state( $order, $flow_id );
+		if ( Payjp_Settings::CANCEL_REFUND_DONE === $refund_state ) {
 			return;
 		}
+
+		// The refund was recorded up to 1.0.3, without its flow. It may have been for
+		// an earlier payment, so leave the decision to the merchant (#77).
+		if ( Payjp_Settings::CANCEL_REFUND_UNKNOWN === $refund_state ) {
+			$order->add_order_note(
+				sprintf(
+					/* translators: 1: Gateway label (e.g. "PAY.JP"), 2: PAY.JP Payment Flow ID. */
+					__( '%1$s: No automatic refund was issued. An earlier cancellation of this order was refunded automatically, but it is not recorded which payment that was. Check this payment on the PAY.JP dashboard, and refund it there if it has not been refunded. (Payment Flow ID: %2$s)', 'payjp-for-wc' ),
+					esc_html( $note_label ),
+					esc_html( $flow_id )
+				)
+			);
+			$logger->log_event( 'cancel_refund_unknown', $order_id, array( 'flow_id' => $flow_id ) );
+			return;
+		}
+
 		$result = $this->do_refund( $order_id, null, $note_label );
 		if ( is_wp_error( $result ) ) {
 			$order->add_order_note(
@@ -963,8 +987,8 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			$logger->log_error( 'cancel_payment_flow: auto-refund failed', $order_id, new \RuntimeException( $result->get_error_message() ) );
 		} else {
 			// Persist the guard so a future cancellation of the same order does not
-			// trigger a second automatic refund.
-			$order->update_meta_data( '_payjp_cancel_refund_processed', '1' );
+			// trigger a second automatic refund of this flow.
+			$order->update_meta_data( '_payjp_cancel_refund_processed', $flow_id );
 			$order->save();
 		}
 		// On success: do_refund() already adds "PAY.JP refund processed. Refund ID: xxx." order note.

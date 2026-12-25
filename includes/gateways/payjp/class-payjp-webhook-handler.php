@@ -225,17 +225,20 @@ class Payjp_Webhook_Handler {
 	private static function alert_succeeded_after_final( WC_Order $order, string $flow_id, array $flow ): void {
 		// Not an anomaly: cancel_payment_flow() already auto-refunded this succeeded
 		// flow when the order was cancelled, so a delayed/retried webhook is expected.
-		if ( '1' === (string) $order->get_meta( '_payjp_cancel_refund_processed' ) ) {
+		// A refund recorded up to 1.0.3 does not say which flow it was for, so that
+		// order is reported: this may be a later payment nobody refunded (#77).
+		if ( Payjp_Settings::CANCEL_REFUND_DONE === Payjp_Settings::get_cancel_refund_state( $order, $flow_id ) ) {
 			return;
 		}
 
 		// Idempotency: PAY.JP retries non-2xx responses up to 3 times and allows
-		// manual redelivery from the dashboard; only alert once per order.
-		if ( $order->get_meta( '_payjp_alerted_late_succeeded' ) ) {
+		// manual redelivery from the dashboard; only alert once per flow. The '1'
+		// saved up to 1.0.3 matches no flow, so such an order is reported again (#77).
+		if ( $flow_id === (string) $order->get_meta( '_payjp_alerted_late_succeeded' ) ) {
 			return;
 		}
 
-		$order->update_meta_data( '_payjp_alerted_late_succeeded', '1' );
+		$order->update_meta_data( '_payjp_alerted_late_succeeded', $flow_id );
 		$order->save();
 
 		$order->add_order_note(
@@ -352,12 +355,14 @@ class Payjp_Webhook_Handler {
 			return;
 		}
 
-		// Idempotency: only alert/void once per order.
-		if ( $order->get_meta( '_payjp_alerted_late_capturable' ) ) {
+		// Idempotency: only alert/void once per flow. An authorization of a later
+		// flow must be voided too (#77). As above, the '1' saved up to 1.0.3 matches
+		// no flow.
+		if ( $flow_id === (string) $order->get_meta( '_payjp_alerted_late_capturable' ) ) {
 			return;
 		}
 
-		$order->update_meta_data( '_payjp_alerted_late_capturable', '1' );
+		$order->update_meta_data( '_payjp_alerted_late_capturable', $flow_id );
 		$order->save();
 
 		$voided         = false;

@@ -59,6 +59,27 @@ class Payjp_Settings {
 	const ALWAYS_PAYABLE_STATUSES = array( 'pending', 'failed', 'on-hold' );
 
 	/**
+	 * Cancellation refund state: no automatic refund is recorded for the flow.
+	 *
+	 * @var string
+	 */
+	const CANCEL_REFUND_NONE = 'none';
+
+	/**
+	 * Cancellation refund state: the flow was refunded automatically.
+	 *
+	 * @var string
+	 */
+	const CANCEL_REFUND_DONE = 'done';
+
+	/**
+	 * Cancellation refund state: a refund is recorded, but not for which flow.
+	 *
+	 * @var string
+	 */
+	const CANCEL_REFUND_UNKNOWN = 'unknown';
+
+	/**
 	 * Order statuses from which a PAY.JP payment never completes the order, even
 	 * when the WooCommerce status filters list them.
 	 *
@@ -177,6 +198,29 @@ class Payjp_Settings {
 			&& $flow_id === $order->get_transaction_id()
 			&& null !== $order->get_date_paid()
 			&& ! $order->has_status( self::ALWAYS_PAYABLE_STATUSES );
+	}
+
+	/**
+	 * Whether cancelling the order already refunded this Payment Flow automatically.
+	 *
+	 * The order keeps the ID of the last flow refunded that way in
+	 * `_payjp_cancel_refund_processed`. An order can be paid again with a new flow
+	 * after it was cancelled and refunded, and that payment must be refunded too
+	 * (#77). Up to 1.0.3 the value was '1', which does not say which flow was
+	 * refunded; the caller must not treat it as either answer.
+	 *
+	 * @param WC_Order $order   Order the payment is for.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 * @return string One of the CANCEL_REFUND_* constants.
+	 */
+	public static function get_cancel_refund_state( WC_Order $order, string $flow_id ): string {
+		$refunded = (string) $order->get_meta( '_payjp_cancel_refund_processed' );
+
+		if ( '1' === $refunded ) {
+			return self::CANCEL_REFUND_UNKNOWN;
+		}
+
+		return '' !== $flow_id && $flow_id === $refunded ? self::CANCEL_REFUND_DONE : self::CANCEL_REFUND_NONE;
 	}
 
 	/**

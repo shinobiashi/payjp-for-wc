@@ -209,9 +209,11 @@ class Payjp_Settings {
 	 * unless cancelling the order refunded that transaction: a store can reopen such an
 	 * order, and it must be payable again (#77). The transaction can be another gateway's.
 	 * An order paid without a transaction ID, as by bank transfer, is not recognised.
+	 * With only the refund flag of 1.0.3 and earlier, which names no flow, the payment
+	 * counts as held: refusing a payment is safer than taking a second one.
 	 *
-	 * Unlike is_completed_by_flow(), it does not tell which payment completed the order,
-	 * so use it to start a payment, not to settle one (#79).
+	 * It does not tell which payment completed the order. To see whether a given flow
+	 * did, use is_completed_by_flow() (#79).
 	 *
 	 * @param WC_Order $order Order a payment is asked for.
 	 */

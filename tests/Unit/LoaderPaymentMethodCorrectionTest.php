@@ -26,6 +26,7 @@ namespace Payjp\Tests\Unit;
 use Brain\Monkey;
 use Brain\Monkey\Functions;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Payjp_Loader;
@@ -225,6 +226,7 @@ class LoaderPaymentMethodCorrectionTest extends TestCase {
 		$order->shouldReceive( 'get_changes' )->andReturn( array( 'payment_method' => 'payjp_paypay' ) );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_method' )->andReturn( 'card' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed_pflw_0' )->andReturn( '' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed_pflw_refunded' )->andReturn( '1' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed' )->andReturn( '' );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( $transaction_id );
 		$order->shouldReceive( 'get_date_paid' )->andReturn( '' === $transaction_id ? null : new \DateTimeImmutable() );
@@ -259,13 +261,28 @@ class LoaderPaymentMethodCorrectionTest extends TestCase {
 	}
 
 	/**
-	 * An unpaid order is switched as before.
+	 * Transaction IDs of orders that hold no payment.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function transactions_without_a_payment(): array {
+		return array(
+			'never paid'               => array( '' ),
+			'refunded on cancellation' => array( 'pflw_refunded' ),
+		);
+	}
+
+	/**
+	 * An order that holds no payment is switched as before.
+	 *
+	 * @param string $transaction_id Transaction ID of the order.
 	 */
 	#[Test]
-	public function unpaid_order_is_switched_between_payjp_methods(): void {
+	#[DataProvider( 'transactions_without_a_payment' )]
+	public function order_without_a_payment_is_switched_between_payjp_methods( string $transaction_id ): void {
 		$this->expectNotToPerformAssertions();
 
-		$order = $this->switched_to_paypay( '' );
+		$order = $this->switched_to_paypay( $transaction_id );
 		$order->shouldNotReceive( 'set_payment_method' );
 		$order->shouldReceive( 'delete_meta_data' )->times( 4 );
 		$order->shouldReceive( 'set_transaction_id' )->once()->with( '' );

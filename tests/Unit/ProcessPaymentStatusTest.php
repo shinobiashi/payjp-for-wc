@@ -127,7 +127,8 @@ class ProcessPaymentStatusTest extends TestCase {
 	 *
 	 * @param string $status         Order status without the wc- prefix.
 	 * @param string $transaction_id Transaction ID; an order that has one also has a paid date.
-	 *                               Cancelling the order refunded 'pflw_refunded'.
+	 *                               Cancelling the order refunded 'pflw_refunded', and in
+	 *                               1.0.3 or earlier 'pflw_legacy'.
 	 * @return WC_Order&\Mockery\MockInterface
 	 */
 	private function order( string $status, string $transaction_id = '' ): WC_Order {
@@ -144,7 +145,8 @@ class ProcessPaymentStatusTest extends TestCase {
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( $transaction_id );
 		$order->shouldReceive( 'get_date_paid' )->andReturn( '' === $transaction_id ? null : new \DateTimeImmutable() );
 		$order->shouldReceive( 'get_meta' )->andReturnUsing(
-			static fn( string $key ): string => '_payjp_cancel_refund_processed_pflw_refunded' === $key ? '1' : ''
+			static fn( string $key ): string => '_payjp_cancel_refund_processed_pflw_refunded' === $key
+				|| ( '_payjp_cancel_refund_processed' === $key && 'pflw_legacy' === $transaction_id ) ? '1' : ''
 		);
 		$order->shouldReceive( 'get_checkout_payment_url' )->andReturn( 'https://example.com/pay' );
 		return $order;
@@ -209,6 +211,8 @@ class ProcessPaymentStatusTest extends TestCase {
 				'cancelled'                           => [ 'cancelled', '', false, false ],
 				'draft'                               => [ 'checkout-draft', '', false, false ],
 				'paid, now in a status in both filters' => [ 'quote-accepted', 'pflw_0', true, true ],
+				// The flag of 1.0.3 does not say which flow was refunded.
+				'refund flag without a flow, status in both filters' => [ 'quote-accepted', 'pflw_legacy', true, true ],
 			]
 		);
 	}

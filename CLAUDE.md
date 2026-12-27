@@ -131,10 +131,15 @@ npm run lint:css     # CSS lint
 4. **支払い方法変更の正当性判定**: `class-payjp-loader.php` のガード群は
    セッションの `chosen_payment_method` を基準に正当な切り替えを判定。
    切り替え許可時は `_payjp_*` メタと **`transaction_id` の両方**をクリアする
+   （支払い済みの注文〔`Payjp_Settings::is_already_paid()`〕でのカード⇔PayPay の切り替えは例外で、
+   巻き戻して両方を残す。消すと二度目の課金を止められない。#79）
 5. **`payment_complete()` のステータス許可リストガード**: WC コアは `cancelled` からの
    payment_complete を許すため、呼ぶ前に必ず `Payjp_Settings::is_payable_status( $order )` で守る（#22）。
-   ストアが足した状態は WC の 2 つの支払いフィルターの**両方**に入るときだけ受け付け（#58）、二度目の確定・課金は
-   その後の `Payjp_Settings::is_completed_by_flow()` で止める（`pending`・`failed`・`on-hold` では偽）。更新の課金も先頭で守り、
+   ストアが足した状態は WC の 2 つの支払いフィルターの**両方**に入るときだけ受け付け（#58）、二度目の確定と更新の課金は
+   その後の `Payjp_Settings::is_completed_by_flow()` で止める（`pending`・`failed`・`on-hold` では偽）。
+   `process_payment()` は PAY.JP へ送る前に `ensure_payable_order()` を通す（定期購入の分岐の後。#79）。
+   そこでの二度払いの判定は `is_already_paid()`（注文の取引 ID で見て、キャンセルで自動返金した取引は除く）で、
+   どのフローで確定したかは分からない。更新の課金も先頭で守り、
    止めた注文は状態を変えずメモだけ残す（#53）。PAY.JP へのリクエストの後に結果を記録する経路（戻り・ポーリング・更新・保存カード）は、
    `Payjp_Settings::reload_order()` で読み直してから同じガードを当てる（払えなくなった課金は返金、失敗はメモだけ。#56・#57）。
    戻り・更新・ポーリングは、その前に `is_completed_by_flow()` をこのフローで見る（後だと確定済みの注文を返金する）。

@@ -60,6 +60,12 @@ class Payjp_Subscriptions {
 	private const ATTEMPT_META = '_payjp_renewal_attempt';
 
 	/**
+	 * Field of the subscription edit screen that holds the card shown when the screen
+	 * was opened (#84).
+	 */
+	private const SHOWN_CARD_FIELD = 'payjp_shown_payment_method_id';
+
+	/**
 	 * Register WooCommerce Subscriptions hooks.
 	 * No-op when WooCommerce Subscriptions is not active.
 	 */
@@ -101,6 +107,13 @@ class Payjp_Subscriptions {
 			array( self::class, 'validate_payment_meta' ),
 			10,
 			2
+		);
+
+		add_action(
+			'woocommerce_subscription_payment_meta_input_payjp_card_post_meta__payjp_payment_method_id',
+			array( self::class, 'render_card_field' ),
+			10,
+			3
 		);
 	}
 
@@ -773,7 +786,8 @@ class Payjp_Subscriptions {
 	 *
 	 * The value is the stored one, without the fallbacks of resolve_payment_method_id():
 	 * WooCommerce Subscriptions compares it with the card being replaced, and writes it
-	 * back when an administrator saves the subscription.
+	 * back when an administrator saves the subscription. Nothing is declared for a save
+	 * that leaves the card alone: see is_edit_screen_save_without_card_change() (#84).
 	 *
 	 * @param mixed $payment_meta Payment meta by gateway ID, table and meta key.
 	 * @param mixed $subscription Subscription the meta is read from.
@@ -781,6 +795,10 @@ class Payjp_Subscriptions {
 	 */
 	public static function add_payment_meta( $payment_meta, $subscription ) {
 		if ( ! is_array( $payment_meta ) || ! $subscription instanceof WC_Subscription ) {
+			return $payment_meta;
+		}
+
+		if ( self::is_edit_screen_save_without_card_change( $subscription ) ) {
 			return $payment_meta;
 		}
 
@@ -797,14 +815,86 @@ class Payjp_Subscriptions {
 	}
 
 	/**
+	 * Output the card field of the subscription edit screen.
+	 *
+	 * The text field that WooCommerce Subscriptions outputs for a meta that is not disabled,
+	 * plus the card it shows, so that the save can tell whether the administrator changed the
+	 * field (#84).
+	 *
+	 * @param mixed $subscription Subscription being edited.
+	 * @param mixed $field_id     Name and ID of the field.
+	 * @param mixed $field_value  Recorded card, or null when there is none.
+	 */
+	public static function render_card_field( $subscription, $field_id, $field_value ): void { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundBeforeLastUsed
+		printf(
+			'<input type="text" class="short" name="%1$s" id="%1$s" value="%2$s" placeholder=""><input type="hidden" name="%3$s" value="%2$s">',
+			esc_attr( (string) $field_id ),
+			esc_attr( (string) $field_value ),
+			esc_attr( self::SHOWN_CARD_FIELD )
+		);
+	}
+
+	/**
+	 * Whether the subscription edit screen is being saved without a change to the card.
+	 *
+	 * WooCommerce Subscriptions records the submitted card on every save, whatever the
+	 * administrator changed. A screen that was opened before the customer replaced the card
+	 * would put the old card back, or be refused when that card was deleted; a screen without
+	 * the field (opened before the update to 1.0.4) would empty it. When no payment meta is
+	 * declared, WooCommerce Subscriptions neither checks nor writes the card (#84).
+	 *
+	 * A switch from another gateway always declares the card: validate_payment_meta() must
+	 * check it and the currency.
+	 *
+	 * @param WC_Subscription $subscription Subscription the meta is read from.
+	 * @return bool
+	 */
+	private static function is_edit_screen_save_without_card_change( WC_Subscription $subscription ): bool {
+		// WooCommerce Subscriptions saves the screen on the first action, and fires the second at the end of
+		// that save. A status change in the same save comes before the second one; nothing in WooCommerce
+		// Subscriptions reads the payment meta then.
+		if (
+			! doing_action( 'woocommerce_process_shop_order_meta' )
+			|| did_action( 'woocommerce_process_shop_subscription_meta' )
+			|| 'payjp_card' !== $subscription->get_payment_method()
+		) {
+			return false;
+		}
+
+		// The nonce WCS_Change_Payment_Method_Admin::save_meta() checks before it reads the card.
+		$nonce = isset( $_POST['_wcsnonce'] ) && is_string( $_POST['_wcsnonce'] ) ? sanitize_text_field( wp_unslash( $_POST['_wcsnonce'] ) ) : '';
+		if ( ! wp_verify_nonce( $nonce, 'wcs_change_payment_method_admin' ) ) {
+			return false;
+		}
+
+		if ( ! isset( $_POST['_payment_method_meta']['payjp_card']['post_meta']['_payjp_payment_method_id'] ) ) {
+			return true;
+		}
+
+		// Without the shown card, or with a value that is not text, the field counts as changed and is checked.
+		if (
+			! isset( $_POST[ self::SHOWN_CARD_FIELD ] )
+			|| ! is_string( $_POST[ self::SHOWN_CARD_FIELD ] )
+			|| ! is_string( $_POST['_payment_method_meta']['payjp_card']['post_meta']['_payjp_payment_method_id'] )
+		) {
+			return false;
+		}
+
+		$shown     = sanitize_text_field( wp_unslash( $_POST[ self::SHOWN_CARD_FIELD ] ) );
+		$submitted = sanitize_text_field( wp_unslash( $_POST['_payment_method_meta']['payjp_card']['post_meta']['_payjp_payment_method_id'] ) );
+
+		return $shown === $submitted;
+	}
+
+	/**
 	 * Check the card that WooCommerce Subscriptions is about to record on a subscription.
 	 *
-	 * Runs when an administrator saves the subscription, for REST API requests, and for
-	 * each subscription changed by "use for all of my current subscriptions". The first
-	 * two also run when nothing about the card was changed, and an exception then has side
-	 * effects: the edit screen skips the status change, and the REST API turns off automatic
-	 * renewals. The recorded card is therefore accepted as it is, even one that is not among
-	 * the customer's saved cards (it was not saved before 1.0.2).
+	 * Runs when an administrator changes the card or switches to PAY.JP on the edit screen, for
+	 * REST API requests, and for each subscription changed by "use for all of my current
+	 * subscriptions". An exception has side effects: the edit screen skips the status change, and the REST API
+	 * turns off automatic renewals. A request can also send the card without changing it. The
+	 * recorded card is therefore accepted as it is, even one that is not among the customer's
+	 * saved cards (it was not saved before 1.0.2).
 	 *
 	 * Nothing is sent to PAY.JP. The renewal checks the card there before it is charged:
 	 * see Payjp_Token_Manager::ensure_payment_method_attached().

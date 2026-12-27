@@ -129,7 +129,7 @@ WooCommerce がチェックアウト処理時にセッションへ書き込む
 `chosen_payment_method`。これと一致する変更は正当な切り替えとして許可し、
 そうでなければ `_payjp_payment_method` メタを根拠に巻き戻す。
 
-例外は、PAY.JP で支払い済みの注文（`is_completed_by_flow()`）でのカードと PayPay の間の切り替え。セッションと
+例外は、支払い済みの注文（`Payjp_Settings::is_already_paid()`）でのカードと PayPay の間の切り替え。セッションと
 一致しても巻き戻す（#79。次の節）。
 
 正当な切り替えを許可する際は、`_payjp_*` メタだけでなく **`transaction_id`
@@ -192,18 +192,21 @@ WooCommerce コアの `payment_complete()` はデフォルトで `cancelled` も
 `WC_Gateway_Payjp::ensure_payable_order()` で同じ 2 つを確かめる（#79）。WC の支払いページと Store API は
 `needs_payment()` だけを見て `process_payment()` を呼ぶので、`woocommerce_valid_order_statuses_for_payment` にだけある
 状態の注文は、確かめないと課金してから戻りで拒否される（保存カードは課金の後に返金。#56）。支払い後の状態を両方の
-フィルターに入れた店では、支払い済みの注文も `needs_payment()` が真のままなので、`is_completed_by_flow()` を注文の
-取引 ID で見て、二度目の課金を止める（更新の課金と同じ形）。止めたときは「This order can no longer be paid.」を出し、
+フィルターに入れた店では、支払い済みの注文も `needs_payment()` が真のままなので、`Payjp_Settings::is_already_paid()` で二度目の課金を止める。
+これは `is_completed_by_flow()` を注文の取引 ID で見たもの（更新の課金と同じ形）から、キャンセルで自動返金した取引
+（`_payjp_cancel_refund_processed_{flow_id}`）を除いた判定。返金した注文を店が再開したら、もう一度支払えるようにするため（#77）。止めたときは「This order can no longer be paid.」を出し、
 デバッグログに注文の状態と、支払い済みだったかを残す。
 
 - カードでは、定期購入の「支払い方法の変更」の分岐の後で呼ぶ。そこに渡るのは定期購入そのもので（決定 15）、
   `active` は支払いを確定できる状態ではないため、先に呼ぶとカードを変えられなくなる
-- 課金の後の読み直し（#56）は残す。課金の間に変わった注文は、先の確認では見えない
+- 保存カードの課金の後の読み直し（#56）は残し、同じ判定を使う。課金の間に変わった注文は、先の確認では見えない
+- 取引 ID の無い支払い（銀行振込など）は、支払い済みだと分からないので止まらない
 - 支払い済みの注文で、顧客がカードと PayPay を切り替えると、`correct_payment_method_before_save()` が
-  取引 ID を消し、支払い済みだと分からなくなる。そのため、`is_completed_by_flow()` が真の注文では、この 2 つの間の
-  切り替えを許さず、支払った方法に戻す。他社の決済への切り替えは今までどおり通す
-- 同じ注文で追加の支払いを PAY.JP で受けるには、注文を `pending` に戻す（`is_completed_by_flow()` は
-  `pending`・`failed`・`on-hold` では偽）
+  取引 ID を消し、支払い済みだと分からなくなる。そのため、支払い済みの注文では、この 2 つの間の切り替えを許さず、
+  支払った方法に戻す。他社の決済への切り替えは今までどおり通して取引 ID も消すので、他社の決済を選んでやめた後に
+  PAY.JP で支払うと、二度目の課金を止められない（`docs/review-backlog.md`）
+- 同じ注文で追加の支払いを PAY.JP で受けるとき、管理画面から返金した注文や、オーソリを取り消した注文を再開するときは、
+  注文を `pending` に戻す（`is_completed_by_flow()` は `pending`・`failed`・`on-hold` では偽）
 - WC 9.0 の Store API は、`process_payment()` の前に注文を `pending` へ移す（10.0.0 と 11.4.1 は、既存の注文の支払いでは移さない）。
   この版では、どの状態から来た注文も `pending` として届くので、Store API からの支払いはここでは止まらない
 
@@ -272,7 +275,7 @@ API の呼び出しは無いので、窓は短い。Webhook の確定も同じ�
 | | ポーリング: `pending`・`on-hold` 以外（`failed`、ストアの足した状態） | 確定せず `clear()` する。先頭の判定と同じく、Webhook に任せる |
 | | それ以外 | 読み直した注文で確定する |
 | 更新・保存カード（`confirm:true` の課金が `succeeded`。保存カードのそれ以外の結果、手動キャプチャーの `requires_capture` などは、このリクエストでは確定せずに order-pay ページへ送る） | 更新: このフローで確定済み（`is_completed_by_flow()` をこのフローで。同じ Idempotency-Key を送った重なった呼び出しが先に確定した。#57） | 何もしない。返金もしない。注文メモだけ残す（次の節） |
-| | 読めない、支払い待ちでない、別の決済で確定済み（`is_completed_by_flow()` を注文の取引 ID で） | 確定せず、`WC_Gateway_Payjp::refund_unapplied_payment()` でこのフローを返金する。保存カードは、注文が支払い済みなら注文完了ページへ送り、それ以外は失敗を返して「This order can no longer be paid.」を出す |
+| | 読めない、支払い待ちでない、別の決済で確定済み（更新は `is_completed_by_flow()` を注文の取引 ID で、保存カードは `is_already_paid()`） | 確定せず、`WC_Gateway_Payjp::refund_unapplied_payment()` でこのフローを返金する。保存カードは、注文が支払い済みなら注文完了ページへ送り、それ以外は失敗を返して「This order can no longer be paid.」を出す |
 | | それ以外 | 読み直した注文にフローのメタ（保存カードは支払い方法も）を書いて確定し、`Payjp_Pending_Payment_Monitor::clear()` を呼ぶ（決定 8） |
 
 戻りとポーリングでは、`is_completed_by_flow()` を `is_payable_status()` より**先に**見る。リクエストの前の判定（上の節）とは

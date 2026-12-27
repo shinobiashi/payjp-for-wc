@@ -203,6 +203,26 @@ class Payjp_Settings {
 	}
 
 	/**
+	 * Whether the order holds a payment, so that another one must not be taken for it.
+	 *
+	 * True for an order that its own transaction completed (see is_completed_by_flow()),
+	 * unless cancelling the order refunded that transaction: a store can reopen such an
+	 * order, and it must be payable again (#77). The transaction can be another gateway's.
+	 * An order paid without a transaction ID, as by bank transfer, is not recognised.
+	 *
+	 * Unlike is_completed_by_flow(), it does not tell which payment completed the order,
+	 * so use it to start a payment, not to settle one (#79).
+	 *
+	 * @param WC_Order $order Order a payment is asked for.
+	 */
+	public static function is_already_paid( WC_Order $order ): bool {
+		$transaction_id = (string) $order->get_transaction_id();
+
+		return self::is_completed_by_flow( $order, $transaction_id )
+			&& self::CANCEL_REFUND_DONE !== self::get_cancel_refund_state( $order, $transaction_id );
+	}
+
+	/**
 	 * Whether cancelling the order already refunded this Payment Flow automatically.
 	 *
 	 * The order keeps one `_payjp_cancel_refund_processed_{flow ID}` for each flow

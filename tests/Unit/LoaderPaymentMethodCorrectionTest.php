@@ -224,6 +224,8 @@ class LoaderPaymentMethodCorrectionTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_changes' )->andReturn( array( 'payment_method' => 'payjp_paypay' ) );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_method' )->andReturn( 'card' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed_pflw_0' )->andReturn( '' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed' )->andReturn( '' );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( $transaction_id );
 		$order->shouldReceive( 'get_date_paid' )->andReturn( '' === $transaction_id ? null : new \DateTimeImmutable() );
 		$order->shouldReceive( 'has_status' )->with( array( 'pending', 'failed', 'on-hold' ) )->andReturn( false );

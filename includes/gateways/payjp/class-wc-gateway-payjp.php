@@ -192,8 +192,8 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	}
 
 	/**
-	 * Reject an order that a PAY.JP payment could not complete, or that is already
-	 * paid, adding a customer-facing notice.
+	 * Reject an order that a PAY.JP payment could not complete, or that already holds
+	 * a payment (see Payjp_Settings::is_already_paid()), adding a customer-facing notice.
 	 *
 	 * WooCommerce lets the customer pay while WC_Order::needs_payment() is true, which
 	 * reads only woocommerce_valid_order_statuses_for_payment. An order in a status the
@@ -212,7 +212,7 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 		$already_paid = false;
 
 		if ( Payjp_Settings::is_payable_status( $order ) ) {
-			$already_paid = Payjp_Settings::is_completed_by_flow( $order, (string) $order->get_transaction_id() );
+			$already_paid = Payjp_Settings::is_already_paid( $order );
 			if ( ! $already_paid ) {
 				return true;
 			}

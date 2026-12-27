@@ -127,6 +127,7 @@ class ProcessPaymentStatusTest extends TestCase {
 	 *
 	 * @param string $status         Order status without the wc- prefix.
 	 * @param string $transaction_id Transaction ID; an order that has one also has a paid date.
+	 *                               Cancelling the order refunded 'pflw_refunded'.
 	 * @return WC_Order&\Mockery\MockInterface
 	 */
 	private function order( string $status, string $transaction_id = '' ): WC_Order {
@@ -142,6 +143,9 @@ class ProcessPaymentStatusTest extends TestCase {
 		);
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( $transaction_id );
 		$order->shouldReceive( 'get_date_paid' )->andReturn( '' === $transaction_id ? null : new \DateTimeImmutable() );
+		$order->shouldReceive( 'get_meta' )->andReturnUsing(
+			static fn( string $key ): string => '_payjp_cancel_refund_processed_pflw_refunded' === $key ? '1' : ''
+		);
 		$order->shouldReceive( 'get_checkout_payment_url' )->andReturn( 'https://example.com/pay' );
 		return $order;
 	}
@@ -247,6 +251,8 @@ class ProcessPaymentStatusTest extends TestCase {
 				'failed'                   => [ 'failed', '', false, false ],
 				'on hold'                  => [ 'on-hold', '', false, false ],
 				'status in both filters'   => [ 'quote-accepted', '', true, true ],
+				// Cancelled, refunded automatically, and reopened by the store.
+				'refunded, status in both filters' => [ 'quote-accepted', 'pflw_refunded', true, true ],
 				// Set back to pending by the store, to take another payment.
 				'paid, now pending'        => [ 'pending', 'pflw_0', false, false ],
 			]

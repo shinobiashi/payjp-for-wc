@@ -48,6 +48,7 @@ class SubscriptionPaymentMetaTest extends TestCase {
 		Functions\when( 'wp_unslash' )->returnArg( 1 );
 		Functions\when( 'wp_verify_nonce' )->alias( static fn( $nonce, $action ) => 'valid' === $nonce && 'wcs_change_payment_method_admin' === $action );
 		Functions\when( 'doing_action' )->justReturn( false );
+		Functions\when( 'did_action' )->justReturn( 0 );
 		Functions\when( 'get_option' )->justReturn( [] );
 		// An administrator edits the subscription; the card belongs to its customer.
 		Functions\when( 'get_current_user_id' )->justReturn( 1 );
@@ -455,11 +456,13 @@ class SubscriptionPaymentMetaTest extends TestCase {
 		$this->submit_edit_screen( $unchanged, 'valid', [] );
 		$this->assertTrue( $this->is_card_declared( $this->subscription() ), 'not saving' );
 
-		$this->submit_edit_screen( $unchanged, 'valid', [ 'woocommerce_process_shop_order_meta', 'woocommerce_process_shop_subscription_meta' ] );
-		$this->assertTrue( $this->is_card_declared( $this->subscription() ), 'after the save' );
-
 		$this->submit_edit_screen( $unchanged, 'invalid' );
 		$this->assertTrue( $this->is_card_declared( $this->subscription() ), 'invalid nonce' );
+
+		// Order actions, such as "Process renewal", run after the save, on the same action.
+		$this->submit_edit_screen( $unchanged );
+		Functions\when( 'did_action' )->alias( static fn( $action ) => 'woocommerce_process_shop_subscription_meta' === $action ? 1 : 0 );
+		$this->assertTrue( $this->is_card_declared( $this->subscription() ), 'after the save' );
 	}
 
 	#[Test]

@@ -817,8 +817,9 @@ class Payjp_Subscriptions {
 	/**
 	 * Output the card field of the subscription edit screen.
 	 *
-	 * The same text field as WooCommerce Subscriptions outputs, plus the card it shows, so
-	 * that the save can tell whether the administrator changed the field (#84).
+	 * The text field that WooCommerce Subscriptions outputs for a meta that is not disabled,
+	 * plus the card it shows, so that the save can tell whether the administrator changed the
+	 * field (#84).
 	 *
 	 * @param mixed $subscription Subscription being edited.
 	 * @param mixed $field_id     Name and ID of the field.
@@ -849,10 +850,12 @@ class Payjp_Subscriptions {
 	 * @return bool
 	 */
 	private static function is_edit_screen_save_without_card_change( WC_Subscription $subscription ): bool {
-		// WooCommerce Subscriptions saves the screen on the first action, and fires the second when it is done.
+		// WooCommerce Subscriptions saves the screen on the first action, and fires the second at the end of
+		// that save. A status change in the same save comes before the second one; nothing in WooCommerce
+		// Subscriptions reads the payment meta then.
 		if (
 			! doing_action( 'woocommerce_process_shop_order_meta' )
-			|| doing_action( 'woocommerce_process_shop_subscription_meta' )
+			|| did_action( 'woocommerce_process_shop_subscription_meta' )
 			|| 'payjp_card' !== $subscription->get_payment_method()
 		) {
 			return false;
@@ -886,9 +889,9 @@ class Payjp_Subscriptions {
 	/**
 	 * Check the card that WooCommerce Subscriptions is about to record on a subscription.
 	 *
-	 * Runs when an administrator changes the card on the edit screen, for REST API requests,
-	 * and for each subscription changed by "use for all of my current subscriptions". An
-	 * exception has side effects: the edit screen skips the status change, and the REST API
+	 * Runs when an administrator changes the card or switches to PAY.JP on the edit screen, for
+	 * REST API requests, and for each subscription changed by "use for all of my current
+	 * subscriptions". An exception has side effects: the edit screen skips the status change, and the REST API
 	 * turns off automatic renewals. A request can also send the card without changing it. The
 	 * recorded card is therefore accepted as it is, even one that is not among the customer's
 	 * saved cards (it was not saved before 1.0.2).

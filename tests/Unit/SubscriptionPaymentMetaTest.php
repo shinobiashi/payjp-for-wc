@@ -1,6 +1,6 @@
 <?php
 /**
- * Unit tests for issue #76: WooCommerce Subscriptions can replace the card of a subscription.
+ * Unit tests for issues #76, #84 and #85: WooCommerce Subscriptions can replace the card of a subscription.
  *
  * Covers: the payment meta declared to WooCommerce Subscriptions, and the check of the
  * card it is about to record (edit screen, REST API, "use for all of my subscriptions").
@@ -43,6 +43,11 @@ class SubscriptionPaymentMetaTest extends TestCase {
 
 		Functions\when( '__' )->returnArg( 1 );
 		Functions\when( 'esc_html__' )->returnArg( 1 );
+		Functions\when( 'esc_attr' )->alias( static fn( $text ) => htmlspecialchars( (string) $text, ENT_QUOTES ) );
+		Functions\when( 'sanitize_text_field' )->alias( 'trim' );
+		Functions\when( 'wp_unslash' )->returnArg( 1 );
+		Functions\when( 'wp_verify_nonce' )->alias( static fn( $nonce, $action ) => 'valid' === $nonce && 'wcs_change_payment_method_admin' === $action );
+		Functions\when( 'doing_action' )->justReturn( false );
 		Functions\when( 'get_option' )->justReturn( [] );
 		// An administrator edits the subscription; the card belongs to its customer.
 		Functions\when( 'get_current_user_id' )->justReturn( 1 );
@@ -60,6 +65,7 @@ class SubscriptionPaymentMetaTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		$_POST = [];
 		WC_Payment_Tokens::reset();
 		Payjp_Settings::flush_cache();
 		Monkey\tearDown();
@@ -335,15 +341,159 @@ class SubscriptionPaymentMetaTest extends TestCase {
 		$this->assertTrue( Payjp_Subscriptions::leave_out_unsupported_currency( true, $feature, false ) );
 	}
 
+	// ── Saving the edit screen (#84) ─────────────────────────────────────────
+
+	/**
+	 * Submit the subscription edit screen.
+	 *
+	 * @param array<string, mixed> $card_fields Fields of the card: "field" is the text field, "shown" the card shown.
+	 * @param string               $nonce       Nonce.
+	 * @param string[]             $actions     Actions that are running.
+	 */
+	private function submit_edit_screen( array $card_fields, string $nonce = 'valid', array $actions = [ 'woocommerce_process_shop_order_meta' ] ): void {
+		Functions\when( 'doing_action' )->alias( static fn( $action ) => in_array( $action, $actions, true ) );
+
+		$_POST = [
+			'_wcsnonce'       => $nonce,
+			'_payment_method' => 'payjp_card',
+		];
+		if ( array_key_exists( 'field', $card_fields ) ) {
+			$_POST['_payment_method_meta']['payjp_card']['post_meta']['_payjp_payment_method_id'] = $card_fields['field'];
+		}
+		if ( array_key_exists( 'shown', $card_fields ) ) {
+			$_POST['payjp_shown_payment_method_id'] = $card_fields['shown'];
+		}
+	}
+
+	/**
+	 * Whether the card is declared, so that WooCommerce Subscriptions records the submitted one.
+	 *
+	 * @param WC_Subscription $subscription Subscription.
+	 */
+	private function is_card_declared( WC_Subscription $subscription ): bool {
+		$other = [ 'other' => [ 'post_meta' => [] ] ];
+		$meta  = Payjp_Subscriptions::add_payment_meta( $other, $subscription );
+		$this->assertSame( $other['other'], $meta['other'] );
+		return isset( $meta['payjp_card'] );
+	}
+
+	/**
+	 * Screens saved without a change to the card field.
+	 *
+	 * @return array<string, array{0: array<string, mixed>}>
+	 */
+	public static function screens_without_a_card_change(): array {
+		return [
+			'the recorded card'                       => [ [ 'field' => 'pm_recorded', 'shown' => 'pm_recorded' ] ],
+			'a card replaced since'                   => [ [ 'field' => 'pm_saved', 'shown' => 'pm_saved' ] ],
+			'a card replaced and deleted since'       => [ [ 'field' => 'pm_deleted', 'shown' => 'pm_deleted' ] ],
+			'no card, one was recorded since'         => [ [ 'field' => '', 'shown' => '' ] ],
+			'opened by a version without the field'   => [ [] ],
+		];
+	}
+
+	/**
+	 * The recorded card stays: WooCommerce Subscriptions neither checks nor writes it.
+	 *
+	 * @param array<string, mixed> $card_fields Submitted fields.
+	 */
+	#[Test]
+	#[DataProvider( 'screens_without_a_card_change' )]
+	public function a_save_without_a_card_change_leaves_the_card_alone( array $card_fields ): void {
+		$this->submit_edit_screen( $card_fields );
+
+		$this->assertFalse( $this->is_card_declared( $this->subscription() ) );
+	}
+
+	/**
+	 * Screens saved with a change, or from which it cannot be told.
+	 *
+	 * @return array<string, array{0: array<string, mixed>}>
+	 */
+	public static function screens_with_a_card_change(): array {
+		return [
+			'another card'            => [ [ 'field' => 'pm_saved', 'shown' => 'pm_recorded' ] ],
+			'emptied'                 => [ [ 'field' => '', 'shown' => 'pm_recorded' ] ],
+			'filled in'               => [ [ 'field' => 'pm_saved', 'shown' => '' ] ],
+			'shown card is missing'   => [ [ 'field' => 'pm_saved' ] ],
+			'shown card is not text'  => [ [ 'field' => 'pm_saved', 'shown' => [ 'pm_saved' ] ] ],
+			'the field is not text'   => [ [ 'field' => [ 'pm_saved' ], 'shown' => 'pm_saved' ] ],
+		];
+	}
+
+	/**
+	 * @param array<string, mixed> $card_fields Submitted fields.
+	 */
+	#[Test]
+	#[DataProvider( 'screens_with_a_card_change' )]
+	public function a_card_change_by_the_administrator_is_recorded( array $card_fields ): void {
+		$this->submit_edit_screen( $card_fields );
+
+		$this->assertTrue( $this->is_card_declared( $this->subscription() ) );
+	}
+
+	/**
+	 * validate_payment_meta() must see the switch: it refuses other currencies.
+	 */
+	#[Test]
+	public function a_switch_from_another_gateway_is_always_declared(): void {
+		$this->submit_edit_screen( [ 'field' => '', 'shown' => '' ] );
+		$this->assertTrue( $this->is_card_declared( $this->subscription( '', 'other', 'USD' ) ) );
+
+		$this->submit_edit_screen( [] );
+		$this->assertTrue( $this->is_card_declared( $this->subscription( '', 'other', 'USD' ) ) );
+	}
+
+	/**
+	 * The card is also read to find the subscriptions of a deleted card (#76) and to copy
+	 * the payment meta to an order.
+	 */
+	#[Test]
+	public function the_card_is_declared_outside_the_save_of_the_edit_screen(): void {
+		$unchanged = [ 'field' => 'pm_recorded', 'shown' => 'pm_recorded' ];
+
+		$this->submit_edit_screen( $unchanged, 'valid', [] );
+		$this->assertTrue( $this->is_card_declared( $this->subscription() ), 'not saving' );
+
+		$this->submit_edit_screen( $unchanged, 'valid', [ 'woocommerce_process_shop_order_meta', 'woocommerce_process_shop_subscription_meta' ] );
+		$this->assertTrue( $this->is_card_declared( $this->subscription() ), 'after the save' );
+
+		$this->submit_edit_screen( $unchanged, 'invalid' );
+		$this->assertTrue( $this->is_card_declared( $this->subscription() ), 'invalid nonce' );
+	}
+
+	#[Test]
+	public function the_card_field_also_sends_the_card_it_shows(): void {
+		$name = '_payment_method_meta[payjp_card][post_meta][_payjp_payment_method_id]';
+
+		ob_start();
+		Payjp_Subscriptions::render_card_field( $this->subscription(), $name, 'pm_"><b>' );
+		$html = (string) ob_get_clean();
+
+		$this->assertStringContainsString( '<input type="text" class="short" name="' . $name . '" id="' . $name . '" value="pm_&quot;&gt;&lt;b&gt;"', $html );
+		$this->assertStringContainsString( '<input type="hidden" name="payjp_shown_payment_method_id" value="pm_&quot;&gt;&lt;b&gt;">', $html );
+	}
+
+	/**
+	 * WooCommerce Subscriptions passes null when no card is recorded.
+	 */
+	#[Test]
+	public function the_card_field_is_empty_without_a_recorded_card(): void {
+		ob_start();
+		Payjp_Subscriptions::render_card_field( $this->subscription( '' ), 'card', null );
+
+		$this->assertSame( 2, substr_count( (string) ob_get_clean(), 'value=""' ) );
+	}
+
 	// ── Hooks ────────────────────────────────────────────────────────────────
 
 	/**
-	 * Both callbacks need the subscription, the second argument. The process is separate
+	 * The callbacks need more than the first argument. The process is separate
 	 * because the class must not exist for the other tests.
 	 */
 	#[Test]
 	#[RunInSeparateProcess]
-	public function hooks_are_registered_with_two_arguments(): void {
+	public function hooks_are_registered_with_their_arguments(): void {
 		class_alias( \stdClass::class, 'WC_Subscriptions' );
 		Filters\expectAdded( 'woocommerce_subscription_payment_meta' )
 			->once()
@@ -351,6 +501,9 @@ class SubscriptionPaymentMetaTest extends TestCase {
 		Actions\expectAdded( 'woocommerce_subscription_validate_payment_meta_payjp_card' )
 			->once()
 			->with( [ Payjp_Subscriptions::class, 'validate_payment_meta' ], 10, 2 );
+		Actions\expectAdded( 'woocommerce_subscription_payment_meta_input_payjp_card_post_meta__payjp_payment_method_id' )
+			->once()
+			->with( [ Payjp_Subscriptions::class, 'render_card_field' ], 10, 3 );
 
 		Payjp_Subscriptions::init();
 

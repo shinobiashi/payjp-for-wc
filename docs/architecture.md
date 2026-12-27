@@ -132,6 +132,15 @@ WooCommerce がチェックアウト処理時にセッションへ書き込む
 例外は、支払い済みの注文（`Payjp_Settings::is_already_paid()`）でのカードと PayPay の間の切り替え。セッションと
 一致しても巻き戻す（#79。次の節）。
 
+セッションが無いとき（REST API と cron。Store API は除く）は、顧客の操作ではなく外部システムやプラグインが意図して
+変えたものなので、管理画面と同じく何もせずに通す（#92）。`_payjp_*` メタと `transaction_id` は消さない。支払い済みの
+注文は返金に、未払いの注文は、放置したフローが後から成功したときに Webhook が注文を見つけるのに使う。WP-CLI には
+セッションがあるので、WP-CLI からの変更は今も巻き戻る（`docs/review-backlog.md`）。
+
+確定の後に支払い方法を直す `fix_payment_method_after_complete()` は、取引 ID が注文の `_payjp_payment_flow_id` と一致するとき、
+つまり PAY.JP のフローで確定したときだけ PAY.JP に戻す（#92）。メタが残っているだけで戻すと、REST の `set_paid` のように
+外部が確定した注文の支払い方法まで PAY.JP になる。PAY.JP で確定する経路は、フロー ID を `payment_complete()` に渡すこと。
+
 正当な切り替えを許可する際は、`_payjp_*` メタだけでなく **`transaction_id`
 （注文の独立したフィールド）も必ずクリアする**こと。
 `Payjp_Webhook_Handler::find_order_by_flow_id()` はメタへのフォールバック

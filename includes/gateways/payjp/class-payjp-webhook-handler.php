@@ -225,17 +225,21 @@ class Payjp_Webhook_Handler {
 	private static function alert_succeeded_after_final( WC_Order $order, string $flow_id, array $flow ): void {
 		// Not an anomaly: cancel_payment_flow() already auto-refunded this succeeded
 		// flow when the order was cancelled, so a delayed/retried webhook is expected.
-		if ( '1' === (string) $order->get_meta( '_payjp_cancel_refund_processed' ) ) {
+		// A refund recorded up to 1.0.3 does not say which flow it was for, so that
+		// order is reported: this may be a later payment nobody refunded (#77).
+		if ( Payjp_Settings::CANCEL_REFUND_DONE === Payjp_Settings::get_cancel_refund_state( $order, $flow_id ) ) {
 			return;
 		}
 
 		// Idempotency: PAY.JP retries non-2xx responses up to 3 times and allows
-		// manual redelivery from the dashboard; only alert once per order.
-		if ( $order->get_meta( '_payjp_alerted_late_succeeded' ) ) {
+		// manual redelivery from the dashboard; only alert once per flow. The flag
+		// kept for the whole order up to 1.0.3 is not read, so such an order is
+		// reported again (#77).
+		if ( $order->get_meta( '_payjp_alerted_late_succeeded_' . $flow_id ) ) {
 			return;
 		}
 
-		$order->update_meta_data( '_payjp_alerted_late_succeeded', '1' );
+		$order->update_meta_data( '_payjp_alerted_late_succeeded_' . $flow_id, '1' );
 		$order->save();
 
 		$order->add_order_note(
@@ -352,12 +356,14 @@ class Payjp_Webhook_Handler {
 			return;
 		}
 
-		// Idempotency: only alert/void once per order.
-		if ( $order->get_meta( '_payjp_alerted_late_capturable' ) ) {
+		// Idempotency: only alert/void once per flow. An authorization of a later
+		// flow must be voided too (#77). As above, the flag kept for the whole order
+		// up to 1.0.3 is not read.
+		if ( $order->get_meta( '_payjp_alerted_late_capturable_' . $flow_id ) ) {
 			return;
 		}
 
-		$order->update_meta_data( '_payjp_alerted_late_capturable', '1' );
+		$order->update_meta_data( '_payjp_alerted_late_capturable_' . $flow_id, '1' );
 		$order->save();
 
 		$voided         = false;
@@ -375,7 +381,10 @@ class Payjp_Webhook_Handler {
 					);
 					$voided = true;
 				} catch ( RuntimeException $e ) {
-					$voided     = false;
+					// PAY.JP refuses to cancel a flow twice. The authorization may be
+					// voided already, as by 1.0.3 before this event was redelivered, so
+					// look before reporting that the funds remain reserved (#77).
+					$voided     = self::is_flow_canceled( $api, $flow_id, $order->get_id() );
 					$void_error = $e;
 				}
 			}
@@ -464,6 +473,23 @@ class Payjp_Webhook_Handler {
 				)
 			);
 		}
+	}
+
+	/**
+	 * Whether PAY.JP reports the flow as canceled. False when it cannot be asked.
+	 *
+	 * @param Payjp_API $api      API client for the flow's environment.
+	 * @param string    $flow_id  Payment Flow ID.
+	 * @param int       $order_id Order ID for the log.
+	 */
+	private static function is_flow_canceled( Payjp_API $api, string $flow_id, int $order_id ): bool {
+		try {
+			$flow = $api->get( '/payment_flows/' . rawurlencode( $flow_id ), $order_id );
+		} catch ( RuntimeException ) {
+			return false; // Payjp_API already logged the request.
+		}
+
+		return isset( $flow['status'] ) && 'canceled' === $flow['status'];
 	}
 
 	/**

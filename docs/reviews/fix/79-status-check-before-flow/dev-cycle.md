@@ -1,0 +1,21 @@
+# dev-cycle 状態: fix/79-status-check-before-flow
+- CI: あり（GitHub Actions）
+- 記録: docs/reviews/fix/79-status-check-before-flow/
+- タスク: #79 PAY.JP へ送る前に注文の状態を確かめる（1.0.4）。`auto-commit`
+- 開始: 2026-12-27
+- PR: 未作成
+- 現在のステップ: 3（review-loop）
+- Copilot: 依頼 0 回
+- Codex: 依頼 0 回
+
+## 計画の要点（2026-12-27 承認）
+- カードと PayPay の `process_payment()` で、フローを作る前に `is_payable_status()` を確かめて止める。定期購入のカード変更は今までどおり通す。課金の後の確認（#56）と ¥0 の注文の確認（#75）は残す
+- 決定 B: 支払い済みの注文（`is_completed_by_flow()`）の二度払いも、この PR で止める
+- 計画への追加（ユーザー承認）: 支払い済みの注文でカードと PayPay を切り替えると loader が取引 ID を消し、B の確認をすり抜ける。`correct_payment_method_before_save()` でその切り替えを巻き戻す
+
+## ログ
+| 日時(JST) | ステップ | 内容 |
+|---|---|---|
+| 2026-12-27 | 1 | 計画承認（B） |
+| 2026-12-27 | 2 | wp-env（WC 11.4.1、PAY.JP への通信は差し替え）で支払いページと Store API × 新しいカード・保存カード・PayPay を main と比較。main では、片方のフィルターだけの状態と支払い済みの注文で、9 通りずつすべてフローを作った（保存カードは課金して返金）。loader の経路が残ることも確認し、ユーザーに確認して追加 |
+| 2026-12-27 | 2 | 実装。修正後は同じ場面のすべてで PAY.JP への送信 0 件、支払える注文の結果は main と同じ。PHPCS・PHPStan 0 件、PHPUnit 445 件、ミューテーション 10 件すべて検出 |

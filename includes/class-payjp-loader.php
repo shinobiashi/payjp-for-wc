@@ -171,6 +171,12 @@ class Payjp_Loader {
 	 * run, for both classic and Block checkout) is the authoritative signal of what the
 	 * customer actually picked.
 	 *
+	 * An order that a PAY.JP payment already completed can still be payable, when the
+	 * store moves paid orders to a status it adds to both WooCommerce payment status
+	 * filters. A switch between card and PayPay is then reverted even if the customer
+	 * chose it: process_payment() refuses the second payment by the transaction ID, which
+	 * clearing the meta would remove, and the order keeps the method that was paid (#79).
+	 *
 	 * @param \WC_Order $order Order being saved.
 	 */
 	public static function correct_payment_method_before_save( \WC_Order $order ): void {
@@ -203,7 +209,10 @@ class Payjp_Loader {
 			return;
 		}
 
-		if ( self::is_customers_actual_selection( $changes['payment_method'] ) ) {
+		$keeps_payment = in_array( $changes['payment_method'], $gateway_map, true )
+			&& Payjp_Settings::is_completed_by_flow( $order, (string) $order->get_transaction_id() );
+
+		if ( ! $keeps_payment && self::is_customers_actual_selection( $changes['payment_method'] ) ) {
 			// The customer genuinely switched away from PAY.JP. Clear the stale meta
 			// so it can't resurface later, e.g. a delayed payment_flow.succeeded webhook
 			// for the abandoned flow completing this order via Payjp_Webhook_Handler's

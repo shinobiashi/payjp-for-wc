@@ -281,6 +281,10 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			return $this->process_subscription_card_change( $order, $raw_token_id );
 		}
 
+		if ( ! $this->ensure_payable_order( $order ) ) {
+			return array( 'result' => 'failure' );
+		}
+
 		// Always overwrite payment_method and payment_method_title to guarantee the
 		// correct values are persisted. Block Checkout's update_order_from_request()
 		// may fix the gateway ID (string call) without updating payment_method_title,

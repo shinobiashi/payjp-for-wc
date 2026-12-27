@@ -158,7 +158,9 @@ class Payjp_Settings {
 	 *
 	 * The paths that complete an order after the payment was made (the return
 	 * URL, the payment_flow.succeeded webhook and subscription renewals) check
-	 * this before payment_complete() (#22, #58).
+	 * this before payment_complete() (#22, #58). process_payment() checks it
+	 * before it asks PAY.JP for a payment, so that an order these paths would
+	 * refuse is not charged (#79).
 	 *
 	 * @param WC_Order $order Order the payment is for.
 	 */

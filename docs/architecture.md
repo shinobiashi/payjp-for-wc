@@ -129,6 +129,9 @@ WooCommerce がチェックアウト処理時にセッションへ書き込む
 `chosen_payment_method`。これと一致する変更は正当な切り替えとして許可し、
 そうでなければ `_payjp_payment_method` メタを根拠に巻き戻す。
 
+例外は、PAY.JP で支払い済みの注文（`is_completed_by_flow()`）でのカードと PayPay の間の切り替え。セッションと
+一致しても巻き戻す（#79。次の節）。
+
 正当な切り替えを許可する際は、`_payjp_*` メタだけでなく **`transaction_id`
 （注文の独立したフィールド）も必ずクリアする**こと。
 `Payjp_Webhook_Handler::find_order_by_flow_id()` はメタへのフォールバック
@@ -185,10 +188,24 @@ WooCommerce コアの `payment_complete()` はデフォルトで `cancelled` も
 オーソリの注文を管理者がストアの足した状態に手で移し、PAY.JP のダッシュボードでキャプチャーした場合は、Webhook が何もしない
 （プラグインのキャプチャーは `completed` への変更で動き、そこでは `is_paid()` が先に止める。`docs/review-backlog.md`）。
 
-独自の状態のうち `woocommerce_valid_order_statuses_for_payment` にだけあるものは、
-`process_payment()` が状態を確かめないので、課金してから戻りで拒否される（保存カードでは、
-課金の後の読み直しで拒否して返金する。#56）。課金の前に止める対応は #58 の範囲外として
-`docs/review-backlog.md` に送ってある。
+支払いを始める側（カードと PayPay の `process_payment()`）も、PAY.JP へ何か送る前に
+`WC_Gateway_Payjp::ensure_payable_order()` で同じ 2 つを確かめる（#79）。WC の支払いページと Store API は
+`needs_payment()` だけを見て `process_payment()` を呼ぶので、`woocommerce_valid_order_statuses_for_payment` にだけある
+状態の注文は、確かめないと課金してから戻りで拒否される（保存カードは課金の後に返金。#56）。支払い後の状態を両方の
+フィルターに入れた店では、支払い済みの注文も `needs_payment()` が真のままなので、`is_completed_by_flow()` を注文の
+取引 ID で見て、二度目の課金を止める（更新の課金と同じ形）。止めたときは「This order can no longer be paid.」を出し、
+デバッグログに注文の状態と、支払い済みだったかを残す。
+
+- カードでは、定期購入の「支払い方法の変更」の分岐の後で呼ぶ。そこに渡るのは定期購入そのもので（決定 15）、
+  `active` は支払いを確定できる状態ではないため、先に呼ぶとカードを変えられなくなる
+- 課金の後の読み直し（#56）は残す。課金の間に変わった注文は、先の確認では見えない
+- 支払い済みの注文で、顧客がカードと PayPay を切り替えると、`correct_payment_method_before_save()` が
+  取引 ID を消し、支払い済みだと分からなくなる。そのため、`is_completed_by_flow()` が真の注文では、この 2 つの間の
+  切り替えを許さず、支払った方法に戻す。他社の決済への切り替えは今までどおり通す
+- 同じ注文で追加の支払いを PAY.JP で受けるには、注文を `pending` に戻す（`is_completed_by_flow()` は
+  `pending`・`failed`・`on-hold` では偽）
+- WC 9.0 の Store API は、`process_payment()` の前に注文を `pending` へ移す（10.0.0 と 11.4.1 は、既存の注文の支払いでは移さない）。
+  この版では、どの状態から来た注文も `pending` として届くので、Store API からの支払いはここでは止まらない
 
 定期購入の更新（`Payjp_Subscriptions::handle_scheduled_payment()`）は、メソッドの
 先頭でこの許可リストを確かめる。$0 の更新の分岐と PAY.JP へのリクエストより前なので、

@@ -129,6 +129,7 @@ class LoaderPaymentMethodCorrectionTest extends TestCase {
 
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_changes' )->andReturn( array( 'payment_method' => 'payjp_card' ) );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_method' )->andReturn( 'paypay' );
 		$order->shouldReceive( 'set_payment_method' )->once()->with( 'payjp_paypay' );
 		$order->shouldReceive( 'set_payment_method_title' )->once()->with( 'PayPay' );
@@ -162,6 +163,7 @@ class LoaderPaymentMethodCorrectionTest extends TestCase {
 
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_changes' )->andReturn( array( 'payment_method' => 'payjp_card' ) );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_method' )->andReturn( 'paypay' );
 		$order->shouldReceive( 'set_payment_method' )->once()->with( 'payjp_paypay' );
 		$order->shouldNotReceive( 'set_payment_method_title' );
@@ -207,6 +209,64 @@ class LoaderPaymentMethodCorrectionTest extends TestCase {
 		$wc->session->shouldReceive( 'get' )->with( 'chosen_payment_method' )->andReturn( 'cod' );
 
 		Functions\when( 'WC' )->justReturn( $wc );
+
+		Payjp_Loader::correct_payment_method_before_save( $order );
+	}
+
+	/**
+	 * A switch between card and PayPay that the customer chose, on an order in a
+	 * status the store adds to both WooCommerce payment status filters.
+	 *
+	 * @param string $transaction_id Transaction ID; an order that has one also has a paid date.
+	 * @return WC_Order&\Mockery\MockInterface
+	 */
+	private function switched_to_paypay( string $transaction_id ): WC_Order {
+		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_changes' )->andReturn( array( 'payment_method' => 'payjp_paypay' ) );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_method' )->andReturn( 'card' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( $transaction_id );
+		$order->shouldReceive( 'get_date_paid' )->andReturn( '' === $transaction_id ? null : new \DateTimeImmutable() );
+		$order->shouldReceive( 'has_status' )->with( array( 'pending', 'failed', 'on-hold' ) )->andReturn( false );
+
+		$payment_gateways = Mockery::mock();
+		$payment_gateways->shouldReceive( 'payment_gateways' )->andReturn( array() );
+
+		$wc          = Mockery::mock();
+		$wc->session = Mockery::mock();
+		$wc->session->shouldReceive( 'get' )->with( 'chosen_payment_method' )->andReturn( 'payjp_paypay' );
+		$wc->shouldReceive( 'payment_gateways' )->andReturn( $payment_gateways );
+		Functions\when( 'WC' )->justReturn( $wc );
+
+		return $order;
+	}
+
+	/**
+	 * An order PAY.JP already completed keeps its transaction ID, by which
+	 * process_payment() refuses the second payment (#79), and the method that was paid.
+	 */
+	#[Test]
+	public function paid_order_keeps_its_payment_when_the_customer_switches_between_payjp_methods(): void {
+		$this->expectNotToPerformAssertions();
+
+		$order = $this->switched_to_paypay( 'pflw_0' );
+		$order->shouldReceive( 'set_payment_method' )->once()->with( 'payjp_card' );
+		$order->shouldNotReceive( 'delete_meta_data' );
+		$order->shouldNotReceive( 'set_transaction_id' );
+
+		Payjp_Loader::correct_payment_method_before_save( $order );
+	}
+
+	/**
+	 * An unpaid order is switched as before.
+	 */
+	#[Test]
+	public function unpaid_order_is_switched_between_payjp_methods(): void {
+		$this->expectNotToPerformAssertions();
+
+		$order = $this->switched_to_paypay( '' );
+		$order->shouldNotReceive( 'set_payment_method' );
+		$order->shouldReceive( 'delete_meta_data' )->times( 4 );
+		$order->shouldReceive( 'set_transaction_id' )->once()->with( '' );
 
 		Payjp_Loader::correct_payment_method_before_save( $order );
 	}

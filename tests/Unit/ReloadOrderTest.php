@@ -204,6 +204,9 @@ class ReloadOrderTest extends TestCase {
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
 		$order->shouldReceive( 'get_order_key' )->andReturn( 'wc_order_key' );
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
+		// Payable before the charge (#79); each test sets what the charge finds after it.
+		$order->shouldReceive( 'has_status' )->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( true );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'get_total' )->andReturn( '1000' );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
 		$order->shouldReceive( 'set_payment_method' );

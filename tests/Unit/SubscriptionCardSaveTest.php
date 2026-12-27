@@ -185,6 +185,8 @@ class SubscriptionCardSaveTest extends TestCase {
 		$meta  = [];
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
+		$order->shouldReceive( 'has_status' )->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( true );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
 		$order->shouldReceive( 'set_payment_method' );
 		$order->shouldReceive( 'set_payment_method_title' );

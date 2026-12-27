@@ -200,6 +200,42 @@ class SubscriptionPaymentMetaTest extends TestCase {
 	}
 
 	/**
+	 * Payment meta without a value for the card.
+	 *
+	 * @return array<string, array{0: array<string, mixed>}>
+	 */
+	public static function payment_meta_without_a_value(): array {
+		return [
+			'null'     => [ [ 'post_meta' => [ '_payjp_payment_method_id' => [ 'value' => null ] ] ] ],
+			'no value' => [ [ 'post_meta' => [ '_payjp_payment_method_id' => [ 'label' => 'Card' ] ] ] ],
+			'no field' => [ [ 'post_meta' => [] ] ],
+			'nothing'  => [ [] ],
+		];
+	}
+
+	/**
+	 * A missing value is read as "no card", not refused as a value that is not text (#85).
+	 *
+	 * @param array<string, mixed> $payment_meta Payment meta.
+	 */
+	#[Test]
+	#[DataProvider( 'payment_meta_without_a_value' )]
+	public function a_missing_value_is_accepted_as_an_empty_card( array $payment_meta ): void {
+		$this->expectNotToPerformAssertions();
+
+		Payjp_Subscriptions::validate_payment_meta( $payment_meta, $this->subscription() );
+	}
+
+	/**
+	 * The currency is checked only when the gateway changes: a subscription that is
+	 * already on PAY.JP can still get another card (#85).
+	 */
+	#[Test]
+	public function the_card_of_a_subscription_in_another_currency_can_be_replaced(): void {
+		$this->assertNull( $this->error_for( 'pm_saved', $this->subscription( 'pm_recorded', 'payjp_card', 'USD' ) ) );
+	}
+
+	/**
 	 * Values that are not a saved PAY.JP card of the customer.
 	 *
 	 * @return array<string, array{0: string}>

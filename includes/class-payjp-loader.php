@@ -163,6 +163,12 @@ class Payjp_Loader {
 	 * payment_method from the Edit Order screen (or an admin-side integration) would
 	 * have that change silently reverted.
 	 *
+	 * Skipped without a session too, for the same reason: WooCommerce creates none for
+	 * REST API requests (except the Store API) and cron, so the change was made on
+	 * purpose by an integration (#92). The PAY.JP meta and the transaction ID stay, as
+	 * in wp-admin: a paid order needs them to be refunded, and a webhook finds the
+	 * order by them if the abandoned flow is paid after all.
+	 *
 	 * A pending order started with PAY.JP (e.g. PayPay) is reused when the customer
 	 * clicks "Change payment method" and re-submits checkout with a different gateway
 	 * (e.g. Cash on Delivery). Without checking the customer's actual selection, this
@@ -207,6 +213,11 @@ class Payjp_Loader {
 		$correct_gateway = $gateway_map[ $payjp_method ];
 
 		if ( $correct_gateway === $changes['payment_method'] ) {
+			return;
+		}
+
+		// No session: a REST API request or cron, not a customer at the checkout (#92).
+		if ( null === WC()->session ) {
 			return;
 		}
 
@@ -283,6 +294,10 @@ class Payjp_Loader {
 	 * process_payment()) to ensure both the payment_method ID and payment_method_title
 	 * always reflect the actual gateway used.
 	 *
+	 * Only for an order that its PAY.JP flow completed, which has the flow ID as its
+	 * transaction ID. An integration can change the payment method of an order started
+	 * with PAY.JP and complete it itself, e.g. with set_paid in the REST API (#92).
+	 *
 	 * @param int $order_id WooCommerce order ID.
 	 */
 	public static function fix_payment_method_after_complete( int $order_id ): void {
@@ -305,6 +320,11 @@ class Payjp_Loader {
 		$correct_gateway = $gateway_map[ $payjp_method ];
 
 		if ( $correct_gateway === $order->get_payment_method() ) {
+			return;
+		}
+
+		$flow_id = (string) $order->get_meta( '_payjp_payment_flow_id' );
+		if ( '' === $flow_id || $flow_id !== (string) $order->get_transaction_id() ) {
 			return;
 		}
 

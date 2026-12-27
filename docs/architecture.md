@@ -133,13 +133,18 @@ WooCommerce がチェックアウト処理時にセッションへ書き込む
 一致しても巻き戻す（#79。次の節）。
 
 セッションが無いとき（REST API と cron。Store API は除く）は、顧客の操作ではなく外部システムやプラグインが意図して
-変えたものなので、管理画面と同じく何もせずに通す（#92）。`_payjp_*` メタと `transaction_id` は消さない。支払い済みの
-注文は返金に、未払いの注文は、放置したフローが後から成功したときに Webhook が注文を見つけるのに使う。WP-CLI には
-セッションがあるので、WP-CLI からの変更は今も巻き戻る（`docs/review-backlog.md`）。
+変えたものなので、管理画面と同じく何もせずに通す（#92）。例外は WC の PayPal ボタン（`wc/v3/paypal-buttons/create-order`）で、
+顧客の操作だがセッションが無い。これも通すが、メタは消えない。
 
-確定の後に支払い方法を直す `fix_payment_method_after_complete()` は、取引 ID が注文の `_payjp_payment_flow_id` と一致するとき、
-つまり PAY.JP のフローで確定したときだけ PAY.JP に戻す（#92）。メタが残っているだけで戻すと、REST の `set_paid` のように
-外部が確定した注文の支払い方法まで PAY.JP になる。PAY.JP で確定する経路は、フロー ID を `payment_complete()` に渡すこと。
+`_payjp_*` メタと `transaction_id` は消さない。PAY.JP で受け取った支払いの唯一の記録で、放置したフローが後から成功したときに
+Webhook が注文を見つけるのにも使う。ただし WC の返金・キャンセル時の自動返金・売上確定は、今の支払い方法のゲートウェイが
+行うので、他社の決済に変えた注文では動かない（PAY.JP に戻せば動く）。放置したフローの失敗の通知も注文に届く。
+WP-CLI にはセッションがあるので、WP-CLI からの変更は今も巻き戻る（いずれも `docs/review-backlog.md`）。
+
+確定の後に支払い方法を直す `fix_payment_method_after_complete()` は、取引 ID が注文の `_payjp_payment_flow_id` と一致するとき
+（PAY.JP のフローで確定した注文はこうなる）だけ PAY.JP に戻す（#92）。メタが残っているだけで戻すと、REST の `set_paid` のように
+外部が確定した注文の支払い方法まで PAY.JP になる。PAY.JP のフローで確定する経路は、フロー ID を `payment_complete()` に渡すこと
+（フローの無い ¥0 の注文と更新は除く。支払い方法は呼ぶ前に決まっている）。
 
 正当な切り替えを許可する際は、`_payjp_*` メタだけでなく **`transaction_id`
 （注文の独立したフィールド）も必ずクリアする**こと。

@@ -164,10 +164,11 @@ class Payjp_Loader {
 	 * have that change silently reverted.
 	 *
 	 * Skipped without a session too, for the same reason: WooCommerce creates none for
-	 * REST API requests (except the Store API) and cron, so the change was made on
-	 * purpose by an integration (#92). The PAY.JP meta and the transaction ID stay, as
-	 * in wp-admin: a paid order needs them to be refunded, and a webhook finds the
-	 * order by them if the abandoned flow is paid after all.
+	 * REST API requests (except the Store API) and cron, so there is no selection to
+	 * compare with and the change was made on purpose (#92). The PAY.JP meta and the
+	 * transaction ID stay, as in wp-admin: they are the only record of a payment
+	 * already taken, and a webhook finds the order by them if the abandoned flow is
+	 * paid after all.
 	 *
 	 * A pending order started with PAY.JP (e.g. PayPay) is reused when the customer
 	 * clicks "Change payment method" and re-submits checkout with a different gateway
@@ -216,7 +217,7 @@ class Payjp_Loader {
 			return;
 		}
 
-		// No session: a REST API request or cron, not a customer at the checkout (#92).
+		// No session: a REST API request or cron, not the cart sync this guards against (#92).
 		if ( null === WC()->session ) {
 			return;
 		}
@@ -294,8 +295,8 @@ class Payjp_Loader {
 	 * process_payment()) to ensure both the payment_method ID and payment_method_title
 	 * always reflect the actual gateway used.
 	 *
-	 * Only for an order that its PAY.JP flow completed, which has the flow ID as its
-	 * transaction ID. An integration can change the payment method of an order started
+	 * Only for an order whose transaction ID is its PAY.JP flow ID, as it is when the
+	 * flow completed the order. An integration can change the payment method of an order started
 	 * with PAY.JP and complete it itself, e.g. with set_paid in the REST API (#92).
 	 *
 	 * @param int $order_id WooCommerce order ID.

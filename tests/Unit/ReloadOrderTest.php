@@ -16,11 +16,13 @@ namespace Payjp\Tests\Unit;
 use Automattic\WooCommerce\Caches\OrderCache;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Brain\Monkey;
+use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use Payjp_API;
 use Payjp_Settings;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WC_Gateway_Payjp_Card;
@@ -204,6 +206,11 @@ class ReloadOrderTest extends TestCase {
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
 		$order->shouldReceive( 'get_order_key' )->andReturn( 'wc_order_key' );
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
+		// Payable before the charge (#79); each test sets what the charge finds after it.
+		$order->shouldReceive( 'has_status' )->andReturnUsing(
+			static fn( string|array $statuses ): bool => in_array( 'pending', (array) $statuses, true )
+		);
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'get_total' )->andReturn( '1000' );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
 		$order->shouldReceive( 'set_payment_method' );
@@ -228,9 +235,10 @@ class ReloadOrderTest extends TestCase {
 	 *
 	 * @param string $status Order status without the wc- prefix.
 	 * @param bool   $paid   Whether it counts as paid.
+	 * @param string $transaction_id Transaction ID; an order that has one also has a paid date.
 	 * @return WC_Order&\Mockery\MockInterface
 	 */
-	private function stored_as( string $status, bool $paid = false ): WC_Order {
+	private function stored_as( string $status, bool $paid = false, string $transaction_id = '' ): WC_Order {
 		$stored = Mockery::mock( WC_Order::class );
 		$stored->shouldReceive( 'get_id' )->andReturn( 1 );
 		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
@@ -239,7 +247,8 @@ class ReloadOrderTest extends TestCase {
 		$stored->shouldReceive( 'has_status' )->andReturnUsing(
 			static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true )
 		);
-		$stored->shouldReceive( 'get_transaction_id' )->andReturn( '' );
+		$stored->shouldReceive( 'get_transaction_id' )->andReturn( $transaction_id );
+		$stored->shouldReceive( 'get_date_paid' )->andReturn( '' === $transaction_id ? null : new \DateTimeImmutable() );
 		$stored->shouldReceive( 'get_checkout_order_received_url' )->andReturn( self::RECEIVED_URL );
 		return $stored;
 	}
@@ -334,5 +343,55 @@ class ReloadOrderTest extends TestCase {
 			$result
 		);
 		$this->assertSame( [ '/payment_flows' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+	}
+
+	/**
+	 * Whether cancelling the order refunded the transaction the stored order has.
+	 *
+	 * @return array<string, array{bool}>
+	 */
+	public static function earlier_transactions(): array {
+		return [
+			'still held' => [ false ],
+			'refunded'   => [ true ],
+		];
+	}
+
+	/**
+	 * An order found in a status the store adds to both payment filters, with a
+	 * paid transaction: the charge is refunded while that payment is held, and
+	 * kept when it was refunded and the store reopened the order (#79).
+	 *
+	 * @param bool $refunded Whether the earlier transaction was refunded.
+	 */
+	#[Test]
+	#[DataProvider( 'earlier_transactions' )]
+	public function saved_card_charge_is_kept_only_if_the_earlier_payment_was_refunded( bool $refunded ): void {
+		$add = static fn( array $statuses ): array => array_merge( $statuses, [ 'quote-accepted' ] );
+		Filters\expectApplied( 'woocommerce_valid_order_statuses_for_payment' )->andReturnUsing( $add );
+		Filters\expectApplied( 'woocommerce_valid_order_statuses_for_payment_complete' )->andReturnUsing( $add );
+		$stored = $this->stored_as( 'quote-accepted', false, 'pflw_0' );
+		$stored->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed_pflw_0' )->andReturn( $refunded ? '1' : '' );
+		$stored->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed' )->andReturn( '' );
+		$stored->shouldReceive( 'set_payment_method' );
+		$stored->shouldReceive( 'set_payment_method_title' );
+		$stored->shouldReceive( 'update_meta_data' );
+		$stored->shouldReceive( 'delete_meta_data' );
+		$stored->shouldReceive( 'add_order_note' );
+		$stored->shouldReceive( 'save' );
+		$stored->shouldReceive( 'payment_complete' )->times( $refunded ? 1 : 0 )->with( 'pflw_t' );
+		$this->charged_with_saved_card( $stored );
+		Payjp_API::$post_responses['/payment_refunds'] = [ 'id' => 'pyre_1' ];
+		Functions\when( 'wc_add_notice' )->justReturn();
+		$gateway = $this->gateway();
+		$gateway->shouldReceive( 'after_payment_complete' );
+
+		$result = $gateway->process_payment( 1 );
+
+		$this->assertSame( $refunded ? 'success' : 'failure', $result['result'] );
+		$this->assertSame(
+			$refunded ? [ '/payment_flows' ] : [ '/payment_flows', '/payment_refunds' ],
+			array_column( Payjp_API::$post_calls, 'endpoint' )
+		);
 	}
 }

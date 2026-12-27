@@ -158,7 +158,9 @@ class Payjp_Settings {
 	 *
 	 * The paths that complete an order after the payment was made (the return
 	 * URL, the payment_flow.succeeded webhook and subscription renewals) check
-	 * this before payment_complete() (#22, #58).
+	 * this before payment_complete() (#22, #58). process_payment() checks it
+	 * before it asks PAY.JP for a payment, so that an order these paths would
+	 * refuse is not charged (#79).
 	 *
 	 * @param WC_Order $order Order the payment is for.
 	 */
@@ -198,6 +200,28 @@ class Payjp_Settings {
 			&& $flow_id === $order->get_transaction_id()
 			&& null !== $order->get_date_paid()
 			&& ! $order->has_status( self::ALWAYS_PAYABLE_STATUSES );
+	}
+
+	/**
+	 * Whether the order holds a payment, so that another one must not be taken for it.
+	 *
+	 * True for an order that its own transaction completed (see is_completed_by_flow()),
+	 * unless cancelling the order refunded that transaction: a store can reopen such an
+	 * order, and it must be payable again (#77). The transaction can be another gateway's.
+	 * An order paid without a transaction ID, as by bank transfer, is not recognised.
+	 * With only the refund flag of 1.0.3 and earlier, which names no flow, the payment
+	 * counts as held: refusing a payment is safer than taking a second one.
+	 *
+	 * It does not tell which payment completed the order. To see whether a given flow
+	 * did, use is_completed_by_flow() (#79).
+	 *
+	 * @param WC_Order $order Order a payment is asked for.
+	 */
+	public static function is_already_paid( WC_Order $order ): bool {
+		$transaction_id = (string) $order->get_transaction_id();
+
+		return self::is_completed_by_flow( $order, $transaction_id )
+			&& self::CANCEL_REFUND_DONE !== self::get_cancel_refund_state( $order, $transaction_id );
 	}
 
 	/**

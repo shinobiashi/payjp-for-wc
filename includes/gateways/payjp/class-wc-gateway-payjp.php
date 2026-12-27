@@ -192,6 +192,47 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	}
 
 	/**
+	 * Reject an order that a PAY.JP payment could not complete, or that already holds
+	 * a payment (see Payjp_Settings::is_already_paid()), adding a customer-facing notice.
+	 *
+	 * WooCommerce lets the customer pay while WC_Order::needs_payment() is true, which
+	 * reads only woocommerce_valid_order_statuses_for_payment. An order in a status the
+	 * store adds to that filter alone would be charged first and refused afterwards. A
+	 * store can also make payment_complete() move the order to a status it adds to both
+	 * payment filters; needs_payment() stays true for that order, and it would be charged
+	 * a second time. Call this before anything is sent to PAY.JP (#79).
+	 *
+	 * Do not pass a subscription, as for a payment method change: its own status is not
+	 * one a payment can complete.
+	 *
+	 * @param WC_Order $order WooCommerce order.
+	 * @return bool True when a PAY.JP payment may be started for the order.
+	 */
+	protected function ensure_payable_order( WC_Order $order ): bool {
+		$already_paid = false;
+
+		if ( Payjp_Settings::is_payable_status( $order ) ) {
+			$already_paid = Payjp_Settings::is_already_paid( $order );
+			if ( ! $already_paid ) {
+				return true;
+			}
+		}
+
+		// The notice does not tell the store which status was refused, or why.
+		$this->get_logger()->log_event(
+			'payment_refused',
+			$order->get_id(),
+			array(
+				'order_status' => $order->get_status(),
+				'already_paid' => $already_paid ? 'yes' : 'no',
+			)
+		);
+		wc_add_notice( esc_html__( 'This order can no longer be paid.', 'payjp-for-wc' ), 'error' );
+
+		return false;
+	}
+
+	/**
 	 * Get a Payjp_API instance initialized with the currently active secret key and logger.
 	 */
 	protected function get_api(): Payjp_API {

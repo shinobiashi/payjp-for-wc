@@ -332,6 +332,8 @@ class SubscriptionCardChangeTest extends TestCase {
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
 		$order->shouldReceive( 'get_total' )->andReturn( '0' );
 		$order->shouldReceive( 'has_status' )->andReturnUsing( static fn( $statuses ): bool => in_array( $status, (array) $statuses, true ) );
+		$order->shouldReceive( 'get_status' )->andReturn( $status );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_card' );
 		$order->shouldReceive( 'set_payment_method' );
 		$order->shouldReceive( 'set_payment_method_title' );

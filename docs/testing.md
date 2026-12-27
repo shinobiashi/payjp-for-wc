@@ -17,6 +17,21 @@
   `3530 1113 3330 0000`（JCB）。エラー用: `4000 0000 0000 0002` → `card_declined`
 - 3DS: テストモードでは成否を選択できる専用認証画面が表示される
 
+### キャンセル時の返金を、実際のテストモードで確かめる（#77）
+
+チェックアウトの画面を通さず、保存カードで API から課金し、プラグインのキャンセル処理だけを通す。`wp eval-file` で流す。
+
+1. `Payjp_Settings::get_secret_key()` が `sk_test_` で始まることを確かめ、違えば止める
+2. 注文を作り（¥100、`payjp_card`）、`POST /payment_flows` に保存カードの `payment_method_id`、そのユーザーの `customer_id`、
+   `confirm: true` を渡して課金する
+3. 返ったフロー ID を `_payjp_payment_flow_id` に入れて `payment_complete()` を呼び、`cancelled` にする。`pending` に戻せば、
+   2 回目の支払いも同じ注文で試せる
+4. 終わったら、作ったフローすべてに `POST /payment_refunds`（`payment_flow_id` だけ。全額）を送る。400 `already_refunded` なら、
+   プラグインが全額返金していた。返金が通ったときは、プラグインは返金していなかった（課金はこれで残らない）
+5. 注文を消す。途中で止まっても 4 と 5 が走るよう `finally` に書く
+
+PAY.JP は、取り消し済みのフローをもう一度取り消すと 400 `invalid_status` を返す（2026-12-26 確認）。
+
 ## Webhook テスト
 
 - PAY.JP ダッシュボード > Webhook > テスト送信

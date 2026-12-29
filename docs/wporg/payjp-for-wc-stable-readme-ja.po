@@ -251,8 +251,8 @@ msgid "<strong>Data sent:</strong> The data needed to process payments on PAY.JP
 msgstr "<strong>送信するデータ:</strong> PAY.JP での決済の処理に必要なデータ。お客様の WordPress アカウントのメールアドレスも送信しますが、PAY.JP の顧客情報を作成するときだけです。顧客情報は、次のうち最初に起きた時点で作成します。チェックアウトでカードの保存を始めたとき（お客様が保存を選んだときと、自動更新のサブスクリプションでは常に）。マイアカウントの「決済方法を追加」ページを開いたとき（カードを登録せずにページを離れた場合も含みます）。チェックアウトで保存されなかったカードで、サブスクリプションの更新の決済を試みるとき。カード情報が WordPress サイトから送信されることは<strong>ありません</strong>。"
 
 #. Found in description list item.
-msgid "<strong>When called:</strong> When a customer pays, saves a card at checkout, or adds a card in My Account (starting when the Add payment method page is opened); when a saved card is removed; when an order is completed (to capture a payment that was only authorized), cancelled, or refunded; for subscription renewal payments (usually made in the background); when webhooks are processed; and in the background, to check payments that are still in progress."
-msgstr "<strong>呼び出すタイミング:</strong> お客様が支払うとき、チェックアウトでカードを保存するとき、マイアカウントでカードを登録するとき（「決済方法を追加」ページを開いた時点から）。保存済みのカードを削除したとき。注文の完了時（仮売上の決済をキャプチャするため）、キャンセル時、返金時。サブスクリプションの更新の決済時（通常はバックグラウンドで実行）。Webhook の処理中。バックグラウンドでは、処理中の決済の状態を確認するとき。"
+msgid "<strong>When called:</strong> When a customer pays, saves a card at checkout, or adds a card in My Account (starting when the Add payment method page is opened); when a payment is started over or the payment method is changed at checkout (to cancel the earlier payment); when a saved card is removed; when an order is completed (to capture a payment that was only authorized), cancelled, or refunded; for subscription renewal payments (usually made in the background); when webhooks are processed; and in the background, to check payments that are still in progress."
+msgstr "<strong>呼び出すタイミング:</strong> お客様が支払うとき、チェックアウトでカードを保存するとき、マイアカウントでカードを登録するとき（「決済方法を追加」ページを開いた時点から）。支払いをやり直したとき、またはチェックアウトで決済方法を変えたとき（前の決済をキャンセルするため）。保存済みのカードを削除したとき。注文の完了時（仮売上の決済をキャプチャするため）、キャンセル時、返金時。サブスクリプションの更新の決済時（通常はバックグラウンドで実行）。Webhook の処理中。バックグラウンドでは、処理中の決済の状態を確認するとき。"
 
 #. Found in description list item.
 msgid "<strong>Endpoint:</strong> <code>https://api.pay.jp/v2</code>"

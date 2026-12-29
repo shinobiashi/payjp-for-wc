@@ -3,10 +3,10 @@
 - 記録: docs/reviews/fix/98-zero-yen-refund/
 - タスク: #98 ¥0 の返金が PAY.JP で全額返金になるのを直す（auto-commit）
 - 開始: 2026-12-29
-- PR: 未作成
-- 現在のステップ: 4（push・PR 作成）
-- Copilot: 依頼 0 回
-- Codex: 依頼 0 回（push では動かない。`--request-codex` を付ける）
+- PR: #100 https://github.com/shinobiashi/payjp-for-wc/pull/100
+- 現在のステップ: 6（G2 の応答待ち。Copilot だけ）
+- Copilot: 依頼 1 回 / 未収束
+- Codex: 依頼 1 回 / 収束（G1 で指摘なし）
 
 ## ログ
 | 日時(JST) | ステップ | 内容 |
@@ -15,3 +15,5 @@
 | 2026-12-29 | 2 | 実装 3b04f53。品質チェック green（PHPUnit 545 件）。実際のテスト決済で main と比較し、計画どおり |
 | 2026-12-29 | 2 | 注文画面の確認（3b04f53、Playwright）: 0 円の API 返金は日本語・英語ともエラーのダイアログの文が一致、PAY.JP の返金 0 件。手動の返金は在庫だけ戻る。返金画面の既存の E2E は無い |
 | 2026-12-29 | 3 | review-loop R1 で APPROVE。Low 4 件（文書とコメント）を修正 |
+| 2026-12-29 | 4 | PR #100 を作成 |
+| 2026-12-29 | 7 | G1: Codex 指摘なし（収束）。Copilot 1 件（Low、テスト名）を修正 |

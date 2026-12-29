@@ -148,10 +148,12 @@ npm run lint:css     # CSS lint
    止めた注文は状態を変えずメモだけ残す（#53）。PAY.JP へのリクエストの後に結果を記録する経路（戻り・ポーリング・オーソリの Webhook・更新・保存カード）は、
    `Payjp_Settings::reload_order()` で読み直してから同じガードを当てる（払えなくなった課金は返金、失敗はメモだけ。#56・#57）。
    戻り・更新・ポーリングは、その前に `is_completed_by_flow()` をこのフローで見る（後だと確定済みの注文を返金する）。
+   戻り・ポーリング・オーソリの Webhook は、読み直した注文のフロー ID が取得したフローと違えば、確定せず `Payjp_Replaced_Flow::settle()` に渡す。
+   `is_completed_by_flow()` は支払日を見るので、ダウンロード商品だけの注文のオーソリ（`processing` でも支払日が無い）では偽になる（#78）
    確かめてから課金する形は排他にならないので、同時の更新の課金は決定 13 のキーで 1 つにする（#57）。詳細は `docs/architecture.md`
 6. **遅延 Webhook はステータスを変えず通知する**: 確定済み注文への `succeeded` /
    `amount_capturable_updated` 到着時は `processing`/`refunded` へ遷移させず、
-   注文メモ + 管理者メール（`Payjp_Admin_Notifier`）+ ログで可視化する（#23 の教訓）。
+   注文メモ + 管理者メール（`Payjp_Admin_Notifier`）+ ログで可視化する（#23 の教訓）。使わなくなったフローの成功だけは返金する（決定 4）。
    通知済みの目印もフローごとのキー（`…_{flow_id}`）にする。注文は、作り直したフローでもう一度支払える（#77）
    Webhook の本文は作られた時点の状態で、再配信では古い。`amount_capturable_updated` は本文の `status` で注文を進めず、
    フローを取り直して `requires_capture` のときだけ進める（読めなければ 503 で再送させる）。注文のフローかどうかは
@@ -211,7 +213,7 @@ npm run lint:css     # CSS lint
     一括変更で移せない定期購入は、検証で断らず `leave_out_unsupported_currency()` で先に外す（#76 の教訓）
 17. **フローが `succeeded` でも、返金済みのことがある**: PAY.JP は返金してもフローを変えず、返金をフローで絞って引く API も無い。
     `succeeded` のフローで `payment_complete()` を呼ぶ経路は、直前に `Payjp_Settings::is_flow_fully_refunded()` で止める
-    （課金したばかりの更新・保存カードは除く）。注文に結び付いたフローの返金（`do_refund()` と返金の Webhook）は
+    （課金したばかりの更新・保存カードは除く）。注文に結び付いたフローの返金（`do_refund()`・返金の Webhook・使わなくなったフローの返金）は
     `record_flow_refund()` で返金 ID ごとに金額を残す（注文に反映していない決済を返す `refund_unapplied_payment()` は対象外）。
     返金のイベントの実際の名前は `payment_refund.created` / `.completed`（ガイドは `refund.created`）で、`succeeded` だけを数える（#89 の教訓）
     `amount` を付けない返金は全額返金になる。全額は `null` だけで表し、1 円に満たない金額は送る前に断る。返金を送る経路を足すときも

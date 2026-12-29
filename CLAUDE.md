@@ -208,6 +208,8 @@ npm run lint:css     # CSS lint
     （課金したばかりの更新・保存カードは除く）。注文に結び付いたフローの返金（`do_refund()` と返金の Webhook）は
     `record_flow_refund()` で返金 ID ごとに金額を残す（注文に反映していない決済を返す `refund_unapplied_payment()` は対象外）。
     返金のイベントの実際の名前は `payment_refund.created` / `.completed`（ガイドは `refund.created`）で、`succeeded` だけを数える（#89 の教訓）
+    `amount` を付けない返金は全額返金になる。全額は `null` だけで表し、1 円に満たない金額は送る前に断る。返金を送る経路を足すときも
+    同じ（#98 の教訓）
 
 ---
 

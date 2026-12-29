@@ -13,6 +13,7 @@ namespace Payjp\Tests\Unit;
 use Brain\Monkey;
 use Brain\Monkey\Functions;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use WC_Gateway_Payjp_Paypay;
@@ -208,5 +209,47 @@ class PaypayGatewayRefundTest extends TestCase {
 		$this->api->shouldReceive( 'post' )->andReturn( [ 'id' => 'pyr_pp_label', 'amount' => 1000 ] );
 
 		$this->assertTrue( $this->gateway->process_refund( 1 ) );
+	}
+
+	// ── Refunds below 1 yen (#98) ─────────────────────────────────────────────
+
+	/**
+	 * Amounts that are not at least 1 yen. WooCommerce passes a string (an empty one when a REST request has
+	 * no amount); the other types cover code that calls the gateway directly.
+	 *
+	 * @return array<string, array{0: mixed}>
+	 */
+	public static function amounts_below_one_yen(): array {
+		return [
+			'int 0'        => [ 0 ],
+			'string 0'     => [ '0' ],
+			'string 0.00'  => [ '0.00' ],
+			'empty string' => [ '' ],
+			'rounds to 0'  => [ 0.4 ],
+			'negative'     => [ -1 ],
+		];
+	}
+
+	/**
+	 * PAY.JP refunds the whole payment when no amount is sent, so nothing may be sent for a refund of 0.
+	 */
+	#[Test]
+	#[DataProvider( 'amounts_below_one_yen' )]
+	public function refund_below_one_yen_sends_nothing_to_payjp( mixed $amount ): void {
+		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_pp_zero' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( '' );
+		$order->shouldNotReceive( 'update_meta_data' );
+		$order->shouldNotReceive( 'save' );
+		$order->shouldNotReceive( 'add_order_note' );
+		Functions\when( 'wc_get_order' )->justReturn( $order );
+
+		$this->api->shouldNotReceive( 'get' );
+		$this->api->shouldNotReceive( 'post' );
+
+		$result = $this->gateway->process_refund( 1, $amount );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'payjp_invalid_refund_amount', $result->get_error_code() );
 	}
 }

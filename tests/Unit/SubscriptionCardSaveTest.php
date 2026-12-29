@@ -364,6 +364,7 @@ class SubscriptionCardSaveTest extends TestCase {
 	 */
 	private function order_flagged_for_saving(): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
+		payjp_tests_without_refunds( $order );
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
 		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_card' );
@@ -680,6 +681,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		Payjp_Webhook_Handler::set_api_factory( static fn( string $key ) => new Payjp_API( $key ) );
 
 		$order = Mockery::mock( WC_Order::class );
+		payjp_tests_without_refunds( $order );
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
 		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_card' );
@@ -737,6 +739,7 @@ class SubscriptionCardSaveTest extends TestCase {
 	 */
 	private function polled_card_order( string $save_flag = '' ): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
+		payjp_tests_without_refunds( $order );
 		$order->shouldReceive( 'get_id' )->andReturn( 42 );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
 		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_card' );

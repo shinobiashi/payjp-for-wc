@@ -473,6 +473,15 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 		}
 
 		if ( 'succeeded' === $status ) {
+			// The order was paid with this flow, refunded and set back to awaiting
+			// payment; this URL was opened again (#89).
+			if ( Payjp_Settings::is_flow_fully_refunded( $order, $flow_id, $flow ) ) {
+				self::note_refunded_flow( $order, $flow_id );
+				wc_add_notice( __( 'Payment was not completed. Please try again.', 'payjp-for-wc' ), 'error' );
+				wp_safe_redirect( wc_get_checkout_url() );
+				exit;
+			}
+
 			$order->payment_complete( $flow_id );
 			Payjp_Pending_Payment_Monitor::clear( $order );
 			$logger->log_event( 'succeeded', $order_id, array( 'flow_id' => $flow_id ) );
@@ -598,6 +607,39 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 		if ( ! $cancelled ) {
 			$this->cancel_order( $order->get_id() );
 		}
+	}
+
+	/**
+	 * Note that a payment was not applied to the order because it was refunded (#89).
+	 *
+	 * Called by the return URL, the webhook and the poller. The order keeps its
+	 * status, and it can still be paid with a new flow. One note for each flow: the
+	 * event can be redelivered and the URL opened any number of times.
+	 *
+	 * @param WC_Order $order   Order awaiting payment.
+	 * @param string   $flow_id PAY.JP Payment Flow ID that was refunded.
+	 */
+	public static function note_refunded_flow( WC_Order $order, string $flow_id ): void {
+		$meta_key = '_payjp_refunded_flow_noted_' . $flow_id;
+		if ( $order->get_meta( $meta_key ) ) {
+			return;
+		}
+
+		$order->update_meta_data( $meta_key, '1' );
+		$order->save();
+
+		$order->add_order_note(
+			sprintf(
+				/* translators: %s: PAY.JP Payment Flow ID. */
+				__( 'PAY.JP: This payment was already refunded in full, so the order was not completed with it. A new payment is needed to complete the order. (Payment Flow ID: %s)', 'payjp-for-wc' ),
+				esc_html( $flow_id )
+			)
+		);
+
+		JP4WC_Logger::get_instance(
+			'payjp-for-wc',
+			static fn() => (bool) Payjp_Settings::get( 'debug_log' )
+		)->log_event( 'refunded_flow_ignored', $order->get_id(), array( 'flow_id' => $flow_id ) );
 	}
 
 	/**
@@ -771,7 +813,16 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			);
 		}
 
-		// Seed the idempotency marker so the refund.created webhook skips adding a duplicate note.
+		// PAY.JP answers with the amount it refunds. Without it, use the amount asked
+		// for, or the order total for a full refund. A PayPay refund is still pending
+		// here and is counted already, as the cancellation refund is (#77).
+		$refunded = isset( $refund['amount'] ) && is_numeric( $refund['amount'] ) ? (int) $refund['amount'] : 0;
+		if ( $refunded <= 0 ) {
+			$refunded = $body['amount'] ?? (int) round( (float) $order->get_total() );
+		}
+		Payjp_Settings::record_flow_refund( $order, $flow_id, $refund_id, $refunded );
+
+		// Seed the idempotency marker so the refund webhook skips adding a duplicate note.
 		$order->update_meta_data( '_payjp_refund_processed_' . $refund_id, '1' );
 		$order->save();
 

@@ -245,6 +245,7 @@ class GatewayCancelTest extends TestCase {
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed_pflw_paid' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'automatic' );
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_flow_refund_pflw_paid_pyr_auto', '1000' )->once();
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_refund_processed_pyr_auto', '1' )->once();
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_cancel_refund_processed_pflw_paid', '1' )->once();
 		$order->shouldReceive( 'save' )->twice();
@@ -264,7 +265,7 @@ class GatewayCancelTest extends TestCase {
 		$this->api->shouldReceive( 'post' )
 			->once()
 			->with( '/payment_refunds', array( 'payment_flow_id' => 'pflw_paid' ) )
-			->andReturn( array( 'id' => 'pyr_auto' ) );
+			->andReturn( array( 'id' => 'pyr_auto', 'amount' => 1000 ) );
 
 		$this->card->cancel_order( 1 );
 	}
@@ -388,6 +389,7 @@ class GatewayCancelTest extends TestCase {
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed_pflw_race' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'automatic' );
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_flow_refund_pflw_race_pyr_race', '1000' )->once();
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_refund_processed_pyr_race', '1' )->once();
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_cancel_refund_processed_pflw_race', '1' )->once();
 		$order->shouldReceive( 'save' )->twice();
@@ -429,7 +431,7 @@ class GatewayCancelTest extends TestCase {
 		$this->api->shouldReceive( 'post' )
 			->once()
 			->with( '/payment_refunds', array( 'payment_flow_id' => 'pflw_race' ) )
-			->andReturn( array( 'id' => 'pyr_race' ) );
+			->andReturn( array( 'id' => 'pyr_race', 'amount' => 1000 ) );
 
 		$this->card->cancel_order( 1 );
 	}

@@ -26,7 +26,7 @@ if ( class_exists( 'Payjp_Webhook_Handler' ) ) {
  *   - payment_flow.succeeded                → payment_complete()
  *   - payment_flow.amount_capturable_updated → update_status('processing') for requires_capture (manual capture)
  *   - payment_flow.payment_failed           → update_status('failed')
- *   - refund.created                        → add order note
+ *   - payment_refund.created / .completed   → record the refund and add order note
  */
 class Payjp_Webhook_Handler {
 
@@ -119,8 +119,12 @@ class Payjp_Webhook_Handler {
 				self::handle_payment_failed( $object );
 				break;
 
+			// PAY.JP sends payment_refund.*; its guide names the events refund.* (#89).
+			case 'payment_refund.created':
+			case 'payment_refund.completed':
 			case 'refund.created':
-				self::handle_refund_created( $object );
+			case 'refund.updated':
+				self::handle_refund( $object );
 				break;
 		}
 
@@ -196,6 +200,14 @@ class Payjp_Webhook_Handler {
 			return;
 		}
 
+		// A refunded flow stays 'succeeded', and an order set back to awaiting payment
+		// after the refund is payable again. An event delivered again must not
+		// complete it with the refunded payment (#89).
+		if ( Payjp_Settings::is_flow_fully_refunded( $order, $flow_id, $flow ) ) {
+			WC_Gateway_Payjp::note_refunded_flow( $order, $flow_id );
+			return;
+		}
+
 		$order->payment_complete( $flow_id );
 		$order->add_order_note( __( 'PAY.JP: Payment confirmed via webhook.', 'payjp-for-wc' ) );
 		if ( class_exists( 'Payjp_Pending_Payment_Monitor' ) ) {
@@ -223,11 +235,12 @@ class Payjp_Webhook_Handler {
 	 * @param array<string, mixed> $flow    Payment Flow object from the webhook payload.
 	 */
 	private static function alert_succeeded_after_final( WC_Order $order, string $flow_id, array $flow ): void {
-		// Not an anomaly: cancel_payment_flow() already auto-refunded this succeeded
-		// flow when the order was cancelled, so a delayed/retried webhook is expected.
-		// A refund recorded up to 1.0.3 does not say which flow it was for, so that
-		// order is reported: this may be a later payment nobody refunded (#77).
-		if ( Payjp_Settings::CANCEL_REFUND_DONE === Payjp_Settings::get_cancel_refund_state( $order, $flow_id ) ) {
+		// Not an anomaly: this flow was refunded in full, by cancel_payment_flow() when
+		// the order was cancelled, from the order screen or in the PAY.JP dashboard
+		// (#89), so a delayed/retried webhook is expected. A refund recorded up to
+		// 1.0.3 does not say which flow it was for, so that order is reported: this
+		// may be a later payment nobody refunded (#77).
+		if ( Payjp_Settings::is_flow_fully_refunded( $order, $flow_id, $flow ) ) {
 			return;
 		}
 
@@ -614,12 +627,23 @@ class Payjp_Webhook_Handler {
 	}
 
 	/**
-	 * Handle refund.created: add an order note with the refund details.
+	 * Handle a refund event: record the amount for its flow and add an order note.
+	 *
+	 * Seen in test mode on 2026-12-29: payment_refund.created and
+	 * payment_refund.completed come for every refund, a few milliseconds apart and in
+	 * either order, with the flow in payment_flow_id. A PayPay refund is 'pending' in
+	 * the first and 'succeeded' in the second, so only 'succeeded' is handled. The
+	 * guide shows refund.created with the flow in payment_flow; that form is read too.
 	 *
 	 * @param array<string, mixed> $refund Refund object from the webhook payload.
 	 */
-	private static function handle_refund_created( array $refund ): void {
-		$flow_id   = isset( $refund['payment_flow'] ) && is_string( $refund['payment_flow'] ) ? $refund['payment_flow'] : '';
+	private static function handle_refund( array $refund ): void {
+		if ( ! isset( $refund['status'] ) || 'succeeded' !== $refund['status'] ) {
+			return;
+		}
+
+		$flow_id   = $refund['payment_flow_id'] ?? $refund['payment_flow'] ?? '';
+		$flow_id   = is_string( $flow_id ) ? $flow_id : '';
 		$refund_id = isset( $refund['id'] ) && is_string( $refund['id'] ) ? $refund['id'] : '';
 		// Accept any numeric value; cast to int for consistent formatting.
 		$amount = isset( $refund['amount'] ) && is_numeric( $refund['amount'] ) ? (int) $refund['amount'] : 0;
@@ -633,11 +657,15 @@ class Payjp_Webhook_Handler {
 			return;
 		}
 
-		// Idempotency: skip if this refund has already been processed.
+		// Idempotency: skip if this refund has already been processed, by an earlier
+		// event or by do_refund(). Both record the amount with this marker.
 		if ( $order->get_meta( '_payjp_refund_processed_' . $refund_id ) ) {
 			return;
 		}
 
+		if ( $amount > 0 ) {
+			Payjp_Settings::record_flow_refund( $order, $flow_id, $refund_id, $amount );
+		}
 		$order->update_meta_data( '_payjp_refund_processed_' . $refund_id, '1' );
 		$order->save();
 

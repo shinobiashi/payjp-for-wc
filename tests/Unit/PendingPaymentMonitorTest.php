@@ -56,6 +56,7 @@ class PendingPaymentMonitorTest extends TestCase {
 	 */
 	private function pending_order_mock( string $livemode = '0', string $attempts = '', ?int $flagged_at = null ): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
+		payjp_tests_without_refunds( $order );
 		$order->shouldReceive( 'get_id' )->andReturn( 42 );
 		$order->shouldReceive( 'is_paid' )->andReturn( false );
 		// A pending order: answers as WC_Order does for a single status or a list.

@@ -119,6 +119,7 @@ class CardGatewayRefundTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_xyz' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'automatic' );
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_flow_refund_pflw_xyz_pyr_full', '1000' )->once();
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_refund_processed_pyr_full', '1' )->once();
 		$order->shouldReceive( 'save' )->once();
 		$order->shouldReceive( 'add_order_note' )->once();
@@ -127,7 +128,7 @@ class CardGatewayRefundTest extends TestCase {
 		$this->api->shouldReceive( 'post' )
 			->once()
 			->with( '/payment_refunds', [ 'payment_flow_id' => 'pflw_xyz' ] )
-			->andReturn( [ 'id' => 'pyr_full' ] );
+			->andReturn( [ 'id' => 'pyr_full', 'amount' => 1000 ] );
 
 		$result = $this->gateway->process_refund( 1, null );
 
@@ -139,6 +140,7 @@ class CardGatewayRefundTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_xyz' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'automatic' );
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_flow_refund_pflw_xyz_pyr_partial', '500' )->once();
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_refund_processed_pyr_partial', '1' )->once();
 		$order->shouldReceive( 'save' )->once();
 		$order->shouldReceive( 'add_order_note' )->once();
@@ -147,7 +149,7 @@ class CardGatewayRefundTest extends TestCase {
 		$this->api->shouldReceive( 'post' )
 			->once()
 			->with( '/payment_refunds', [ 'payment_flow_id' => 'pflw_xyz', 'amount' => 500 ] )
-			->andReturn( [ 'id' => 'pyr_partial' ] );
+			->andReturn( [ 'id' => 'pyr_partial', 'amount' => 500 ] );
 
 		$result = $this->gateway->process_refund( 1, 500.0 );
 
@@ -159,12 +161,13 @@ class CardGatewayRefundTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_xyz' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'automatic' );
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_flow_refund_pflw_xyz_pyr_idem', '1000' )->once();
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_refund_processed_pyr_idem', '1' )->once();
 		$order->shouldReceive( 'save' )->once();
 		$order->shouldReceive( 'add_order_note' )->once();
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 
-		$this->api->shouldReceive( 'post' )->andReturn( [ 'id' => 'pyr_idem' ] );
+		$this->api->shouldReceive( 'post' )->andReturn( [ 'id' => 'pyr_idem', 'amount' => 1000 ] );
 
 		$result = $this->gateway->process_refund( 1 );
 
@@ -176,6 +179,7 @@ class CardGatewayRefundTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_xyz' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'automatic' );
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_flow_refund_pflw_xyz_pyr_note_test', '1000' )->once();
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_refund_processed_pyr_note_test', '1' )->once();
 		$order->shouldReceive( 'save' )->once();
 		$order->shouldReceive( 'add_order_note' )
@@ -183,7 +187,7 @@ class CardGatewayRefundTest extends TestCase {
 			->with( Mockery::on( fn( $note ) => str_contains( $note, 'pyr_note_test' ) ) );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 
-		$this->api->shouldReceive( 'post' )->andReturn( [ 'id' => 'pyr_note_test' ] );
+		$this->api->shouldReceive( 'post' )->andReturn( [ 'id' => 'pyr_note_test', 'amount' => 1000 ] );
 
 		$result = $this->gateway->process_refund( 1 );
 
@@ -195,14 +199,15 @@ class CardGatewayRefundTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_xyz' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'automatic' );
-		$order->shouldReceive( 'update_meta_data' )->once();
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_flow_refund_pflw_xyz_pyr_label', '1000' )->once();
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_refund_processed_pyr_label', '1' )->once();
 		$order->shouldReceive( 'save' )->once();
 		$order->shouldReceive( 'add_order_note' )
 			->once()
 			->with( Mockery::on( fn( $note ) => str_contains( $note, 'PAY.JP' ) && ! str_contains( $note, 'PayPay' ) ) );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 
-		$this->api->shouldReceive( 'post' )->andReturn( [ 'id' => 'pyr_label' ] );
+		$this->api->shouldReceive( 'post' )->andReturn( [ 'id' => 'pyr_label', 'amount' => 1000 ] );
 
 		$this->assertTrue( $this->gateway->process_refund( 1 ) );
 	}
@@ -254,7 +259,8 @@ class CardGatewayRefundTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_manual3' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'manual' );
-		$order->shouldReceive( 'update_meta_data' )->once();
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_flow_refund_pflw_manual3_pyr_after_capture', '1000' )->once();
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_refund_processed_pyr_after_capture', '1' )->once();
 		$order->shouldReceive( 'save' )->once();
 		$order->shouldReceive( 'add_order_note' )->once();
 		Functions\when( 'wc_get_order' )->justReturn( $order );
@@ -267,7 +273,7 @@ class CardGatewayRefundTest extends TestCase {
 		$this->api->shouldReceive( 'post' )
 			->once()
 			->with( '/payment_refunds', array( 'payment_flow_id' => 'pflw_manual3' ) )
-			->andReturn( array( 'id' => 'pyr_after_capture' ) );
+			->andReturn( [ 'id' => 'pyr_after_capture', 'amount' => 1000 ] );
 
 		$this->assertTrue( $this->gateway->process_refund( 1, null ) );
 	}

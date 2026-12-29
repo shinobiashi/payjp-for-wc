@@ -236,8 +236,8 @@ class Payjp_Webhook_Handler {
 	 */
 	private static function alert_succeeded_after_final( WC_Order $order, string $flow_id, array $flow ): void {
 		// Not an anomaly: this flow was refunded in full, by cancel_payment_flow() when
-		// the order was cancelled, from the order screen or in the PAY.JP dashboard
-		// (#89), so a delayed/retried webhook is expected. A refund recorded up to
+		// the order was cancelled, from the order screen, or in a refund that a webhook
+		// reported (#89), so a delayed/retried webhook is expected. A refund recorded up to
 		// 1.0.3 does not say which flow it was for, so that order is reported: this
 		// may be a later payment nobody refunded (#77).
 		if ( Payjp_Settings::is_flow_fully_refunded( $order, $flow_id, $flow ) ) {

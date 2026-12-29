@@ -25,16 +25,16 @@
 | G2-1 | Copilot | Low（bot の表示は High） | 全額返金の応答に金額が無いと、変わりうる注文の合計を記録する | f0e64f1 | https://github.com/shinobiashi/payjp-for-wc/pull/97#discussion_r5082671881 |
 
 ### 修正しなかった指摘
-bot の指摘はなし。review-loop から backlog に送ったもの: R1-X1（High、#98）、R1-X2（Medium）、R1-X3・R1-L1・R1-L2（Low）
+bot の指摘はなし。review-loop から backlog に送ったもの: R1-X1（High、#98）、R1-X2（Medium、#99）、R1-X3・R1-L1・R1-L2（Low）
 
 ## 品質ゲート
 - CI: 43e9bb3 で green（PHPCS・PHPStan・JS / CSS lint。PHPUnit は CI に無い）
 - f0e64f1 のコードで PHPUnit 529 件、PHPCS・PHPStan 0 件、ミューテーション 26 件すべて検出
 - wp-env（WC 11.4.1）とテストモードの実際の決済・イベントで、main と f0e64f1 のコードを比較（PR 本文の表）
 - 見た目: 対象外（注文メモ 1 件と既存の通知だけ）
-- 未確認: PAY.JP ダッシュボードからの返金のイベント、Webhook で配信される本文そのもの、PayPay の実際の決済
+- 未確認: PAY.JP ダッシュボードからの返金のイベント（用意したテスト決済は API で返金した）、Webhook で配信される本文そのもの、PayPay の実際の決済
 
 ## 次にできること（人間の判断）
 - マージ → `/post-merge`
 - #98（¥0 の返金が全額返金になる）の修正。1.0.5
-- R1-X2 の起票
+- #99（手動売上で、返金・取り消し済みの注文が `processing` になる）の修正。1.0.5

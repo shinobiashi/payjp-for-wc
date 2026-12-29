@@ -4,8 +4,8 @@
 - タスク: #89 返金済みの決済で注文を確定しない（1.0.5）。`auto-commit`
 - 開始: 2026-12-29
 - PR: #97 https://github.com/shinobiashi/payjp-for-wc/pull/97
-- 現在のステップ: 6（G2 の応答待ち。Copilot だけ）
-- Copilot: 依頼 2 回 / 未収束
+- 現在のステップ: 6（G3 の応答待ち。Copilot だけ）
+- Copilot: 依頼 3 回 / 未収束
 - Codex: 依頼 1 回 / 収束（G1 で指摘なし）
 
 ## 計画の要点（2026-12-29 承認）
@@ -25,3 +25,4 @@
 | 2026-12-29 | 3 | review-loop: R1 で APPROVE。差分の中は Low 3 件（1 件は文書を修正、2 件は backlog）、範囲外 3 件は backlog |
 | 2026-12-29 | 4 | push（04f0ab5、T=2026-12-29T06:14:32Z）、PR #97 作成 |
 | 2026-12-29 | 7 | G1: Copilot 1 件を修正（bbf4fe9）、Codex は指摘なし。PHPUnit 529 件、PHPCS・PHPStan green |
+| 2026-12-29 | 7 | G2: Copilot 1 件を修正（f0e64f1）。PHPUnit 529 件、PHPCS・PHPStan green、ミューテーション 26 件すべて検出 |

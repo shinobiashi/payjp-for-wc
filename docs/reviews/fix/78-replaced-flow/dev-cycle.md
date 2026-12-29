@@ -4,7 +4,7 @@
 - タスク: #78 差し替えた Payment Flow が後から成功したときの処理（1.0.6）。`auto-commit`
 - 開始: 2026-12-29
 - PR: #103 https://github.com/shinobiashi/payjp-for-wc/pull/103
-- 現在のステップ: 7（G3 の修正の CI 待ち）
+- 現在のステップ: 完了（マージ待ち）
 - Copilot: 依頼 3 回 / 上限
 - Codex: 依頼 2 回 / 収束（G2 で新規 0 件）
 
@@ -28,3 +28,4 @@
 | 2026-12-30 | 7 | G1: 新規 4 件（Codex 1・Copilot 3）。3 件を修正（68f6ac2）、1 件（Low）は保留して backlog。PHPUnit 647 件、wp-env の 9 場面すべて成功 |
 | 2026-12-30 | 7 | G2: Codex は 0 件で収束。Copilot は本文で 1 件（Medium）、修正（d2fe552）。PHPUnit 647 件、wp-env の 9 場面すべて成功 |
 | 2026-12-30 | 7 | G3: Copilot 1 件（Medium）、修正（48384db）。依頼は上限。PHPUnit 649 件、wp-env の 10 場面すべて成功 |
+| 2026-12-30 | 8 | 依頼していない Copilot のレビュー 1 件は R1-L1 と同じで保留。最終報告を作成 |

@@ -344,13 +344,13 @@ class CardGatewayRefundTest extends TestCase {
 	}
 
 	/**
-	 * The smallest refund is sent with its amount.
+	 * The smallest refund: 1 yen, or an amount that rounds to it, is sent as 1 yen.
 	 */
 	#[Test]
 	#[TestWith( [ 1 ] )]
 	#[TestWith( [ '1' ] )]
 	#[TestWith( [ 0.5 ] )]
-	public function refund_of_one_yen_is_sent_with_its_amount( mixed $amount ): void {
+	public function refund_that_rounds_to_one_yen_is_sent_as_one_yen( mixed $amount ): void {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_one' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'automatic' );

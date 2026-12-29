@@ -214,7 +214,8 @@ class PaypayGatewayRefundTest extends TestCase {
 	// ── Refunds below 1 yen (#98) ─────────────────────────────────────────────
 
 	/**
-	 * Amounts that are not at least 1 yen. WooCommerce passes a string, and the REST API may pass any of these.
+	 * Amounts that are not at least 1 yen. WooCommerce passes a string (an empty one when a REST request has
+	 * no amount); the other types cover code that calls the gateway directly.
 	 *
 	 * @return array<string, array{0: mixed}>
 	 */

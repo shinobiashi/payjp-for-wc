@@ -27,11 +27,14 @@ bot の指摘はなし。review-loop から backlog に送ったもの: R1-X1・
 
 ## 品質ゲート
 - CI: 38e2508 で green（PHPCS・PHPStan・JS / CSS lint。PHPUnit は CI に無い）
-- 655bb4b のコードで PHPUnit 571 件、PHPCS・PHPStan 0 件
+- 655bb4b のコードで PHPUnit 571 件、PHPCS・PHPStan 0 件。ミューテーション 24 件のうち 23 件を検出（残る 1 件は `is_string()` を外すもので、応答は同じ 503）
+- 手動セルフレビュー（`docs/review-checklist.md` の 10 項目）: 655bb4b の `includes/` の差分で違反なし
 - wp-env（WC 11.4.1）とテストモードの実際のオーソリ・イベントで、main と 655bb4b のコードを比較（PR 本文の表）
 - 見た目: 対象外（画面に出る文言の変更なし）
 - 未確認: PayPay の実際の決済、PAY.JP のサーバーからの実際の配信と再送、問い合わせの間に注文が変わる場合（単体テストだけ）
 
 ## 次にできること（人間の判断）
+- 承認された計画に無かった動き: 新しいフローを始めた注文に、まだ有効な古いフローのオーソリの通知が届いたときも、デバッグログだけで無視する。
+  古いオーソリの枠は期限まで残り、店には知らされない（main では注文が `processing` になり、売上確定は新しいフローに送られていた）。注文メモで知らせるかは要判断
 - マージ → `/post-merge`（CLAUDE.md 決定 5 の経路一覧に、オーソリの Webhook を足す）
 - backlog の R1-X1〜X3 の起票: `/backlog-issue`

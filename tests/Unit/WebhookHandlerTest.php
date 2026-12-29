@@ -231,6 +231,7 @@ class WebhookHandlerTest extends TestCase {
 		$this->add_payable_status( 'partial-payment' );
 
 		$order = $this->unpaid_order_in( 'partial-payment' );
+		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( 'pflw_done' );
 		$order->shouldReceive( 'get_date_paid' )->andReturn( new \DateTimeImmutable() );
 		$order->shouldNotReceive( 'payment_complete' );
@@ -320,6 +321,7 @@ class WebhookHandlerTest extends TestCase {
 		$this->add_payable_status( 'checkout-draft' );
 
 		$order = $this->unpaid_order_in( 'checkout-draft' );
+		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldNotReceive( 'payment_complete' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed_pflw_draft' )->andReturn( '1' );
 		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
@@ -339,6 +341,7 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( true );
 		$order->shouldNotReceive( 'payment_complete' );
 		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
@@ -363,6 +366,7 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( false );
 		$order->shouldNotReceive( 'payment_complete' );
@@ -420,6 +424,7 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( false );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed_pflw_refunded' )->andReturn( '1' );

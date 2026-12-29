@@ -30,6 +30,7 @@ use Payjp_Subscriptions;
 use Payjp_Webhook_Handler;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use WC_Gateway_Payjp_Card;
@@ -876,6 +877,33 @@ class ReplacedFlowTest extends TestCase {
 		$this->assertSame( 503, $this->webhook( 'payment_flow.succeeded', 'pfw_1' ) );
 
 		$this->assertSame( [], $this->requests );
+	}
+
+	/**
+	 * The cancellation got no answer, and the earlier flow succeeded later.
+	 *
+	 * An order for downloads only that was authorized with that flow, and set back to
+	 * awaiting payment, still has its ID as the transaction ID, and no paid date.
+	 */
+	#[Test]
+	#[TestWith( [ '' ] )]
+	#[TestWith( [ 'pfw_1' ] )]
+	public function a_flow_that_succeeds_after_a_cancellation_without_an_answer_is_refunded( string $transaction ): void {
+		$this->stored['transaction'] = $transaction;
+		$this->on_request            = static function ( string $request ): void {
+			if ( str_ends_with( $request, '/cancel' ) ) {
+				throw new RuntimeException( 'Timed out' );
+			}
+		};
+		$this->pay( WC_Gateway_Payjp_Paypay::class );
+		$this->assertSame( [ 'pfw_1' ], $this->replaced() );
+		$this->assertSame( [], $this->notes );
+
+		$this->flows['pfw_1'] = 'succeeded';
+		$this->assertSame( 200, $this->webhook( 'payment_flow.succeeded', 'pfw_1' ) );
+
+		$this->assertSame( 'pending', $this->stored['status'] );
+		$this->assert_refund_reported();
 	}
 
 	#[Test]

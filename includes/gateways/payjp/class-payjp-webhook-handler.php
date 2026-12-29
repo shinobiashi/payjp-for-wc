@@ -188,6 +188,12 @@ class Payjp_Webhook_Handler {
 			return self::settle_replaced_flow( $flow_id, 'succeeded', $flow );
 		}
 
+		// Found by a transaction ID that an earlier authorization left, while the order
+		// has moved on to another flow or payment method (#78).
+		if ( Payjp_Replaced_Flow::has_moved_on( $order, $flow_id ) ) {
+			return self::settle_replaced_flow( $flow_id, 'succeeded', $flow );
+		}
+
 		if ( $order->is_paid() ) {
 			return true;
 		}

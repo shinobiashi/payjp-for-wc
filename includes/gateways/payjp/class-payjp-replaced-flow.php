@@ -258,6 +258,19 @@ class Payjp_Replaced_Flow {
 	}
 
 	/**
+	 * Whether the order was started with the flow, and has another flow or none now.
+	 *
+	 * The transaction ID says nothing about that: it can still name the earlier flow.
+	 *
+	 * @param WC_Order $order   Order.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	public static function has_moved_on( WC_Order $order, string $flow_id ): bool {
+		return self::is_recorded( $order, $flow_id )
+			&& (string) $order->get_meta( '_payjp_payment_flow_id' ) !== $flow_id;
+	}
+
+	/**
 	 * Deal with a payment or an authorization of a flow the order no longer uses.
 	 *
 	 * Called by the webhook, and by the return URL and the poller when the order
@@ -358,9 +371,7 @@ class Payjp_Replaced_Flow {
 	 * @param string   $flow_id PAY.JP Payment Flow ID.
 	 */
 	private static function is_replaced( WC_Order $order, string $flow_id ): bool {
-		return self::is_recorded( $order, $flow_id )
-			&& (string) $order->get_meta( '_payjp_payment_flow_id' ) !== $flow_id
-			&& ! self::pays_order( $order, $flow_id );
+		return self::has_moved_on( $order, $flow_id ) && ! self::pays_order( $order, $flow_id );
 	}
 
 	/**
@@ -472,10 +483,7 @@ class Payjp_Replaced_Flow {
 		}
 
 		// The payment completed the order while PAY.JP was asked to cancel the flow.
-		if ( self::is_recorded( $stored, $flow_id )
-			&& (string) $stored->get_meta( '_payjp_payment_flow_id' ) !== $flow_id
-			&& self::pays_order( $stored, $flow_id )
-		) {
+		if ( self::has_moved_on( $stored, $flow_id ) && self::pays_order( $stored, $flow_id ) ) {
 			self::report_detached_payment( $stored, $flow_id );
 			return true;
 		}

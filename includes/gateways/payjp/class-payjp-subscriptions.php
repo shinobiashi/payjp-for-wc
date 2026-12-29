@@ -335,6 +335,8 @@ class Payjp_Subscriptions {
 				return;
 			}
 
+			// The customer can have opened the payment page of an unpaid renewal (#78).
+			$replaced = Payjp_Replaced_Flow::record( $stored, $flow_id );
 			$stored->update_meta_data( '_payjp_payment_flow_id', $flow_id );
 			$stored->update_meta_data( '_payjp_payment_method', 'card' );
 			$stored->update_meta_data( '_payjp_capture_method', 'automatic' );
@@ -346,6 +348,7 @@ class Payjp_Subscriptions {
 			// An earlier payment attempt on the order-pay page can have left the
 			// renewal under watch.
 			Payjp_Pending_Payment_Monitor::clear( $stored );
+			Payjp_Replaced_Flow::cancel( $stored, $replaced );
 			return;
 		}
 

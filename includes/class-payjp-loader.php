@@ -41,6 +41,7 @@ class Payjp_Loader {
 		require_once $dir . 'class-payjp-webhook-handler.php';
 		require_once $dir . 'class-payjp-pending-payment-monitor.php';
 		require_once $dir . 'class-payjp-admin-notifier.php';
+		require_once $dir . 'class-payjp-replaced-flow.php';
 		require_once $dir . 'class-payjp-token-manager.php';
 		require_once $dir . 'class-payjp-subscriptions.php';
 		// Blocks integration files are NOT loaded here. They are loaded by
@@ -76,6 +77,7 @@ class Payjp_Loader {
 
 		Payjp_Webhook_Handler::init();
 		Payjp_Pending_Payment_Monitor::init();
+		Payjp_Replaced_Flow::init();
 		Payjp_Token_Manager::init();
 		Payjp_Subscriptions::init();
 
@@ -229,7 +231,9 @@ class Payjp_Loader {
 			// The customer genuinely switched away from PAY.JP. Clear the stale meta
 			// so it can't resurface later, e.g. a delayed payment_flow.succeeded webhook
 			// for the abandoned flow completing this order via Payjp_Webhook_Handler's
-			// fallback lookup by _payjp_payment_flow_id.
+			// fallback lookup by _payjp_payment_flow_id. The flow is recorded as replaced
+			// first, and cancelled at PAY.JP after this save (#78).
+			Payjp_Replaced_Flow::record_and_cancel_after_save( $order );
 			self::clear_stale_payjp_meta( $order );
 			return;
 		}
@@ -274,6 +278,9 @@ class Payjp_Loader {
 	 * back to the meta query, so a manual-capture attempt that already reached
 	 * requires_capture (which sets transaction_id to the flow ID) would otherwise
 	 * still let a delayed webhook match this order even with the meta above cleared.
+	 *
+	 * The webhook still finds the order for this flow through Payjp_Replaced_Flow,
+	 * which refunds the flow and never completes the order with it (#78).
 	 *
 	 * @param \WC_Order $order Order being saved.
 	 */

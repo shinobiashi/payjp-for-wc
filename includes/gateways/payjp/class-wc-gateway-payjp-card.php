@@ -318,8 +318,9 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 
 		// A subscription renews with this card, so it is saved whatever the checkbox
 		// says. Without it the renewal has no PAY.JP Customer to charge (#42).
+		$flow_meta = array();
 		if ( ( $save_card && is_user_logged_in() ) || Payjp_Subscriptions::order_requires_saved_card( $order ) ) {
-			$order->update_meta_data( '_payjp_save_card', '1' );
+			$flow_meta['_payjp_save_card'] = '1';
 		}
 
 		$amount = (int) round( $order->get_total() );
@@ -352,18 +353,14 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 				return array( 'result' => 'failure' );
 			}
 
-			$order->update_meta_data( '_payjp_payment_flow_id', $flow_id );
-			$order->update_meta_data( '_payjp_client_secret', $client_secret );
-			$order->update_meta_data( '_payjp_payment_method', 'card' );
-			$order->update_meta_data( '_payjp_capture_method', $capture_method );
-			// Record the environment the flow was created in so the pending-payment
-			// poller can pick the matching secret key later (Issue #25).
-			$order->update_meta_data( '_payjp_flow_livemode', Payjp_Settings::is_test_mode() ? '0' : '1' );
-			$order->save();
-
-			return array(
-				'result'   => 'success',
-				'redirect' => $order->get_checkout_payment_url( true ),
+			return $this->start_flow(
+				$order,
+				$flow_id,
+				$flow_meta + array(
+					'_payjp_client_secret'  => $client_secret,
+					'_payjp_payment_method' => 'card',
+					'_payjp_capture_method' => $capture_method,
+				)
 			);
 		} catch ( RuntimeException $e ) {
 			wc_add_notice( esc_html( $e->getMessage() ), 'error' );
@@ -449,19 +446,13 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 				|| Payjp_Settings::is_already_paid( $stored )
 			) {
 				self::refund_unapplied_payment( $stored ?? $order, $flow_id, $this->get_api(), 'PAY.JP' );
-				if ( null !== $stored && $stored->is_paid() ) {
-					return array(
-						'result'   => 'success',
-						'redirect' => $stored->get_checkout_order_received_url(),
-					);
-				}
-				wc_add_notice( esc_html__( 'This order can no longer be paid.', 'payjp-for-wc' ), 'error' );
-				return array( 'result' => 'failure' );
+				return $this->get_unpayable_order_result( $stored );
 			}
 
 			// The stored order lacks the changes made to the loaded copy.
 			$stored->set_payment_method( $this->id );
 			$stored->set_payment_method_title( $this->get_title() );
+			$replaced = Payjp_Replaced_Flow::record( $stored, $flow_id );
 			foreach ( $flow_meta as $key => $value ) {
 				$stored->update_meta_data( $key, $value );
 			}
@@ -470,17 +461,16 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			// An earlier PayPay attempt can have left the order under watch.
 			Payjp_Pending_Payment_Monitor::clear( $stored );
 			$this->after_payment_complete( $stored, $flow );
+			// After the order is completed, so that this request does not delay that (#78).
+			Payjp_Replaced_Flow::cancel( $stored, $replaced );
 			return array(
 				'result'   => 'success',
 				'redirect' => $stored->get_checkout_order_received_url(),
 			);
 		}
 
-		foreach ( $flow_meta as $key => $value ) {
-			$order->update_meta_data( $key, $value );
-		}
-
-		// Explicit failure — surface an error immediately without redirecting.
+		// Explicit failure — surface an error immediately without redirecting. The order
+		// keeps the flow it had.
 		if ( in_array( $status, array( 'payment_failed', 'requires_payment_method' ), true ) ) {
 			wc_add_notice( esc_html__( 'Payment failed. Please try a different card.', 'payjp-for-wc' ), 'error' );
 			return array( 'result' => 'failure' );
@@ -488,14 +478,9 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 
 		// 3DS or other action required — redirect to order-pay page for widget handling.
 		if ( $client_secret ) {
-			$order->update_meta_data( '_payjp_client_secret', $client_secret );
+			$flow_meta['_payjp_client_secret'] = $client_secret;
 		}
-		$order->save();
-
-		return array(
-			'result'   => 'success',
-			'redirect' => $order->get_checkout_payment_url( true ),
-		);
+		return $this->start_flow( $order, $flow_id, $flow_meta );
 	}
 
 	/**

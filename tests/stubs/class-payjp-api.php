@@ -91,10 +91,11 @@ class Payjp_API {
 	 * @param array<string, mixed> $body      Request body.
 	 * @param int|null             $order_id  WooCommerce order ID for log correlation.
 	 * @param string               $idempotency_key Optional Idempotency-Key.
+	 * @param int                  $timeout   Seconds to wait.
 	 * @return array<string, mixed>
 	 * @throws RuntimeException On HTTP or API error.
 	 */
-	public function post( string $endpoint, array $body, ?int $order_id = null, string $idempotency_key = '' ): array {
+	public function post( string $endpoint, array $body, ?int $order_id = null, string $idempotency_key = '', int $timeout = 30 ): array {
 		self::$post_calls[] = array(
 			'endpoint'        => $endpoint,
 			'body'            => $body,
@@ -106,10 +107,11 @@ class Payjp_API {
 	/**
 	 * @param string   $endpoint  Relative endpoint.
 	 * @param int|null $order_id  WooCommerce order ID for log correlation.
+	 * @param int      $timeout   Seconds to wait.
 	 * @return array<string, mixed>
 	 * @throws RuntimeException On HTTP or API error.
 	 */
-	public function get( string $endpoint, ?int $order_id = null ): array {
+	public function get( string $endpoint, ?int $order_id = null, int $timeout = 30 ): array {
 		self::$get_calls[] = $endpoint;
 		$response          = self::$get_responses[ $endpoint ] ?? array();
 		if ( is_array( $response ) && array_is_list( $response ) && array() !== $response ) {

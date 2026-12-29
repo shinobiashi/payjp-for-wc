@@ -435,6 +435,25 @@ class Payjp_Settings {
 	}
 
 	/**
+	 * Get the secret key for the environment a Payment Flow was created in.
+	 *
+	 * @param string $livemode Value of the order's _payjp_flow_livemode meta: '1' for live, '0' for
+	 *                         test. Orders from before that meta get the currently active key.
+	 * @return string Empty when the key is not configured.
+	 */
+	public static function get_secret_key_by_livemode( string $livemode ): string {
+		if ( '1' === $livemode ) {
+			return (string) self::get( 'live_secret_key' );
+		}
+
+		if ( '0' === $livemode ) {
+			return (string) self::get( 'test_secret_key' );
+		}
+
+		return self::get_secret_key();
+	}
+
+	/**
 	 * Get the list of enabled payment method slugs.
 	 *
 	 * @return string[] e.g. ['card', 'paypay']

@@ -415,7 +415,7 @@ class StaleAuthorizationTest extends TestCase {
 		Functions\when( 'wc_get_order' )->alias( fn(): WC_Order => $this->copy() );
 		Functions\when( 'wc_get_orders' )->alias(
 			fn( array $args ): array => ( '' !== $this->transaction && ( $args['transaction_id'] ?? null ) === $this->transaction )
-				|| ( isset( $args['meta_key'] ) && $this->meta[ $args['meta_key'] ] === $args['meta_value'] )
+				|| ( isset( $args['meta_key'] ) && ( $this->meta[ $args['meta_key'] ] ?? null ) === $args['meta_value'] )
 				? [ $this->copy() ]
 				: []
 		);
@@ -442,6 +442,8 @@ class StaleAuthorizationTest extends TestCase {
 		$transaction = $this->transaction;
 
 		$order = Mockery::mock( WC_Order::class );
+		// No flow is recorded as replaced; ReplacedFlowTest covers those (#78).
+		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
 		$order->shouldReceive( 'get_order_number' )->andReturn( '100' );
 		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_paypay' );

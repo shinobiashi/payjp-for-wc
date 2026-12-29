@@ -66,6 +66,7 @@ class ProcessPaymentStatusTest extends TestCase {
 		Functions\when( 'get_current_user_id' )->justReturn( self::USER_ID );
 		Functions\when( 'is_user_logged_in' )->justReturn( true );
 		Functions\when( 'get_user_meta' )->justReturn( '' );
+		Functions\when( 'clean_post_cache' )->justReturn();
 		Functions\when( 'wcs_order_contains_subscription' )->justReturn( false );
 		Functions\when( 'wcs_is_manual_renewal_required' )->justReturn( false );
 		Functions\when( 'get_option' )->justReturn(
@@ -281,7 +282,7 @@ class ProcessPaymentStatusTest extends TestCase {
 		$order->shouldReceive( 'set_payment_method' );
 		$order->shouldReceive( 'set_payment_method_title' );
 		$order->shouldReceive( 'update_meta_data' );
-		$order->shouldReceive( 'save' );
+		$order->shouldReceive( 'save', 'read_meta_data' );
 
 		$result = $this->pay( $order, $gateway_class, $saved_card );
 

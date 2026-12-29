@@ -240,6 +240,7 @@ class ReloadOrderTest extends TestCase {
 	 */
 	private function stored_as( string $status, bool $paid = false, string $transaction_id = '' ): WC_Order {
 		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' )->byDefault();
 		$stored->shouldReceive( 'get_id' )->andReturn( 1 );
 		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
 		$stored->shouldReceive( 'get_status' )->andReturn( $status );

@@ -20,6 +20,7 @@ includes/
     class-payjp-webhook-handler.php  ← Webhook 受信・検証・ルーティング
     class-payjp-pending-payment-monitor.php ← 処理中フローの自動キャンセル保留 + ポーリングフォールバック
     class-payjp-admin-notifier.php   ← 管理者向け異常通知メール送信
+    class-payjp-replaced-flow.php    ← 作り直しで使わなくなったフローの記録・取り消し・返金（#78）
     class-payjp-blocks-integration.php        ← Block Checkout 統合の抽象基底
     class-payjp-blocks-integration-card.php   ← Block Checkout 統合（カード）
     class-payjp-blocks-integration-paypay.php ← Block Checkout 統合（PayPay）
@@ -66,6 +67,9 @@ defined( 'PAYJP_API_BASE' )       || define( 'PAYJP_API_BASE',       'https://ap
 | `_payjp_cancel_refund_processed_{flow_id}` | `'1'` | 注文キャンセル時にこのフローを自動返金した（二重返金防止。#77）。1.0.3 までは注文に 1 つの `_payjp_cancel_refund_processed` で、どのフローかは分からない（読むだけで、もう書かない） |
 | `_payjp_flow_refund_{flow_id}_{refund_id}` | string（円） | このフローの返金 1 件の金額（#89）。全額返金済みかの判定に使う |
 | `_payjp_refunded_flow_noted_{flow_id}` | `'1'` | 全額返金済みのこのフローで注文を確定しなかった、という注文メモを残した（#89） |
+| `_payjp_replaced_flow_id` | string | 支払いのやり直しや決済方法の切り替えで、注文が使わなくなったフローの ID（#78）。**フローごとに 1 行**（同じキーで複数行）。WCS のコピーには乗せない |
+| `_payjp_replaced_flow_reported_{flow_id}` | `'1'` | そのフローの返金（失敗を含む）を、メモとメールで知らせた（#78） |
+| `_payjp_replaced_flow_alerted_{flow_id}` | `'1'` | そのフローをダッシュボードで操作するよう知らせた（取り消せなかったオーソリ、注文から操作できなくなった決済。#78）。上の目印と分けるのは、知らせたオーソリが後で売上確定されたら返金するため |
 | `_payjp_customer_id` | string | PAY.JP Customer ID（トークン保存・Subscriptions 用）|
 | `_payjp_save_card` | string `'1'` | 決済の確定後にカードを保存するフラグ。チェックボックス、または定期購入の注文で強制（#42）。保存に成功すると削除 |
 | `_payjp_payment_method_id` | string | 定期購入の更新に使うカードの PaymentMethod ID。WCS が付け替えることもある（#76）。更新注文にも写るが、そちらは読まない |
@@ -73,7 +77,7 @@ defined( 'PAYJP_API_BASE' )       || define( 'PAYJP_API_BASE',       'https://ap
 | `_payjp_alerted_late_capturable_{flow_id}` | `'1'` | 同上（`payment_flow.amount_capturable_updated` イベント用。自動 void も止める）|
 | `_payjp_awaiting_webhook` | string | Webhook 確定待ちフラグ（`handle_return()` の in-flight 分岐で設置する Unix タイムスタンプ）。保留ウィンドウ内は未払い自動キャンセルを抑止 |
 | `_payjp_flow_poll_attempts` | string | ポーリング試行回数（int を文字列保存、最大 3）|
-| `_payjp_flow_livemode` | string `'0'`/`'1'` | Payment Flow 作成時のモード（`'1'` = live）。ポーラーの API キー選択に使用 |
+| `_payjp_flow_livemode` | string `'0'`/`'1'` | Payment Flow 作成時のモード（`'1'` = live）。ポーラーと、使わなくなったフローの取り消しの API キー選択に使用 |
 | `_payjp_renewal_attempt` | string（int） | 更新注文の課金が終わった回数（PAY.JP が答えなかった課金も数える。無ければ 0）。更新の課金の Idempotency-Key に入る（#57）|
 
 **HPOS 必須**: オーダーメタは `$order->get_meta()` / `$order->update_meta_data()` + `$order->save()` を使う。`get_post_meta()` / `update_post_meta()` は禁止。
@@ -561,6 +565,43 @@ completed が `succeeded`。確かめたのは API で行った返金のイベ�
 フローを取り直す分、戻り URL とほぼ同時に届いたときに、両方が `pending` の注文を読んで `processing` にすることが、1.0.4 までより
 起きやすい（`reload_order()` は排他にならない）。注文メモと `processing` のメールが 2 回になりうるが、課金は 1 回のまま。
 `pending`・`on-hold` でない注文への通知（#23）は、今も本文の `status` だけを見る（`docs/review-backlog.md`）。
+
+### 使わなくなったフローは取り消し、後から成功したら返金する（#78）
+
+支払いを始めるたびに新しいフローを作り、注文は `_payjp_payment_flow_id` に最新の 1 つだけを持つ。前のフローは、開いたままの
+PayPay の画面などからまだ支払える。1.0.5 までは、後から成功しても注文が見つからず、Webhook は何も残さずに終わっていた。
+`Payjp_Replaced_Flow` が次のように扱う（ユーザーの決定）。
+
+- **記録して取り消す**: 新しいフロー ID を書く前に `record()`、注文を保存した後に `cancel()` を呼ぶ。支払い画面へ進む経路は
+  `WC_Gateway_Payjp::start_flow()` がまとめて行う。その場で確定する経路（保存カード・更新の課金）を足したら、同じ 2 つを入れる。切り替え（`clear_stale_payjp_meta()`）は保存の途中なので、
+  取り消しは `woocommerce_after_order_object_save` で行う。その場で課金する経路では、確かめてから確定するまでの間を広げないよう、確定の後に取り消す
+- **フローを作った後に、注文を読み直す**: PAY.JP の応答を待つ間に、お客様が前のフローを払い終えることも、別のタブが新しいフローを
+  注文に書くこともある。`start_flow()` は読み直した注文に書き、もう支払えない注文なら新しいフローの方を捨てる（`discard()`）。
+  古いコピーで続けると、注文を `processing` にしたオーソリを取り消す（PAY.JP は受け付ける）。`cancel()` も直前に読み直す
+- **確定と切り替えが重なった注文は、決済を残して知らせる**: 注文はそのフローで確定したのに、フロー ID が消えたか別のフローに変わった
+  状態で、注文からは売上確定も返金もできない。メモとメールでダッシュボードへ案内する。確定したかは `pays_order()` で見る。
+  ダウンロード商品だけの注文は、オーソリで `processing` になっても WC が支払日を入れない（`maybe_set_date_paid()`）ので、
+  支払日を見る `is_completed_by_flow()` だけでは足りない（wp-env で確認）
+- **取り消しの失敗は、新しい支払いを止めない**: 待つのは 10 秒まで（`CANCEL_TIMEOUT`）で、応答が無ければ続けて問い合わせない。
+  PAY.JP が応答しないからほかの決済に切り替える、という場面でお客様を待たせないため（`settle()` からのオーソリの取り消しでは問い合わせる）。 PAY.JP は `requires_payment_method`・`requires_confirmation`・`requires_action`・
+  `requires_capture` のフローだけを取り消せる（それ以外は 400。テストモードで確認）。断られたらフローを取り直し、`succeeded` なら返金する
+- **後から成功したら全額返金する**: 注文の状態は変えず、メモとメールを残す。返金の失敗もメールで知らせる。Webhook・戻り・ポーリング・
+  断られた取り消しが同時に来ても、Idempotency-Key（`payjp-for-wc-replaced-{flow_id}`）で返金は 1 件になる。仮売上は取り消してメモだけ残す
+- **検索を分ける**: `find_order()` は `find_order_by_flow_id()` に混ぜない。ここで見つかった注文を、そのフローで確定も失敗もさせない
+- **成功の Webhook も、取引 ID で見つかった注文をそのまま信じない**: 仮売上の後に `pending` へ戻した注文は、新しいフローに移っても取引 ID が
+  前のフローのまま残る。`has_moved_on()`（記録にあり、注文のフローでない）なら、確定せず `settle()` に渡す（オーソリの #99 と同じ見方）
+- **注文に入金したフローには触らない**: 取引 ID がそのフローで支払日があれば、`pending` に戻して払い直しても記録しない（店が受け取った決済）
+- **ほかの注文のフローにも触らない**: WCS は注文のメタを定期購入へ、そこから更新注文へ写す。購入をやり直した注文や、REST API で支払い済みの
+  注文から作った定期購入では、1.0.5 まで、更新注文が親注文のフロー ID を持って生まれた。そのまま記録すると、次の更新で親注文の決済を
+  返金する。`belongs_to_another_order()` が、別の注文の取引 ID か記録にあるフローを外す。新しいコピーには、フロー ID・client secret・
+  この節のメタを乗せない（`leave_out_of_copies()`。`wc_subscriptions_object_data`）
+- **PAY.JP に聞いている間に変わった注文**: `handle_return()`・`poll_flow()`・オーソリの Webhook は、読み直した注文のフローが違えば確定せず
+  `settle()` に渡す。ポーリングは `canceled`・`payment_failed` のときも読み直す（やり直しで取り消した前のフローを見て、新しい支払いを待つ注文を
+  `failed` にしないため）
+
+残る弱点: 前の画面だけで支払ったお客様は返金され、注文は未払いのまま残る。Webhook が届かない店では、後からの成功に気づけない。
+管理画面や REST で決済方法を変えた注文は、フロー ID が残るので対象外（#94）。マイアカウントの「支払う」（クラシックの order-pay）で
+ほかの決済を選んだときは、WC が `chosen_payment_method` をセッションに入れないため、切り替えとして扱われず、記録も取り消しもしない。
 
 ### 処理中フローの注文は自動キャンセルを保留し、ポーリングで確定する（#25）
 

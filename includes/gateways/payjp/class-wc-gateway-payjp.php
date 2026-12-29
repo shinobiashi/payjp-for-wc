@@ -233,6 +233,73 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	}
 
 	/**
+	 * Put a new Payment Flow on the order, and cancel the flow it replaces (#78).
+	 *
+	 * The order is read again first: while PAY.JP created the flow, the customer can
+	 * have finished the earlier one, or started over in another tab. An order that is
+	 * paid by now keeps its payment, and the new flow is cancelled instead. A flow that
+	 * another tab put on the order is replaced like any other.
+	 *
+	 * @param WC_Order              $order   Order as loaded before the flow was created.
+	 * @param string                $flow_id ID of the new flow.
+	 * @param array<string, string> $meta    Order meta to save with the flow ID.
+	 * @return array{result: string, redirect?: string} Result for process_payment().
+	 */
+	protected function start_flow( WC_Order $order, string $flow_id, array $meta ): array {
+		$stored = Payjp_Settings::reload_order( $order );
+		if ( null === $stored
+			|| ! Payjp_Settings::is_payable_status( $stored )
+			|| Payjp_Settings::is_already_paid( $stored )
+		) {
+			Payjp_Replaced_Flow::discard( $order, $flow_id );
+			return $this->get_unpayable_order_result( $stored );
+		}
+
+		// Always overwrite payment_method and payment_method_title to guarantee the
+		// correct values are persisted. Block Checkout's update_order_from_request()
+		// may fix the gateway ID (string call) without updating payment_method_title,
+		// leaving the title of the other gateway even though the ID is already correct.
+		$stored->set_payment_method( $this->id );
+		$stored->set_payment_method_title( $this->get_title() );
+		$replaced = Payjp_Replaced_Flow::record( $stored, $flow_id );
+		$stored->update_meta_data( '_payjp_payment_flow_id', $flow_id );
+		foreach ( $meta as $key => $value ) {
+			$stored->update_meta_data( $key, $value );
+		}
+		// Record the environment the flow was created in so the pending-payment
+		// poller can pick the matching secret key later (Issue #25).
+		$stored->update_meta_data( '_payjp_flow_livemode', Payjp_Settings::is_test_mode() ? '0' : '1' );
+		$stored->save();
+		// Only now that the order has its new flow: the customer can still finish the
+		// earlier one, for example on a PayPay screen left open.
+		Payjp_Replaced_Flow::cancel( $stored, $replaced );
+
+		return array(
+			'result'   => 'success',
+			'redirect' => $stored->get_checkout_payment_url( true ),
+		);
+	}
+
+	/**
+	 * Result of process_payment() for an order that could not take the new payment,
+	 * because it changed while PAY.JP was asked.
+	 *
+	 * @param WC_Order|null $stored The order as stored now, or null when it could not be read.
+	 * @return array{result: string, redirect?: string}
+	 */
+	protected function get_unpayable_order_result( ?WC_Order $stored ): array {
+		if ( null !== $stored && $stored->is_paid() ) {
+			return array(
+				'result'   => 'success',
+				'redirect' => $stored->get_checkout_order_received_url(),
+			);
+		}
+
+		wc_add_notice( esc_html__( 'This order can no longer be paid.', 'payjp-for-wc' ), 'error' );
+		return array( 'result' => 'failure' );
+	}
+
+	/**
 	 * Get a Payjp_API instance initialized with the currently active secret key and logger.
 	 */
 	protected function get_api(): Payjp_API {
@@ -459,7 +526,23 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			// payable statuses: payment_complete() can move the order to a status
 			// the store adds that is neither paid nor payable, and releasing the
 			// flow of such an order would refund a payment it took.
-			if ( $order->is_paid() || Payjp_Settings::is_completed_by_flow( $order, $flow_id ) ) {
+			$completed_by_flow = Payjp_Settings::is_completed_by_flow( $order, $flow_id );
+
+			// The customer started over or chose another payment method meanwhile, in
+			// another tab. The order must not be completed with this flow, and when it
+			// is paid by now, this is a second payment (#78).
+			if ( ! $completed_by_flow && $flow_id !== (string) $order->get_meta( '_payjp_payment_flow_id' ) ) {
+				Payjp_Replaced_Flow::settle( $order, $flow_id, $flow, $this->get_api() );
+				if ( $order->is_paid() ) {
+					wp_safe_redirect( $order->get_checkout_order_received_url() );
+					exit;
+				}
+				wc_add_notice( __( 'Payment was not completed. Please try again.', 'payjp-for-wc' ), 'error' );
+				wp_safe_redirect( wc_get_checkout_url() );
+				exit;
+			}
+
+			if ( $completed_by_flow || $order->is_paid() ) {
 				wp_safe_redirect( $order->get_checkout_order_received_url() );
 				exit;
 			}

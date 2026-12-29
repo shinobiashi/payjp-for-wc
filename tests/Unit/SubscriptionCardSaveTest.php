@@ -184,6 +184,7 @@ class SubscriptionCardSaveTest extends TestCase {
 
 		$meta  = [];
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
 		$order->shouldReceive( 'has_status' )->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( true );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
@@ -196,7 +197,8 @@ class SubscriptionCardSaveTest extends TestCase {
 				$meta[ $key ] = $value;
 			}
 		);
-		$order->shouldReceive( 'save' );
+		$order->shouldReceive( 'get_id' )->andReturn( 1 );
+		$order->shouldReceive( 'save', 'read_meta_data' );
 		$order->shouldReceive( 'get_checkout_payment_url' )->andReturn( 'https://example.com/pay' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 		Payjp_API::$post_response = [
@@ -464,6 +466,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		Functions\when( 'wcs_get_subscriptions_for_renewal_order' )->justReturn( [ $subscription ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
 		// WooCommerce Subscriptions does not copy the transaction ID to a renewal order.
@@ -948,7 +951,7 @@ class SubscriptionCardSaveTest extends TestCase {
 			 * @param string               $idempotency_key Idempotency-Key.
 			 * @return array<string, mixed>
 			 */
-			public function post( string $endpoint, array $body, ?int $order_id = null, string $idempotency_key = '' ): array {
+			public function post( string $endpoint, array $body, ?int $order_id = null, string $idempotency_key = '', int $timeout = 30 ): array {
 				$response = parent::post( $endpoint, $body, $order_id, $idempotency_key );
 				if ( '/customers' !== $endpoint ) {
 					return $response;

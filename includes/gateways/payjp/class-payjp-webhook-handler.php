@@ -652,6 +652,13 @@ class Payjp_Webhook_Handler {
 			return;
 		}
 
+		// Not marked as processed: the other event of this refund, or a redelivery,
+		// can still bring the amount that is_flow_fully_refunded() needs.
+		if ( $amount <= 0 ) {
+			self::logger()->log_error( 'Refund webhook without a valid amount ignored (flow_id=' . $flow_id . ', refund_id=' . $refund_id . ')' );
+			return;
+		}
+
 		$order = self::find_order_by_flow_id( $flow_id );
 		if ( ! $order ) {
 			return;
@@ -663,9 +670,7 @@ class Payjp_Webhook_Handler {
 			return;
 		}
 
-		if ( $amount > 0 ) {
-			Payjp_Settings::record_flow_refund( $order, $flow_id, $refund_id, $amount );
-		}
+		Payjp_Settings::record_flow_refund( $order, $flow_id, $refund_id, $amount );
 		$order->update_meta_data( '_payjp_refund_processed_' . $refund_id, '1' );
 		$order->save();
 

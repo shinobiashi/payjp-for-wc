@@ -351,6 +351,42 @@ class RefundedFlowTest extends TestCase {
 	}
 
 	/**
+	 * An event without a usable amount is left alone, so that the next one is not
+	 * skipped as already processed.
+	 *
+	 * @param mixed $amount Amount of the first event; null leaves it out.
+	 */
+	#[Test]
+	#[DataProvider( 'unusable_amounts' )]
+	public function a_refund_event_without_an_amount_does_not_block_the_next_one( mixed $amount ): void {
+		$this->paid_order();
+		$refund = $this->refund_object( 'pyr_a', 1000 );
+		$broken = [ 'amount' => $amount ] + $refund;
+		if ( null === $amount ) {
+			unset( $broken['amount'] );
+		}
+
+		$this->webhook( 'payment_refund.created', $broken );
+		$this->assertSame( [], $this->records() );
+		$this->assertSame( [], $this->notes );
+
+		$this->webhook( 'payment_refund.completed', $refund );
+		$this->assertSame( [ '_payjp_flow_refund_pfw_1_pyr_a' => '1000' ], $this->records() );
+		$this->assertCount( 1, $this->notes );
+	}
+
+	/**
+	 * @return array<string, array{0: mixed}>
+	 */
+	public static function unusable_amounts(): array {
+		return [
+			'missing'      => [ null ],
+			'zero'         => [ 0 ],
+			'not a number' => [ 'x' ],
+		];
+	}
+
+	/**
 	 * The event of a refund made here adds nothing: do_refund() recorded it.
 	 */
 	#[Test]

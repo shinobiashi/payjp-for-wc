@@ -142,7 +142,7 @@ npm run lint:css     # CSS lint
    `process_payment()` は PAY.JP へ送る前に `ensure_payable_order()` を通す（定期購入の分岐の後。#79）。
    そこでの二度払いの判定は `is_already_paid()`（注文の取引 ID で見て、キャンセルで自動返金した取引は除く）で、
    どのフローで確定したかは分からない。更新の課金も先頭で守り、
-   止めた注文は状態を変えずメモだけ残す（#53）。PAY.JP へのリクエストの後に結果を記録する経路（戻り・ポーリング・更新・保存カード）は、
+   止めた注文は状態を変えずメモだけ残す（#53）。PAY.JP へのリクエストの後に結果を記録する経路（戻り・ポーリング・オーソリの Webhook・更新・保存カード）は、
    `Payjp_Settings::reload_order()` で読み直してから同じガードを当てる（払えなくなった課金は返金、失敗はメモだけ。#56・#57）。
    戻り・更新・ポーリングは、その前に `is_completed_by_flow()` をこのフローで見る（後だと確定済みの注文を返金する）。
    確かめてから課金する形は排他にならないので、同時の更新の課金は決定 13 のキーで 1 つにする（#57）。詳細は `docs/architecture.md`
@@ -150,6 +150,9 @@ npm run lint:css     # CSS lint
    `amount_capturable_updated` 到着時は `processing`/`refunded` へ遷移させず、
    注文メモ + 管理者メール（`Payjp_Admin_Notifier`）+ ログで可視化する（#23 の教訓）。
    通知済みの目印もフローごとのキー（`…_{flow_id}`）にする。注文は、作り直したフローでもう一度支払える（#77）
+   Webhook の本文は作られた時点の状態で、再配信では古い。`amount_capturable_updated` は本文の `status` で注文を進めず、
+   フローを取り直して `requires_capture` のときだけ進める（読めなければ 503 で再送させる）。注文のフローかどうかは
+   `_payjp_payment_flow_id` で見て、取引 ID は無いときだけ使う（古いフローのまま残ることがある。#99 の教訓）
 7. **cancel と決済確定のレース**: `cancel_payment_flow()` の cancel API 呼び出しが失敗したら、
    エラー種別を判定せず必ずフローを再取得する。`succeeded` に遷移していれば
    `refund_succeeded_flow_on_cancel()`（`_payjp_cancel_refund_processed_{flow_id}` ガード共有）で

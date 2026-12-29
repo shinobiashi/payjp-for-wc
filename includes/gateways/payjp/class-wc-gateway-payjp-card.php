@@ -318,8 +318,9 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 
 		// A subscription renews with this card, so it is saved whatever the checkbox
 		// says. Without it the renewal has no PAY.JP Customer to charge (#42).
+		$flow_meta = array();
 		if ( ( $save_card && is_user_logged_in() ) || Payjp_Subscriptions::order_requires_saved_card( $order ) ) {
-			$order->update_meta_data( '_payjp_save_card', '1' );
+			$flow_meta['_payjp_save_card'] = '1';
 		}
 
 		$amount = (int) round( $order->get_total() );
@@ -352,22 +353,14 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 				return array( 'result' => 'failure' );
 			}
 
-			$replaced = Payjp_Replaced_Flow::record( $order, $flow_id );
-			$order->update_meta_data( '_payjp_payment_flow_id', $flow_id );
-			$order->update_meta_data( '_payjp_client_secret', $client_secret );
-			$order->update_meta_data( '_payjp_payment_method', 'card' );
-			$order->update_meta_data( '_payjp_capture_method', $capture_method );
-			// Record the environment the flow was created in so the pending-payment
-			// poller can pick the matching secret key later (Issue #25).
-			$order->update_meta_data( '_payjp_flow_livemode', Payjp_Settings::is_test_mode() ? '0' : '1' );
-			$order->save();
-			// Only now that the order has its new flow: the customer can still finish the
-			// earlier one, for example on a PayPay screen left open (#78).
-			Payjp_Replaced_Flow::cancel( $order, $replaced );
-
-			return array(
-				'result'   => 'success',
-				'redirect' => $order->get_checkout_payment_url( true ),
+			return $this->start_flow(
+				$order,
+				$flow_id,
+				$flow_meta + array(
+					'_payjp_client_secret'  => $client_secret,
+					'_payjp_payment_method' => 'card',
+					'_payjp_capture_method' => $capture_method,
+				)
 			);
 		} catch ( RuntimeException $e ) {
 			wc_add_notice( esc_html( $e->getMessage() ), 'error' );
@@ -453,14 +446,7 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 				|| Payjp_Settings::is_already_paid( $stored )
 			) {
 				self::refund_unapplied_payment( $stored ?? $order, $flow_id, $this->get_api(), 'PAY.JP' );
-				if ( null !== $stored && $stored->is_paid() ) {
-					return array(
-						'result'   => 'success',
-						'redirect' => $stored->get_checkout_order_received_url(),
-					);
-				}
-				wc_add_notice( esc_html__( 'This order can no longer be paid.', 'payjp-for-wc' ), 'error' );
-				return array( 'result' => 'failure' );
+				return $this->get_unpayable_order_result( $stored );
 			}
 
 			// The stored order lacks the changes made to the loaded copy.
@@ -490,22 +476,11 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			return array( 'result' => 'failure' );
 		}
 
-		$replaced = Payjp_Replaced_Flow::record( $order, $flow_id );
-		foreach ( $flow_meta as $key => $value ) {
-			$order->update_meta_data( $key, $value );
-		}
-
 		// 3DS or other action required — redirect to order-pay page for widget handling.
 		if ( $client_secret ) {
-			$order->update_meta_data( '_payjp_client_secret', $client_secret );
+			$flow_meta['_payjp_client_secret'] = $client_secret;
 		}
-		$order->save();
-		Payjp_Replaced_Flow::cancel( $order, $replaced );
-
-		return array(
-			'result'   => 'success',
-			'redirect' => $order->get_checkout_payment_url( true ),
-		);
+		return $this->start_flow( $order, $flow_id, $flow_meta );
 	}
 
 	/**

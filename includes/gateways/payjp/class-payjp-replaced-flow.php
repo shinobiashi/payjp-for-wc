@@ -46,6 +46,14 @@ class Payjp_Replaced_Flow {
 	const REPORTED_META_PREFIX = '_payjp_replaced_flow_reported_';
 
 	/**
+	 * Seconds to wait for PAY.JP to cancel a flow. The customer waits too, and can have
+	 * switched to another gateway because PAY.JP does not answer.
+	 *
+	 * @var int
+	 */
+	const CANCEL_TIMEOUT = 10;
+
+	/**
 	 * Flows to cancel once their order is saved, by order object.
 	 *
 	 * @var WeakMap<WC_Order, array{flow_id: string, livemode: string}>|null
@@ -162,11 +170,21 @@ class Payjp_Replaced_Flow {
 	/**
 	 * Cancel a replaced flow at PAY.JP. Never throws: the new payment goes on.
 	 *
+	 * The order is read again first. The earlier flow can have been authorized, and have
+	 * moved the order to processing, since the copy given to record() was loaded. PAY.JP
+	 * would still cancel it, and the store would ship an order it cannot capture.
+	 *
 	 * @param WC_Order                                      $order    Order, already saved.
 	 * @param array{flow_id: string, livemode: string}|null $replaced Result of record().
 	 */
 	public static function cancel( WC_Order $order, ?array $replaced ): void {
 		if ( null === $replaced ) {
+			return;
+		}
+
+		$order = Payjp_Settings::reload_order( $order ) ?? $order;
+		if ( Payjp_Settings::is_completed_by_flow( $order, $replaced['flow_id'] ) ) {
+			self::logger()->log_event( 'replaced_flow_ignored', $order->get_id(), array( 'flow_id' => $replaced['flow_id'] ) );
 			return;
 		}
 
@@ -181,6 +199,31 @@ class Payjp_Replaced_Flow {
 			: new Payjp_API( $key, self::logger() );
 
 		self::release( $order, $replaced['flow_id'], $api );
+	}
+
+	/**
+	 * Cancel a flow just created for an order that can no longer take it.
+	 *
+	 * It is recorded on the order like a replaced one, so that it is refunded if it
+	 * took a payment after all. The order keeps the flow it has.
+	 *
+	 * @param WC_Order $order   Order the flow was created for.
+	 * @param string   $flow_id ID of the new flow, created in the current environment.
+	 */
+	public static function discard( WC_Order $order, string $flow_id ): void {
+		$stored = Payjp_Settings::reload_order( $order );
+		if ( null !== $stored ) {
+			$stored->add_meta_data( self::META_KEY, $flow_id );
+			$stored->save();
+		}
+
+		self::cancel(
+			$stored ?? $order,
+			array(
+				'flow_id'  => $flow_id,
+				'livemode' => Payjp_Settings::is_test_mode() ? '0' : '1',
+			)
+		);
 	}
 
 	/**
@@ -325,7 +368,9 @@ class Payjp_Replaced_Flow {
 			$api->post(
 				'/payment_flows/' . rawurlencode( $flow_id ) . '/cancel',
 				array( 'cancellation_reason' => 'requested_by_customer' ),
-				$order_id
+				$order_id,
+				'',
+				self::CANCEL_TIMEOUT
 			);
 			if ( $authorized ) {
 				$order->add_order_note(
@@ -342,8 +387,15 @@ class Payjp_Replaced_Flow {
 			$cancel_error = $e;
 		}
 
+		// No answer at all (see Payjp_API::parse_response()): do not make the customer wait
+		// for a second one. If the flow succeeds, the webhook refunds it.
+		if ( 0 === $cancel_error->getCode() ) {
+			self::logger()->log_error( 'Replaced flow not cancelled: no answer (flow_id=' . $flow_id . ')', $order_id, $cancel_error );
+			return false;
+		}
+
 		try {
-			$flow = $api->get( '/payment_flows/' . rawurlencode( $flow_id ), $order_id );
+			$flow = $api->get( '/payment_flows/' . rawurlencode( $flow_id ), $order_id, self::CANCEL_TIMEOUT );
 		} catch ( RuntimeException $e ) {
 			self::logger()->log_error( 'Replaced flow neither cancelled nor read (flow_id=' . $flow_id . ')', $order_id, $e );
 			return false;

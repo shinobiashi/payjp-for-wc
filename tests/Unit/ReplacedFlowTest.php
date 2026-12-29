@@ -93,6 +93,13 @@ class ReplacedFlowTest extends TestCase {
 	private array $refund_keys = [];
 
 	/**
+	 * Seconds each request may take.
+	 *
+	 * @var int[]
+	 */
+	private array $timeouts = [];
+
+	/**
 	 * Subjects of the emails sent.
 	 *
 	 * @var string[]
@@ -294,6 +301,20 @@ class ReplacedFlowTest extends TestCase {
 		$this->assertSame( [ 'pfw_1' ], $this->replaced() );
 		$this->assertSame( [], $this->notes );
 		$this->assertCount( 1, JP4WC_Logger::$errors );
+		// Without an answer the customer does not wait for a second request.
+		$this->assertSame( 'POST /payment_flows/pfw_1/cancel', end( $this->requests ) );
+	}
+
+	/**
+	 * The customer can have left PAY.JP because it does not answer.
+	 */
+	#[Test]
+	public function the_cancellation_is_given_little_time(): void {
+		$this->flows['pfw_1'] = 'processing';
+
+		$this->pay( WC_Gateway_Payjp_Paypay::class );
+
+		$this->assertSame( [ 30, 10, 10 ], $this->timeouts );
 	}
 
 	/**
@@ -341,22 +362,129 @@ class ReplacedFlowTest extends TestCase {
 	}
 
 	/**
-	 * The webhook completed the order with the earlier flow while the customer
-	 * started over: the payment belongs to the order.
+	 * @return array<string, array{class-string<WC_Gateway_Payjp_Card|WC_Gateway_Payjp_Paypay>, string}>
+	 */
+	public static function payments_finished_meanwhile(): array {
+		return [
+			'card, paid'         => [ WC_Gateway_Payjp_Card::class, 'succeeded' ],
+			'card, authorized'   => [ WC_Gateway_Payjp_Card::class, 'requires_capture' ],
+			'paypay, paid'       => [ WC_Gateway_Payjp_Paypay::class, 'succeeded' ],
+			'paypay, authorized' => [ WC_Gateway_Payjp_Paypay::class, 'requires_capture' ],
+		];
+	}
+
+	/**
+	 * The customer finished the earlier payment while PAY.JP created the new flow. The
+	 * order keeps that payment, and the flow to capture or refund it with.
+	 *
+	 * @param class-string<WC_Gateway_Payjp_Card|WC_Gateway_Payjp_Paypay> $gateway Gateway.
+	 * @param string                                                       $status  Status of the earlier flow.
 	 */
 	#[Test]
-	public function an_earlier_flow_that_completed_the_order_meanwhile_is_kept(): void {
-		$this->flows['pfw_1'] = 'succeeded';
-		$this->on_request     = function ( string $request ): void {
+	#[DataProvider( 'payments_finished_meanwhile' )]
+	public function an_order_paid_while_the_new_flow_is_created_keeps_its_payment( string $gateway, string $status ): void {
+		$this->finish_during( 'POST /payment_flows', $status );
+
+		$this->assertSame( [ 'result' => 'success', 'redirect' => self::RECEIVED_URL ], $this->pay( $gateway ) );
+
+		$this->assert_first_payment_kept( $status );
+		$this->assertSame( [ 'POST /payment_flows', 'POST /payment_flows/pfw_2/cancel' ], $this->requests );
+	}
+
+	/**
+	 * A store can have payment_complete() move the order to a status of its own that
+	 * can still be paid.
+	 */
+	#[Test]
+	public function an_order_paid_meanwhile_into_a_payable_status_keeps_its_payment(): void {
+		Functions\when( 'apply_filters' )->alias(
+			static fn( string $hook, mixed $value ): mixed => str_starts_with( $hook, 'woocommerce_valid_order_statuses_for_payment' ) ? [ ...$value, 'quote-accepted' ] : $value
+		);
+		$this->on_request = function ( string $request ): void {
 			if ( 'POST /payment_flows' === $request ) {
+				$this->flows['pfw_1'] = 'succeeded';
 				$this->complete_stored( 'pfw_1' );
+				$this->stored['status'] = 'quote-accepted';
 			}
 		};
 
 		$this->pay( WC_Gateway_Payjp_Paypay::class );
 
-		$this->assertNotContains( 'POST /payment_refunds pfw_1', $this->requests );
-		$this->assertSame( [], $this->mails );
+		$this->assertSame( 'pfw_1', $this->meta( '_payjp_payment_flow_id' ) );
+		$this->assertSame( 'canceled', $this->flows['pfw_2'] );
+		$this->assertSame( [], $this->notes );
+	}
+
+	/**
+	 * A saved card can be authorized at once, without 3D Secure. That is a second
+	 * authorization for an order that has one.
+	 */
+	#[Test]
+	public function a_saved_card_authorized_for_an_order_paid_meanwhile_is_released(): void {
+		$this->finish_during( 'POST /payment_flows', 'requires_capture' );
+
+		$this->assertSame( self::RECEIVED_URL, $this->pay_with_saved_card( 'requires_capture' )['redirect'] );
+
+		$this->assert_first_payment_kept( 'requires_capture' );
+		$this->assertSame( 'canceled', $this->flows['pfw_2'] );
+	}
+
+	/**
+	 * The new flow took a payment before it could be cancelled.
+	 */
+	#[Test]
+	public function a_flow_that_the_order_cannot_take_is_refunded_when_it_succeeded(): void {
+		$this->on_request = function ( string $request ): void {
+			if ( 'POST /payment_flows' === $request ) {
+				$this->stored['status'] = 'cancelled';
+			}
+		};
+
+		$this->assertSame( 'failure', $this->pay( WC_Gateway_Payjp_Paypay::class, 'succeeded' )['result'] );
+
+		$this->assertSame( 'POST /payment_refunds pfw_2', end( $this->requests ) );
+		$this->assertSame( 'cancelled', $this->stored['status'] );
+		$this->assertSame( 'pfw_1', $this->meta( '_payjp_payment_flow_id' ) );
+	}
+
+	/**
+	 * The order can also change between the save and the cancellation.
+	 */
+	#[Test]
+	public function an_authorization_that_completed_the_order_is_not_cancelled_after_the_save(): void {
+		$order = $this->switch_to( 'cod' );
+		$order->save();
+		$this->flows['pfw_1'] = 'requires_capture';
+		$this->complete_stored( 'pfw_1' );
+
+		Payjp_Replaced_Flow::cancel_after_save( $order );
+
+		$this->assertSame( [], $this->requests );
+	}
+
+	/**
+	 * Two tabs submit the order at once, and the second one is served first. Its flow
+	 * was on the order, so the customer can have it open.
+	 */
+	#[Test]
+	public function a_flow_put_on_the_order_by_another_tab_is_replaced_too(): void {
+		$this->on_request = function ( string $request ): void {
+			if ( 'POST /payment_flows' === $request ) {
+				$this->on_request = null;
+				$this->pay( WC_Gateway_Payjp_Paypay::class );
+			}
+		};
+
+		$this->pay( WC_Gateway_Payjp_Card::class );
+
+		$current = $this->meta( '_payjp_payment_flow_id' );
+		$this->assertCount( 3, $this->flows );
+		$this->assertSame( array_diff( array_keys( $this->flows ), [ $current ] ), array_diff( $this->replaced(), [ $current ] ) );
+		$this->assertCount( 2, $this->replaced() );
+		$this->assertSame( [ 'canceled' => 2, 'requires_payment_method' => 1 ], array_count_values( $this->flows ) );
+		$this->assertSame( 'requires_payment_method', $this->flows[ $current ] );
+		$this->assertSame( 'cs_' . $current, $this->meta( '_payjp_client_secret' ) );
+		$this->assertSame( 'payjp_card', $this->stored['method'] );
 	}
 
 	/**
@@ -980,6 +1108,35 @@ class ReplacedFlowTest extends TestCase {
 		$this->stored['paid']        = true;
 	}
 
+	/**
+	 * Have the customer finish pfw_1, and the webhook complete the order with it,
+	 * while a request is under way.
+	 *
+	 * @param string $request Request.
+	 * @param string $status  Status pfw_1 gets.
+	 */
+	private function finish_during( string $request, string $status ): void {
+		$this->on_request = function ( string $sent ) use ( $request, $status ): void {
+			if ( $sent === $request ) {
+				$this->on_request     = null;
+				$this->flows['pfw_1'] = $status;
+				$this->complete_stored( 'pfw_1' );
+			}
+		};
+	}
+
+	/**
+	 * @param string $status Status pfw_1 must still have.
+	 */
+	private function assert_first_payment_kept( string $status ): void {
+		$this->assertSame( $status, $this->flows['pfw_1'] );
+		$this->assertSame( 'processing', $this->stored['status'] );
+		$this->assertSame( 'pfw_1', $this->meta( '_payjp_payment_flow_id' ) );
+		$this->assertSame( [ 'pfw_2' ], $this->replaced() );
+		$this->assertSame( [], $this->notes );
+		$this->assertSame( [], $this->mails );
+	}
+
 	private function assert_refund_reported(): void {
 		$this->assertCount( 1, $this->notes );
 		$this->assertStringContainsString( 'refunded in full automatically', $this->notes[0] );
@@ -1142,13 +1299,15 @@ class ReplacedFlowTest extends TestCase {
 
 		$api = Mockery::mock( Payjp_API::class );
 		$api->shouldReceive( 'get' )->andReturnUsing(
-			function ( string $endpoint ) use ( $send, $flow ): array {
+			function ( string $endpoint, ?int $order_id = null, int $timeout = 30 ) use ( $send, $flow ): array {
+				$this->timeouts[] = $timeout;
 				$send( 'GET ' . $endpoint );
 				return $flow( basename( $endpoint ) );
 			}
 		);
 		$api->shouldReceive( 'post' )->andReturnUsing(
-			function ( string $endpoint, array $body, ?int $order_id = null, string $key = '' ) use ( $send, $flow, $new_status ): array {
+			function ( string $endpoint, array $body, ?int $order_id = null, string $key = '', int $timeout = 30 ) use ( $send, $flow, $new_status ): array {
+				$this->timeouts[] = $timeout;
 				if ( '/payment_refunds' === $endpoint ) {
 					$this->refund_keys[] = $key;
 					$this->assertSame( [ 'payment_flow_id' ], array_keys( $body ) );

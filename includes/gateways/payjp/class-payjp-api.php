@@ -22,6 +22,13 @@ if ( class_exists( 'Payjp_API' ) ) {
 class Payjp_API {
 
 	/**
+	 * Seconds to wait for an answer, unless the caller gives another limit.
+	 *
+	 * @var int
+	 */
+	const TIMEOUT = 30;
+
+	/**
 	 * PAY.JP secret key (sk_test_xxx or sk_live_xxx).
 	 *
 	 * @var string
@@ -55,10 +62,11 @@ class Payjp_API {
 	 * @param string               $idempotency_key Optional Idempotency-Key. Requests with the same
 	 *                                              key are run once by PAY.JP; the others get the
 	 *                                              first response. Letters, digits, '-' and '_' only.
+	 * @param int                  $timeout   Seconds to wait for the answer.
 	 * @return array<string, mixed> Decoded response body.
 	 * @throws RuntimeException On HTTP error or PAY.JP API error. See parse_response() for its code.
 	 */
-	public function post( string $endpoint, array $body, ?int $order_id = null, string $idempotency_key = '' ): array {
+	public function post( string $endpoint, array $body, ?int $order_id = null, string $idempotency_key = '', int $timeout = self::TIMEOUT ): array {
 		$start = hrtime( true );
 		$this->logger?->log_request( 'POST', $endpoint, $body, $order_id );
 
@@ -72,7 +80,7 @@ class Payjp_API {
 			array(
 				'headers' => $headers,
 				'body'    => wp_json_encode( empty( $body ) ? new \stdClass() : $body ),
-				'timeout' => 30,
+				'timeout' => $timeout,
 			)
 		);
 
@@ -92,10 +100,11 @@ class Payjp_API {
 	 *
 	 * @param string   $endpoint  Relative endpoint, e.g. '/payment_flows/pflw_xxx'.
 	 * @param int|null $order_id  WooCommerce order ID for log correlation.
+	 * @param int      $timeout   Seconds to wait for the answer.
 	 * @return array<string, mixed> Decoded response body.
 	 * @throws RuntimeException On HTTP error or PAY.JP API error. See parse_response() for its code.
 	 */
-	public function get( string $endpoint, ?int $order_id = null ): array {
+	public function get( string $endpoint, ?int $order_id = null, int $timeout = self::TIMEOUT ): array {
 		$start = hrtime( true );
 		$this->logger?->log_request( 'GET', $endpoint, array(), $order_id );
 
@@ -103,7 +112,7 @@ class Payjp_API {
 			PAYJP_API_BASE . $endpoint,
 			array(
 				'headers' => $this->build_headers(),
-				'timeout' => 30,
+				'timeout' => $timeout,
 			)
 		);
 

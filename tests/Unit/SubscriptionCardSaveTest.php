@@ -197,7 +197,8 @@ class SubscriptionCardSaveTest extends TestCase {
 				$meta[ $key ] = $value;
 			}
 		);
-		$order->shouldReceive( 'save' );
+		$order->shouldReceive( 'get_id' )->andReturn( 1 );
+		$order->shouldReceive( 'save', 'read_meta_data' );
 		$order->shouldReceive( 'get_checkout_payment_url' )->andReturn( 'https://example.com/pay' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 		Payjp_API::$post_response = [
@@ -950,7 +951,7 @@ class SubscriptionCardSaveTest extends TestCase {
 			 * @param string               $idempotency_key Idempotency-Key.
 			 * @return array<string, mixed>
 			 */
-			public function post( string $endpoint, array $body, ?int $order_id = null, string $idempotency_key = '' ): array {
+			public function post( string $endpoint, array $body, ?int $order_id = null, string $idempotency_key = '', int $timeout = 30 ): array {
 				$response = parent::post( $endpoint, $body, $order_id, $idempotency_key );
 				if ( '/customers' !== $endpoint ) {
 					return $response;

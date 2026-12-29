@@ -246,11 +246,13 @@ class CurrencyCheckTest extends TestCase {
 	#[DataProvider( 'gateway_provider' )]
 	public function process_payment_creates_a_jpy_flow_for_a_jpy_order( string $gateway_class ): void {
 		$order = $this->make_order( 'JPY' );
-		$order->shouldReceive( 'set_payment_method' )->once();
-		$order->shouldReceive( 'set_payment_method_title' )->once();
+		$order->shouldReceive( 'set_payment_method' )->atLeast()->once();
+		$order->shouldReceive( 'set_payment_method_title' )->atLeast()->once();
 		$order->shouldReceive( 'get_total' )->andReturn( '1000' );
-		$order->shouldReceive( 'update_meta_data' );
+		$order->shouldReceive( 'get_id' )->andReturn( 1 );
+		$order->shouldReceive( 'update_meta_data', 'read_meta_data' );
 		$order->shouldReceive( 'save' );
+		Functions\when( 'clean_post_cache' )->justReturn();
 		$order->shouldReceive( 'get_checkout_payment_url' )->andReturn( 'https://example.com/pay' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 		Functions\expect( 'wc_add_notice' )->never();

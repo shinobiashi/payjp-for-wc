@@ -3,7 +3,7 @@ Contributors:      payjp4woocommerce
 Tags:              woocommerce, payment, payjp, paypay, checkout
 Requires at least: 6.9
 Tested up to:      7.2
-Stable tag:        1.0.3
+Stable tag:        1.0.4
 Requires PHP:      8.3
 WC requires at least: 9.0
 WC tested up to:   11.4.1
@@ -152,6 +152,14 @@ Yes. The plugin is compatible with WordPress multisite. Each site in the network
 
 == Changelog ==
 
+= 1.0.4 =
+* Fixed: In My Account, a customer could not change the card of a subscription: the change always failed. The customer can now select one of their saved cards, and nothing is charged for the change. A new card must first be added under Payment methods. With "Use this payment method for all of my current subscriptions" selected, their other active and on-hold subscriptions in Japanese yen also move to that card, including those that use another payment method. (#75, #76)
+* Fixed: When a free trial or another ¥0 order was paid with a saved card, the renewals were charged to the customer's default card instead of the selected one. (#75)
+* Fixed: When a customer deleted the card of a subscription, or chose to update their subscriptions to a new default card, the subscription kept the old card although the customer was told that it had changed. Subscriptions already affected are not corrected automatically: the customer can change the payment method of the subscription in My Account, or you can change the card on the edit screen of the subscription. (#76, #84)
+* Fixed: When a cancelled order was reopened, paid again and cancelled again, the second payment was not refunded, and nothing on the order said so. Each payment is now refunded. If the order was already refunded automatically by version 1.0.3 or earlier, the plugin cannot tell which payment that was, so it adds an order note that asks you to check the PAY.JP dashboard instead. (#77)
+* Fixed: In stores that add their own order statuses, a customer could be charged for an order that could not be completed, or charged again for an order that was already paid. The order is now checked before anything is sent to PAY.JP. (#79)
+* Fixed: Changing the payment method of an order started with PAY.JP through the WooCommerce REST API or in a scheduled task (WP-Cron) caused a fatal error. The new payment method is now saved, as it is on the order edit screen. (#92)
+
 = 1.0.3 =
 * Fixed: When two renewal payments for the same subscription order ran at the same time (for example, an automatic retry and an administrator's "Retry Renewal Payment", or a retry submitted twice), the card could be charged twice. Such payments are now sent to PAY.JP as a single charge. (#57, #63)
 
@@ -188,6 +196,9 @@ Initial release.
 * Clean uninstall that removes all plugin options.
 
 == Upgrade Notice ==
+
+= 1.0.4 =
+Fixes changing the card of a subscription in My Account, and subscriptions that kept the old card after the customer deleted or replaced it. Subscriptions already affected are not corrected automatically; see the changelog. Recommended update.
 
 = 1.0.3 =
 Stops a subscription renewal from being charged twice when two renewal payments for the same order run at the same time. Recommended update.

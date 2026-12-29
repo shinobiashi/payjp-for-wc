@@ -2,7 +2,7 @@
 # This file is distributed under the same license as the Plugins - PAY.JP for WooCommerce - Stable Readme (latest release) package.
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-21 00:00+0000\n"
+"PO-Revision-Date: 2026-12-29 00:00+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -333,6 +333,36 @@ msgstr "ブロックチェックアウトのページに埋め込まれたクレ
 #. Screenshot description.
 msgid "PAY.JP unified settings page — configure API keys, test/live mode, and the webhook token."
 msgstr "PAY.JP の共通設定ページ — API キー、テスト / 本番モード、Webhook の発信元トークンを設定します。"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: In My Account, a customer could not change the card of a subscription: the change always failed. The customer can now select one of their saved cards, and nothing is charged for the change. A new card must first be added under Payment methods. With \"Use this payment method for all of my current subscriptions\" selected, their other active and on-hold subscriptions in Japanese yen also move to that card, including those that use another payment method. (#75, #76)"
+msgstr "修正: マイアカウントで、お客様がサブスクリプションのカードを変更できませんでした（変更が必ず失敗していました）。保存済みのカードを選べるようになり、変更のときに課金は発生しません。新しいカードは、先に「決済方法」で追加する必要があります。この支払い方法を現在のすべてのサブスクリプションに使う項目にチェックが入っていると、ほかの有効・保留中のサブスクリプション（日本円のもの）も、別の決済方法を使っているものを含めて、そのカードに変わります。(#75, #76)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: When a free trial or another ¥0 order was paid with a saved card, the renewals were charged to the customer's default card instead of the selected one. (#75)"
+msgstr "修正: 無料お試しなどの 0 円の注文を保存済みのカードで申し込むと、更新のときに、選んだカードではなくお客様の既定のカードに課金していました。(#75)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: When a customer deleted the card of a subscription, or chose to update their subscriptions to a new default card, the subscription kept the old card although the customer was told that it had changed. Subscriptions already affected are not corrected automatically: the customer can change the payment method of the subscription in My Account, or you can change the card on the edit screen of the subscription. (#76, #84)"
+msgstr "修正: お客様がサブスクリプションのカードを削除したときや、サブスクリプションを新しい既定のカードに切り替えることを選んだときに、変更したと案内されるのに、サブスクリプションには古いカードが残っていました。すでにこの状態になっているサブスクリプションは、自動では直りません。お客様がマイアカウントでサブスクリプションの支払い方法を変更するか、サブスクリプションの編集画面でカードを変更してください。(#76, #84)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: When a cancelled order was reopened, paid again and cancelled again, the second payment was not refunded, and nothing on the order said so. Each payment is now refunded. If the order was already refunded automatically by version 1.0.3 or earlier, the plugin cannot tell which payment that was, so it adds an order note that asks you to check the PAY.JP dashboard instead. (#77)"
+msgstr "修正: キャンセルした注文を再開し、もう一度支払いを受けてから再びキャンセルすると、2 回目の支払いが返金されず、注文にも何も記録されませんでした。それぞれの支払いを返金するようにしました。バージョン 1.0.3 以前で自動返金した注文は、どの支払いを返金したのかをプラグインが判別できないため、返金の代わりに、PAY.JP のダッシュボードで確認するようお願いする注文メモを残します。(#77)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: In stores that add their own order statuses, a customer could be charged for an order that could not be completed, or charged again for an order that was already paid. The order is now checked before anything is sent to PAY.JP. (#79)"
+msgstr "修正: 独自の注文ステータスを追加しているストアで、完了できない注文に課金したり、支払い済みの注文にもう一度課金したりすることがありました。PAY.JP に何かを送る前に、注文を確認するようにしました。(#79)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: Changing the payment method of an order started with PAY.JP through the WooCommerce REST API or in a scheduled task (WP-Cron) caused a fatal error. The new payment method is now saved, as it is on the order edit screen. (#92)"
+msgstr "修正: PAY.JP で支払いを始めた注文の支払い方法を、WooCommerce REST API や定期実行の処理（WP-Cron）から変更すると、致命的なエラーになっていました。注文の編集画面と同じように、新しい支払い方法が保存されるようにしました。(#92)"
 
 #. Found in changelog list item.
 #, gp-priority: low

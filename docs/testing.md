@@ -37,6 +37,10 @@ PAY.JP は、取り消し済みのフローをもう一度取り消すと 400 `i
 - PAY.JP ダッシュボード > Webhook > テスト送信
 - ローカル環境は外部からの Webhook 着信を受けられないため、非同期完了の検証は
   実際の Payment Flow に対しイベントを REST 経由で手動発火させる。
+- 流すイベントは手で組み立てず、`GET /v2/events`（`Payjp_API::get( '/events?limit=60' )`）から実物を取る。公式ガイドの
+  イベント名やキーは実物と違うことがある（返金はガイドでは `refund.created`、実物は `payment_refund.created` / `.completed`。#89）。
+  一覧に載るまで数秒かかることがあるので、見つかるまで取り直す。手動売上のオーソリも、保存カードと
+  `capture_method: manual`・`confirm: true` のフローで再現できる（#99）
 
 ## i18n（.pot/.po 再生成）
 

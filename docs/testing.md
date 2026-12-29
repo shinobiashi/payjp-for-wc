@@ -97,6 +97,11 @@ WCS の入口から `wp eval-file` で動かす（#41・#47）。
   クエリ・フックのデバッグは Query Monitor で確認できる。
 - `tests/e2e/` は `localhost:8888` 前提のままで、`global-setup.js` が `payjp_settings`（Webhook トークン・有効な決済手段・テストモード）を
   書き換える。開発環境（8892）の DB に向けて流さない
+- WP-CLI には WooCommerce のセッションがあり、REST API（Store API を除く）と cron には無い。セッションの有無で動きが変わる処理は、
+  `wp eval-file` でそのまま流しても再現しない。スクリプトで `WC()->session = null` にするか、実際の HTTP と `DOING_CRON` で流す（#92）
+- 別の版（main と PR など）を比べるときは、作業ツリーを差し替えない。その版の全体をコンテナの `/tmp` に置き、
+  `define( 'PAYJP_FOR_WC_DIR', '/tmp/<版>/' );` だけのファイルを `wp --require=<ファイル> eval-file …` で先に読ませると、
+  クラスはそこから読み込まれる（メインファイルは作業ツリーのもの）。どちらを読んだかは `ReflectionClass::getFileName()` で確かめる
 
 ## WC を特定バージョンに固定して確認する
 

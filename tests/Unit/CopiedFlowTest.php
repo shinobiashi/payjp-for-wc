@@ -271,9 +271,14 @@ class CopiedFlowTest extends TestCase {
 	 * The customer knows the key of an unpaid renewal from its payment link.
 	 */
 	#[Test]
-	public function the_return_url_does_not_complete_the_renewal(): void {
+	#[TestWith( [ self::RENEWAL ] )]
+	#[TestWith( [ self::SUBSCRIPTION ] )]
+	public function the_return_url_does_not_complete_the_renewal( int $id ): void {
+		// WooCommerce Subscriptions passes a payment of the subscription on to the renewal.
+		$this->stored[ self::SUBSCRIPTION ]['status'] = 'on-hold';
+
 		$_GET['payjp-return'] = '1';
-		$_GET['order_id']     = (string) self::RENEWAL;
+		$_GET['order_id']     = (string) $id;
 		$_GET['key']          = 'wc_order_key';
 
 		try {
@@ -284,6 +289,7 @@ class CopiedFlowTest extends TestCase {
 		}
 
 		$this->assertSame( 'pending', $this->stored[ self::RENEWAL ]['status'] );
+		$this->assertSame( 'on-hold', $this->stored[ self::SUBSCRIPTION ]['status'] );
 		$this->assertSame( [], $this->requests );
 	}
 
@@ -378,6 +384,17 @@ class CopiedFlowTest extends TestCase {
 		$this->assertSame( 'pending', $this->stored[ self::RENEWAL ]['status'] );
 		$this->assertSame( [], $this->notes );
 		$this->assertSame( [], $this->mails );
+	}
+
+	#[Test]
+	public function a_payment_for_an_unpaid_parent_in_the_trash_is_reported(): void {
+		$this->stored[ self::PARENT ] = [ 'status' => 'trash', 'transaction' => '', 'paid' => false ] + $this->stored[ self::PARENT ];
+
+		$this->webhook( 'payment_flow.succeeded', 'succeeded' );
+
+		$this->assertSame( 'pending', $this->stored[ self::RENEWAL ]['status'] );
+		$this->assertCount( 1, $this->notes[ self::PARENT ] );
+		$this->assertCount( 1, $this->mails );
 	}
 
 	#[Test]

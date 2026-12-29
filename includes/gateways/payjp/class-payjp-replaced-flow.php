@@ -136,10 +136,18 @@ class Payjp_Replaced_Flow {
 	 * it: the payment was applied here, and is refunded from here. Up to 1.0.5 the
 	 * return URL could also complete a renewal with the flow that paid the parent.
 	 *
+	 * A subscription is an order object too, and its ID can reach the return URL. It has
+	 * no flow of its own, and WooCommerce Subscriptions would pass the payment on to
+	 * the renewal.
+	 *
 	 * @param WC_Order $order   Order that has the flow ID.
 	 * @param string   $flow_id PAY.JP Payment Flow ID.
 	 */
 	public static function is_copied( WC_Order $order, string $flow_id ): bool {
+		if ( $order instanceof WC_Subscription ) {
+			return true;
+		}
+
 		if ( ! self::is_made_from_subscription( $order ) ) {
 			return false;
 		}

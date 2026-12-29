@@ -282,8 +282,8 @@ class Payjp_Webhook_Handler {
 			return;
 		}
 
-		// Still the flow of the parent order, which the lookup does not find in the trash.
-		if ( $flow_id === (string) $source->get_meta( '_payjp_payment_flow_id' ) ) {
+		// Applied to the parent order, which the lookup does not find in the trash.
+		if ( $flow_id === (string) $source->get_transaction_id() ) {
 			return;
 		}
 

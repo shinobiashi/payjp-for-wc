@@ -2,7 +2,7 @@
 # This file is distributed under the same license as the Plugins - PAY.JP for WooCommerce - Stable Readme (latest release) package.
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2026-12-29 00:00+0000\n"
+"PO-Revision-Date: 2026-12-29 12:00+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -333,6 +333,21 @@ msgstr "ブロックチェックアウトのページに埋め込まれたクレ
 #. Screenshot description.
 msgid "PAY.JP unified settings page — configure API keys, test/live mode, and the webhook token."
 msgstr "PAY.JP の共通設定ページ — API キー、テスト / 本番モード、Webhook の発信元トークンを設定します。"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: Refunding ¥0 through PAY.JP, for example to restock items, returned the whole payment to the customer. A refund of less than ¥1 through PAY.JP is now refused with an error. To restock items without returning money, use the manual refund button, or set api_refund to false in the WooCommerce REST API. (#98)"
+msgstr "修正: 在庫だけを戻すときなどに PAY.JP 経由で 0 円の返金をすると、支払いの全額がお客様に返金されていました。1 円に満たない PAY.JP 経由の返金は、エラーにして受け付けないようにしました。返金せずに在庫だけを戻すときは、手動の返金ボタンを使うか、WooCommerce REST API で api_refund を false に指定してください。(#98)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: When a fully refunded order was set back to pending payment, it could be marked as paid by the refunded payment, for example when PAY.JP sent the notification of that payment again. The order now stays unpaid until a new payment is made, and an order note explains why. Refunds made before this update may not be recognized. When webhooks are set up, refunds made outside the order screen are recognized too. (#89)"
+msgstr "修正: 全額返金した注文を支払い待ちに戻すと、PAY.JP がその支払いの通知をもう一度送ったときなどに、返金済みの支払いで支払い済みになることがありました。新しい支払いがあるまで注文を未払いのままにし、理由を注文メモに残すようにしました。この更新より前の返金は判別できないことがあります。Webhook を設定している場合は、注文画面の外で行った返金も判別します。(#89)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: With \"Authorize only\", an order set back to pending payment after a refund or a cancellation could move to processing without a payment when PAY.JP sent an earlier notification again. The plugin now checks the payment at PAY.JP before it updates the order. (#99)"
+msgstr "修正: 「仮売上のみ」の設定で、返金またはキャンセルの後に支払い待ちへ戻した注文が、PAY.JP が以前の通知をもう一度送ったときに、入金の無いまま処理中になることがありました。注文を更新する前に、PAY.JP で支払いの状態を確認するようにしました。(#99)"
 
 #. Found in changelog list item.
 #, gp-priority: low

@@ -3,7 +3,7 @@ Contributors:      payjp4woocommerce
 Tags:              woocommerce, payment, payjp, paypay, checkout
 Requires at least: 6.9
 Tested up to:      7.2
-Stable tag:        1.0.4
+Stable tag:        1.0.5
 Requires PHP:      8.3
 WC requires at least: 9.0
 WC tested up to:   11.4.1
@@ -152,6 +152,11 @@ Yes. The plugin is compatible with WordPress multisite. Each site in the network
 
 == Changelog ==
 
+= 1.0.5 =
+* Fixed: Refunding ¥0 through PAY.JP, for example to restock items, returned the whole payment to the customer. A refund of less than ¥1 through PAY.JP is now refused with an error. To restock items without returning money, use the manual refund button, or set api_refund to false in the WooCommerce REST API. (#98)
+* Fixed: When a fully refunded order was set back to pending payment, it could be marked as paid by the refunded payment, for example when PAY.JP sent the notification of that payment again. The order now stays unpaid until a new payment is made, and an order note explains why. Refunds made before this update may not be recognized. When webhooks are set up, refunds made outside the order screen are recognized too. (#89)
+* Fixed: With "Authorize only", an order set back to pending payment after a refund or a cancellation could move to processing without a payment when PAY.JP sent an earlier notification again. The plugin now checks the payment at PAY.JP before it updates the order. (#99)
+
 = 1.0.4 =
 * Fixed: In My Account, a customer could not change the card of a subscription: the change always failed. The customer can now select one of their saved cards, and nothing is charged for the change. A new card must first be added under Payment methods. With "Use this payment method for all of my current subscriptions" selected, their other active and on-hold subscriptions in Japanese yen also move to that card, including those that use another payment method. (#75, #76)
 * Fixed: When a free trial or another ¥0 order was paid with a saved card, the renewals were charged to the customer's default card instead of the selected one. (#75)
@@ -196,6 +201,9 @@ Initial release.
 * Clean uninstall that removes all plugin options.
 
 == Upgrade Notice ==
+
+= 1.0.5 =
+Fixes a refund of ¥0 through PAY.JP that returned the whole payment to the customer, and refunded orders that could be marked as paid again. Recommended update.
 
 = 1.0.4 =
 Fixes changing the card of a subscription in My Account, and subscriptions that kept the old card after the customer deleted or replaced it. Subscriptions already affected are not corrected automatically; see the changelog. Recommended update.

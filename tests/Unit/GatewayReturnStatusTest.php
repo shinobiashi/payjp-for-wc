@@ -129,6 +129,7 @@ class GatewayReturnStatusTest extends TestCase {
 	 */
 	private function order_in( string $status ): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
+		payjp_tests_without_refunds( $order );
 		$order->shouldReceive( 'get_id' )->andReturn( 10 );
 		$order->shouldReceive( 'get_order_key' )->andReturn( self::ORDER_KEY );
 		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_card' );
@@ -236,6 +237,7 @@ class GatewayReturnStatusTest extends TestCase {
 	 */
 	private function stored_as( string $status, bool $paid = false ): WC_Order {
 		$stored = Mockery::mock( WC_Order::class );
+		payjp_tests_without_refunds( $stored );
 		$stored->shouldReceive( 'get_id' )->andReturn( 10 );
 		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
 		$stored->shouldReceive( 'is_paid' )->andReturn( $paid );

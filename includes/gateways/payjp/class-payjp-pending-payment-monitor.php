@@ -255,6 +255,14 @@ class Payjp_Pending_Payment_Monitor {
 		}
 
 		if ( 'succeeded' === $status ) {
+			// Refunded in full, so it does not pay the order (#89). The flow is not
+			// released, which would refund it again.
+			if ( Payjp_Settings::is_flow_fully_refunded( $order, $flow_id, $flow ) ) {
+				WC_Gateway_Payjp::note_refunded_flow( $order, $flow_id );
+				self::clear( $order );
+				return;
+			}
+
 			$order->payment_complete( $flow_id );
 			$order->add_order_note( __( 'PAY.JP: Payment confirmed via status polling.', 'payjp-for-wc' ) );
 			self::after_card_payment( $order, $flow, $api );

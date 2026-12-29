@@ -35,6 +35,13 @@ abstract class WC_Order {
 	abstract public function update_meta_data( string $key, mixed $value ): void;
 
 	/**
+	 * @return object[] Objects with the properties key and value, as WC_Meta_Data.
+	 */
+	public function get_meta_data(): array {
+		return [];
+	}
+
+	/**
 	 * @param string $key
 	 */
 	abstract public function delete_meta_data( string $key ): void;

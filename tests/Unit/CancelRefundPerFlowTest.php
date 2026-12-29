@@ -375,6 +375,13 @@ class CancelRefundPerFlowTest extends TestCase {
 		$order->shouldReceive( 'get_edit_order_url' )->andReturn( 'https://example.com/order/100' );
 		$order->shouldReceive( 'save' );
 		$order->shouldReceive( 'get_meta' )->andReturnUsing( fn( string $key ): mixed => $this->meta[ $key ] ?? '' );
+		$order->shouldReceive( 'get_meta_data' )->andReturnUsing(
+			fn(): array => array_map(
+				static fn( string $key, mixed $value ): object => (object) [ 'key' => $key, 'value' => $value ],
+				array_keys( $this->meta ),
+				$this->meta
+			)
+		);
 		$order->shouldReceive( 'update_meta_data' )->andReturnUsing(
 			function ( string $key, mixed $value ): void {
 				$this->meta[ $key ] = $value;
@@ -433,7 +440,7 @@ class CancelRefundPerFlowTest extends TestCase {
 				if ( null !== $refund_error ) {
 					throw $refund_error;
 				}
-				return [ 'id' => 'pyr_' . count( $this->posts ) ];
+				return [ 'id' => 'pyr_' . count( $this->posts ), 'amount' => 1000 ];
 			}
 		);
 		return $api;

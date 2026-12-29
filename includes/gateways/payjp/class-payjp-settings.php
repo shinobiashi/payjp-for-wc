@@ -80,6 +80,14 @@ class Payjp_Settings {
 	const CANCEL_REFUND_UNKNOWN = 'unknown';
 
 	/**
+	 * Order meta key of a refund amount, followed by the Payment Flow ID, an
+	 * underscore and the refund ID.
+	 *
+	 * @var string
+	 */
+	const FLOW_REFUND_META_PREFIX = '_payjp_flow_refund_';
+
+	/**
 	 * Order statuses from which a PAY.JP payment never completes the order, even
 	 * when the WooCommerce status filters list them.
 	 *
@@ -246,6 +254,71 @@ class Payjp_Settings {
 		return '1' === (string) $order->get_meta( '_payjp_cancel_refund_processed' )
 			? self::CANCEL_REFUND_UNKNOWN
 			: self::CANCEL_REFUND_NONE;
+	}
+
+	/**
+	 * Record a refund of a Payment Flow on the order, without saving the order.
+	 *
+	 * PAY.JP leaves a refunded flow at 'succeeded', and neither the flow nor the
+	 * refund list tells whether it was refunded, so the order keeps the amounts (#89).
+	 * Each refund has a meta of its own instead of adding to a total: a refund can be
+	 * reported twice, and two refunds at the same time would overwrite a total.
+	 *
+	 * @param WC_Order $order     Order the payment is for.
+	 * @param string   $flow_id   PAY.JP Payment Flow ID.
+	 * @param string   $refund_id PAY.JP refund ID.
+	 * @param int      $amount    Refunded amount in JPY.
+	 */
+	public static function record_flow_refund( WC_Order $order, string $flow_id, string $refund_id, int $amount ): void {
+		$order->update_meta_data( self::FLOW_REFUND_META_PREFIX . $flow_id . '_' . $refund_id, (string) $amount );
+	}
+
+	/**
+	 * Whether this Payment Flow was refunded in full, so that it must not complete
+	 * the order (#89).
+	 *
+	 * The recorded refunds are compared with the amount of the flow, not with the
+	 * order total, which can change after the payment. A partial refund does not count.
+	 * When a refund is recorded but the flow has no readable amount, the answer is
+	 * yes: an order left unpaid can be corrected, goods sent without a payment cannot.
+	 *
+	 * Refunds made before the amounts were recorded are only known when cancelling
+	 * the order made them (see get_cancel_refund_state()).
+	 *
+	 * @param WC_Order             $order   Order the payment is for.
+	 * @param string               $flow_id PAY.JP Payment Flow ID.
+	 * @param array<string, mixed> $flow    Payment Flow object, from the API or a webhook.
+	 */
+	public static function is_flow_fully_refunded( WC_Order $order, string $flow_id, array $flow ): bool {
+		if ( '' === $flow_id ) {
+			return false;
+		}
+
+		if ( self::CANCEL_REFUND_DONE === self::get_cancel_refund_state( $order, $flow_id ) ) {
+			return true;
+		}
+
+		// By key: two requests recording the same refund can each add a row.
+		$prefix  = self::FLOW_REFUND_META_PREFIX . $flow_id . '_';
+		$refunds = array();
+		foreach ( $order->get_meta_data() as $meta ) {
+			if ( str_starts_with( (string) $meta->key, $prefix ) && is_numeric( $meta->value ) ) {
+				$refunds[ $meta->key ] = (int) $meta->value;
+			}
+		}
+
+		$refunded = array_sum( $refunds );
+		if ( $refunded <= 0 ) {
+			return false;
+		}
+
+		foreach ( array( 'amount_received', 'amount' ) as $key ) {
+			if ( isset( $flow[ $key ] ) && is_numeric( $flow[ $key ] ) && (int) $flow[ $key ] > 0 ) {
+				return $refunded >= (int) $flow[ $key ];
+			}
+		}
+
+		return true;
 	}
 
 	/**

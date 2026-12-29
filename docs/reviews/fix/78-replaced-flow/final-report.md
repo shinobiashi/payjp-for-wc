@@ -47,7 +47,7 @@
 | G2 | Codex | 0 | 0 | 0 | 収束 |
 | G2 | Copilot | 1 | 1 | 0 | 未収束 |
 | G3 | Copilot | 1 | 1 | 0 | 上限 |
-| G3（依頼していないレビュー） | Copilot | 1 | 0 | 1 | 上限 |
+| G3（依頼していないレビュー 2 回） | Copilot | 5 | 0 | 5 | 上限 |
 
 ### 修正した指摘
 | ID | bot | 重大度 | 内容 | コミット | スレッド |
@@ -63,6 +63,10 @@
 |---|---|---|---|---|
 | G1-4 | Copilot | Low（Copilot: High） | 重なるのは読み直しから保存までの短い間だけで、上書きされたフローを払う場面はほぼ無い | https://github.com/shinobiashi/payjp-for-wc/pull/103#discussion_r5087673332 |
 | G3-2 | Copilot | Low（Copilot: High） | 返金の後・記録の前にプロセスごと落ちた場合だけ。R1-L1 と同じ | https://github.com/shinobiashi/payjp-for-wc/pull/103#discussion_r5088117969 |
+| G3-3 | Copilot | Low（Copilot: High） | 支払い済みの親注文には取引 ID が入るので、返金する経路は無い | https://github.com/shinobiashi/payjp-for-wc/pull/103#discussion_r5088202679 |
+| G3-4 | Copilot | Low（Copilot: High） | 再現したが、新しいフローが成功すれば進む。この PR の前からの動き | https://github.com/shinobiashi/payjp-for-wc/pull/103#discussion_r5088202760 |
+| G3-5 | Copilot | Medium（Copilot: High） | 差分範囲外。計画外-1 として記録済み（1.0.5 までに写されたフロー ID） | https://github.com/shinobiashi/payjp-for-wc/pull/103#discussion_r5088202814 |
+| G3-6 | Copilot | 誤検知 | 新しいフロー ID は `$flow_meta` で保存している | https://github.com/shinobiashi/payjp-for-wc/pull/103#discussion_r5088202880 |
 
 ## 品質ゲート
 - CI: https://github.com/shinobiashi/payjp-for-wc/actions/runs/52559772359 green（b964c46）
@@ -75,4 +79,5 @@
 ## 次にできること(人間の判断)
 - マージ → `/post-merge`
 - backlog の R1-X1（Medium。order-pay でほかの決済を選ぶと PAY.JP に戻る。この PR の前からの問題）の issue 化: `/backlog-issue R1-X1`
-- 保留分の修正: `/dev-cycle fix G1-4 G3-2`
+- backlog の計画外-1（Medium。1.0.5 までに WCS が写したフロー ID で、更新注文が親注文の決済に触りうる）の issue 化: `/backlog-issue 計画外-1`
+- 保留分の修正: `/dev-cycle fix G1-4 G3-2 G3-4`

@@ -718,15 +718,21 @@ class SubscriptionCardSaveTest extends TestCase {
 
 		$order = $this->order_flagged_for_saving();
 		$order->shouldReceive( 'has_status' )->andReturn( true );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_card' );
 		$order->shouldReceive( 'set_transaction_id' )->once()->with( 'pflw_card' );
 		$order->shouldReceive( 'update_status' )->once()->with( 'processing', Mockery::type( 'string' ) );
 		$order->shouldNotReceive( 'payment_complete' );
 		$order->shouldReceive( 'delete_meta_data' );
-		$order->shouldReceive( 'save' );
+		$order->shouldReceive( 'save', 'read_meta_data' );
+		Functions\when( 'clean_post_cache' )->justReturn();
+		Functions\when( 'wc_get_order' )->justReturn( $order );
 		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
 
 		self::send_webhook( 'payment_flow.amount_capturable_updated', 'requires_capture' );
 
+		// The order is moved and the card is saved from one read of the flow (#99).
+		$this->assertCount( 1, array_keys( Payjp_API::$get_calls, '/payment_flows/pflw_card', true ) );
 		$this->assertSame( [ '/payment_methods/pm_1/attach' ], self::posted_endpoints() );
 		$this->assertCount( 1, WC_Payment_Tokens::$saved );
 	}

@@ -24,7 +24,7 @@ if ( class_exists( 'Payjp_Webhook_Handler' ) ) {
  *
  * Supported events:
  *   - payment_flow.succeeded                → payment_complete()
- *   - payment_flow.amount_capturable_updated → update_status('processing') for requires_capture (manual capture)
+ *   - payment_flow.amount_capturable_updated → update_status('processing') while the flow is requires_capture (manual capture)
  *   - payment_flow.payment_failed           → update_status('failed')
  *   - payment_refund.created / .completed   → record the refund and add order note
  */
@@ -112,7 +112,11 @@ class Payjp_Webhook_Handler {
 				break;
 
 			case 'payment_flow.amount_capturable_updated':
-				self::handle_payment_capturable_updated( $object );
+				if ( ! self::handle_payment_capturable_updated( $object ) ) {
+					// PAY.JP delivers an event again after any answer but 2xx: up to
+					// three times, three minutes apart.
+					return new WP_REST_Response( array( 'error' => 'The payment could not be checked' ), 503 );
+				}
 				break;
 
 			case 'payment_flow.payment_failed':
@@ -307,27 +311,107 @@ class Payjp_Webhook_Handler {
 	 * so handle_return() left the order in pending payment. This webhook completes the
 	 * transition so the merchant can fulfil and then capture.
 	 *
+	 * The payload shows the flow as it was when the event was created. An event
+	 * delivered again still says requires_capture after the payment was captured and
+	 * refunded, or the authorization was voided, so the flow is read from the API
+	 * before the order moves (#99).
+	 *
 	 * @param array<string, mixed> $flow Payment Flow object from the webhook payload.
+	 * @return bool False when PAY.JP should deliver the event again, because the flow or
+	 *              the order could not be read. The order is left as it is.
 	 */
-	private static function handle_payment_capturable_updated( array $flow ): void {
+	private static function handle_payment_capturable_updated( array $flow ): bool {
 		$flow_id = isset( $flow['id'] ) && is_string( $flow['id'] ) ? $flow['id'] : '';
 		if ( ! $flow_id ) {
-			return;
+			return true;
 		}
 
 		$status = isset( $flow['status'] ) && is_string( $flow['status'] ) ? $flow['status'] : '';
 		if ( 'requires_capture' !== $status ) {
-			return;
+			return true;
 		}
 
 		$order = self::find_order_by_flow_id( $flow_id );
 		if ( ! $order ) {
-			return;
+			return true;
 		}
 
 		if ( ! $order->has_status( array( 'pending', 'on-hold' ) ) ) {
 			self::alert_capturable_after_final( $order, $flow_id, $flow );
-			return;
+			return true;
+		}
+
+		$order_id = $order->get_id();
+		$api      = self::get_api_for_flow( $flow );
+		if ( null === $api ) {
+			self::logger()->log_error( 'authorization webhook: no API client for the flow (flow_id=' . $flow_id . ')', $order_id, null );
+			return false;
+		}
+
+		try {
+			$current = $api->get( '/payment_flows/' . rawurlencode( $flow_id ), $order_id );
+		} catch ( RuntimeException $e ) {
+			// Payjp_API already logged the request; record what was not done.
+			self::logger()->log_error( 'authorization webhook: flow fetch failed, order not updated (flow_id=' . $flow_id . ')', $order_id, $e );
+			return false;
+		}
+
+		$current_status = isset( $current['status'] ) && is_string( $current['status'] ) ? $current['status'] : '';
+
+		// Captured or voided since: there is no authorization left to fulfil. A
+		// capture has a payment_flow.succeeded event of its own.
+		if ( in_array( $current_status, array( 'succeeded', 'canceled' ), true ) ) {
+			self::logger()->log_event(
+				'stale_authorization_ignored',
+				$order_id,
+				array(
+					'flow_id'     => $flow_id,
+					'flow_status' => $current_status,
+					'source'      => 'webhook',
+				)
+			);
+			return true;
+		}
+
+		// No status, or one not expected after an authorization: do not move the order
+		// on it, and let PAY.JP deliver the event again.
+		if ( 'requires_capture' !== $current_status ) {
+			self::logger()->log_error( 'authorization webhook: unexpected flow status "' . $current_status . '", order not updated (flow_id=' . $flow_id . ')', $order_id, null );
+			return false;
+		}
+
+		// The order can have changed while PAY.JP was asked (#56): read it again and
+		// treat it as if the event had arrived now.
+		$stored = Payjp_Settings::reload_order( $order );
+		if ( null === $stored ) {
+			self::logger()->log_error( 'authorization webhook: the order could not be read again (flow_id=' . $flow_id . ')', $order_id, null );
+			return false;
+		}
+		$order = $stored;
+
+		// The customer started a new flow or switched to another payment method, so
+		// this authorization is not the one the order waits for. The transaction ID
+		// can still name the old flow when the order was authorized before, and the
+		// capture uses the flow in the meta. Read the transaction ID only without it.
+		$order_flow_id = (string) $order->get_meta( '_payjp_payment_flow_id' );
+		if ( '' === $order_flow_id ) {
+			$order_flow_id = (string) $order->get_transaction_id();
+		}
+		if ( $flow_id !== $order_flow_id ) {
+			self::logger()->log_event(
+				'authorization_of_replaced_flow_ignored',
+				$order_id,
+				array(
+					'flow_id' => $flow_id,
+					'source'  => 'webhook',
+				)
+			);
+			return true;
+		}
+
+		if ( ! $order->has_status( array( 'pending', 'on-hold' ) ) ) {
+			self::alert_capturable_after_final( $order, $flow_id, $flow );
+			return true;
 		}
 
 		$order->set_transaction_id( $flow_id );
@@ -340,7 +424,10 @@ class Payjp_Webhook_Handler {
 		if ( class_exists( 'Payjp_Pending_Payment_Monitor' ) ) {
 			Payjp_Pending_Payment_Monitor::clear( $order );
 		}
-		self::after_card_payment( $order, $flow );
+		// The flow was just read from the API, so the card can be saved from it.
+		if ( class_exists( 'Payjp_Token_Manager' ) ) {
+			Payjp_Token_Manager::after_card_payment( $order, $current, $api );
+		}
 		self::logger()->log_event(
 			'authorized',
 			$order->get_id(),
@@ -349,6 +436,7 @@ class Payjp_Webhook_Handler {
 				'source'  => 'webhook',
 			)
 		);
+		return true;
 	}
 
 	/**
@@ -506,8 +594,9 @@ class Payjp_Webhook_Handler {
 	}
 
 	/**
-	 * Save the card and record it on the order's subscriptions after the webhook
-	 * confirms a card payment.
+	 * Save the card and record it on the order's subscriptions after the
+	 * payment_flow.succeeded webhook confirms a card payment. The authorization
+	 * webhook has read the flow by then and calls Payjp_Token_Manager itself.
 	 *
 	 * The return URL cannot be relied on for this: the customer may never come back,
 	 * and when this webhook arrives first the return handler stops at its is_paid()

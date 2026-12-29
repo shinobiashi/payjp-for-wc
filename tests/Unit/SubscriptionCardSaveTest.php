@@ -184,6 +184,7 @@ class SubscriptionCardSaveTest extends TestCase {
 
 		$meta  = [];
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
 		$order->shouldReceive( 'has_status' )->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( true );
@@ -366,6 +367,7 @@ class SubscriptionCardSaveTest extends TestCase {
 	 */
 	private function order_flagged_for_saving(): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		payjp_tests_without_refunds( $order );
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
@@ -466,6 +468,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		Functions\when( 'wcs_get_subscriptions_for_renewal_order' )->justReturn( [ $subscription ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
@@ -684,6 +687,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		Payjp_Webhook_Handler::set_api_factory( static fn( string $key ) => new Payjp_API( $key ) );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		payjp_tests_without_refunds( $order );
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
@@ -748,6 +752,7 @@ class SubscriptionCardSaveTest extends TestCase {
 	 */
 	private function polled_card_order( string $save_flag = '' ): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		payjp_tests_without_refunds( $order );
 		$order->shouldReceive( 'get_id' )->andReturn( 42 );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
@@ -1196,6 +1201,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		Payjp_API::$get_responses['/payment_methods/pm_1'] = self::payment_method( null );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
 		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_card' );
@@ -1258,9 +1264,11 @@ class SubscriptionCardSaveTest extends TestCase {
 		Functions\when( 'wcs_order_contains_subscription' )->justReturn( $subscription );
 		Functions\when( 'wc_get_checkout_url' )->justReturn( 'https://example.com/checkout' );
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_client_secret' )->andReturn( 'cs_1' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_1' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 
 		ob_start();

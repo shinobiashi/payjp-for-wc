@@ -380,10 +380,9 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 				return;
 			}
 
-			$client_secret = (string) $order->get_meta( '_payjp_client_secret' );
-			$flow_id       = (string) $order->get_meta( '_payjp_payment_flow_id' );
+			$client_secret = self::get_client_secret( $order );
 
-			if ( ! $client_secret || ! $flow_id ) {
+			if ( '' === $client_secret ) {
 				return;
 			}
 
@@ -429,6 +428,18 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			PAYJP_FOR_WC_VERSION,
 			true
 		);
+	}
+
+	/**
+	 * Get the client secret that the payment widget needs on the order-pay page.
+	 *
+	 * @param WC_Order $order Order being paid.
+	 * @return string Empty when the order has no flow of its own (#104).
+	 */
+	protected static function get_client_secret( WC_Order $order ): string {
+		return '' === Payjp_Replaced_Flow::get_own_flow_id( $order )
+			? ''
+			: (string) $order->get_meta( '_payjp_client_secret' );
 	}
 
 	/**
@@ -479,8 +490,9 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			exit;
 		}
 
-		// Authoritative flow ID comes from order meta, not the URL.
-		$flow_id = (string) $order->get_meta( '_payjp_payment_flow_id' );
+		// Authoritative flow ID comes from order meta, not the URL. The succeeded flow of
+		// the parent order must not complete a renewal that has a copy of its ID (#104).
+		$flow_id = Payjp_Replaced_Flow::get_own_flow_id( $order );
 		if ( ! $flow_id ) {
 			wc_add_notice( __( 'Payment verification failed. Please contact support.', 'payjp-for-wc' ), 'error' );
 			wp_safe_redirect( wc_get_checkout_url() );
@@ -844,7 +856,7 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 		}
 
 		if ( '' === $flow_id ) {
-			$flow_id = (string) $order->get_meta( '_payjp_payment_flow_id' );
+			$flow_id = Payjp_Replaced_Flow::get_own_flow_id( $order );
 		}
 		if ( ! $flow_id ) {
 			return new \WP_Error(
@@ -986,9 +998,10 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	 * @param string   $note_label Gateway-specific label for order notes, e.g. "PAY.JP".
 	 */
 	protected function cancel_payment_flow( WC_Order $order, string $note_label ): void {
-		$flow_id = (string) $order->get_meta( '_payjp_payment_flow_id' );
+		$flow_id = Payjp_Replaced_Flow::get_own_flow_id( $order );
 		if ( ! $flow_id ) {
-			// Payment Flow was never created (order cancelled before process_payment ran).
+			// Payment Flow was never created (order cancelled before process_payment ran),
+			// or the ID is a copy of the parent order's (#104).
 			return;
 		}
 

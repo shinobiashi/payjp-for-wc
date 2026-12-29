@@ -281,6 +281,8 @@ class CurrencyCheckTest extends TestCase {
 	private function render_receipt_page( string $gateway_class, string $currency ): string {
 		$order = $this->make_order( $currency );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_client_secret' )->andReturn( 'cs_1' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_1' );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 		Functions\when( 'wc_get_checkout_url' )->justReturn( 'https://example.com/checkout' );
 

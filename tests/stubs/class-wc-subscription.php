@@ -17,6 +17,13 @@ abstract class WC_Subscription extends WC_Order {
 	abstract public function get_customer_id(): int;
 
 	/**
+	 * @return WC_Order|false
+	 */
+	public function get_parent() {
+		return false;
+	}
+
+	/**
 	 * Since WooCommerce Subscriptions 7.9.0.
 	 *
 	 * @param string        $new_status    Status to set on the subscription.

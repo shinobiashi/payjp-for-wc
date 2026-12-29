@@ -252,10 +252,42 @@ class Payjp_Webhook_Handler {
 	private static function settle_replaced_flow( string $flow_id, string $status, array $flow ): bool {
 		$order = Payjp_Replaced_Flow::find_order( $flow_id );
 		if ( null === $order ) {
+			self::report_payment_of_copied_flow( $flow_id, $status, $flow );
 			return true;
 		}
 
 		return Payjp_Replaced_Flow::settle( $order, $flow_id, array( 'status' => $status ) + $flow, self::get_api_for_flow( $flow ) );
+	}
+
+	/**
+	 * Report a payment for a flow that only renewal orders with a copied ID have (#104).
+	 *
+	 * The parent order moved on to another flow, before 1.0.6 recorded that. The
+	 * payment is not refunded, as one of a replaced flow is: the order may have been
+	 * paid with it earlier, and nothing on it tells.
+	 *
+	 * @param string               $flow_id Payment Flow ID.
+	 * @param string               $status  Flow status that the event reports.
+	 * @param array<string, mixed> $flow    Payment Flow object from the webhook payload.
+	 */
+	private static function report_payment_of_copied_flow( string $flow_id, string $status, array $flow ): void {
+		$copies = self::find_orders_by_flow_meta( $flow_id );
+		if ( empty( $copies ) ) {
+			return;
+		}
+
+		$source = Payjp_Replaced_Flow::get_source_order( $copies[0], $flow_id );
+		if ( 'succeeded' !== $status || null === $source ) {
+			self::logger()->log_error( 'Event for a flow copied from another order, status "' . $status . '" (flow_id=' . $flow_id . ')', $copies[0]->get_id(), null );
+			return;
+		}
+
+		// Still the flow of the parent order, which the lookup does not find in the trash.
+		if ( $flow_id === (string) $source->get_meta( '_payjp_payment_flow_id' ) ) {
+			return;
+		}
+
+		self::alert_succeeded_after_final( $source, $flow_id, $flow );
 	}
 
 	/**
@@ -841,14 +873,29 @@ class Payjp_Webhook_Handler {
 		}
 
 		// Fallback: meta query covers the window before payment_complete() has been called.
-		$orders = wc_get_orders(
+		// Renewal orders can have a copy of the ID, and they are newer than its order (#104).
+		foreach ( self::find_orders_by_flow_meta( $flow_id ) as $order ) {
+			if ( ! Payjp_Replaced_Flow::is_copied( $order, $flow_id ) ) {
+				return $order;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Find all orders that have the flow ID in their meta, copies included.
+	 *
+	 * @param string $flow_id PAY.JP Payment Flow ID.
+	 * @return WC_Order[]
+	 */
+	private static function find_orders_by_flow_meta( string $flow_id ): array {
+		return wc_get_orders(
 			array(
-				'limit'      => 1,
+				'limit'      => -1,
 				'meta_key'   => '_payjp_payment_flow_id', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 				'meta_value' => $flow_id,                 // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 			)
 		);
-
-		return ! empty( $orders ) ? $orders[0] : false;
 	}
 }

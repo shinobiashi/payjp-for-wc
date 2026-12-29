@@ -189,7 +189,7 @@ class Payjp_Pending_Payment_Monitor {
 			return;
 		}
 
-		$flow_id = (string) $order->get_meta( '_payjp_payment_flow_id' );
+		$flow_id = Payjp_Replaced_Flow::get_own_flow_id( $order );
 		if ( '' === $flow_id ) {
 			self::clear( $order );
 			return;

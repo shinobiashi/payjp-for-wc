@@ -203,6 +203,10 @@ npm run lint:css     # CSS lint
     メタを渡さない（#84）。検証（`validate_payment_meta()`）の例外は、一緒に行った状態の変更を止めたり手動更新にしたりするので、
     変わっていない値は必ず通す。WCS は検証の前に元の決済の `cancelled` フックを呼ぶので、
     一括変更で移せない定期購入は、検証で断らず `leave_out_unsupported_currency()` で先に外す（#76 の教訓）
+17. **フローが `succeeded` でも、返金済みのことがある**: PAY.JP は返金してもフローを変えず、返金をフローで絞って引く API も無い。
+    `succeeded` のフローで `payment_complete()` を呼ぶ経路は、直前に `Payjp_Settings::is_flow_fully_refunded()` で止める
+    （課金したばかりの更新・保存カードは除く）。返金を行う経路は `record_flow_refund()` で返金 ID ごとに金額を残す。
+    返金のイベントの実際の名前は `payment_refund.created` / `.completed`（ガイドは `refund.created`）で、`succeeded` だけを数える（#89 の教訓）
 
 ---
 

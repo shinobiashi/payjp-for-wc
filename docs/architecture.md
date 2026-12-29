@@ -64,6 +64,8 @@ defined( 'PAYJP_API_BASE' )       || define( 'PAYJP_API_BASE',       'https://ap
 | `_payjp_capture_method` | string | `automatic` または `manual` |
 | `_payjp_refund_processed_{id}` | string `'1'` | 処理済み返金 ID ごとに 1 エントリ（複数部分返金対応）|
 | `_payjp_cancel_refund_processed_{flow_id}` | `'1'` | 注文キャンセル時にこのフローを自動返金した（二重返金防止。#77）。1.0.3 までは注文に 1 つの `_payjp_cancel_refund_processed` で、どのフローかは分からない（読むだけで、もう書かない） |
+| `_payjp_flow_refund_{flow_id}_{refund_id}` | string（円） | このフローの返金 1 件の金額（#89）。全額返金済みかの判定に使う |
+| `_payjp_refunded_flow_noted_{flow_id}` | `'1'` | 全額返金済みのこのフローで注文を確定しなかった、という注文メモを残した（#89） |
 | `_payjp_customer_id` | string | PAY.JP Customer ID（トークン保存・Subscriptions 用）|
 | `_payjp_save_card` | string `'1'` | 決済の確定後にカードを保存するフラグ。チェックボックス、または定期購入の注文で強制（#42）。保存に成功すると削除 |
 | `_payjp_payment_method_id` | string | 定期購入の更新に使うカードの PaymentMethod ID。WCS が付け替えることもある（#76）。更新注文にも写るが、そちらは読まない |
@@ -450,8 +452,8 @@ wp-env（HPOS、WC 11.3.2、WCS 9.4.1、PAY.JP テストモード）で、同じ
 - **注文ステータスは変更しない**（`processing` 復活は過剰販売リスク、`refunded`
   遷移は `wc_create_refund()` の帳簿と矛盾するため）。返金や手動対応の判断は
   管理者に委ねる
-- 届いたイベントのフローに `_payjp_cancel_refund_processed_{flow_id}` がある注文（キャンセル時に
-  既に自動返金済み）は誤報として扱い通知しない。別のフローの目印や、1.0.3 までの目印だけなら通知する（#77）
+- 届いたイベントのフローが全額返金済みの注文（`Payjp_Settings::is_flow_fully_refunded()`。キャンセル時の自動返金を
+  含む。#89）は誤報として扱い通知しない。一部だけの返金、別のフローの目印、1.0.3 までの目印だけなら通知する（#77）
 - 通知済みの判定もフロー単位。1.0.3 までの目印は読まないので、更新前に通知したイベントが
   再配信されると、もう一度通知する。オーソリでは void も送り直す。PAY.JP は取り消し済みのフローの取り消しを
   400 `invalid_status` で拒否する（2026-12-26 テストモードで確認）ので、void が失敗したらフローを取り直し、
@@ -491,6 +493,31 @@ PAY.JP に問い合わせている間に差し替わったフローを返金し�
 返金の一覧（`GET /payment_refunds`）は `payment_flow_id` を渡しても絞り込まれない（2026-12-26 テストモードで確認）。
 返金を試して PAY.JP の拒否に任せる案（カードの全額返金済みは 400 `already_refunded`）もあるが、採らなかった。
 返金済みの注文に「自動返金に失敗」のメモが残り、PayPay の返金が `pending` の間の動きも確かめていないため。
+
+### 全額返金済みのフローでは注文を確定しない（#89）
+
+返金してもフローは `succeeded` のままで、`amount_received` も変わらない。支払い → 返金 → `pending` に戻した注文は
+また支払える状態なので、`payment_flow.succeeded` の再配信や戻り URL の開き直しで、入金の無いまま確定していた
+（2026-12-29 テストモードで確認）。フローや返金の一覧からは調べられない（上の節）ので、返金を注文に記録する。
+
+- **記録**: 返金 ID ごとに `_payjp_flow_refund_{flow_id}_{refund_id}` へ金額を残す。合計を 1 つのメタに足し込むと、同じ返金の
+  2 つの通知や、同時に届いた 2 件の返金で数え間違える
+  - `do_refund()`（注文画面・キャンセル）は、PAY.JP が受け付けた時点で記録する。PayPay の `pending` も含む（#77 と同じ扱い）
+  - Webhook は `status` が `succeeded` の返金だけを記録する
+- **判定**: `Payjp_Settings::is_flow_fully_refunded()`。記録の合計がフローの `amount_received`（無ければ `amount`）以上か、
+  キャンセルの自動返金の目印（`CANCEL_REFUND_DONE`）があれば真。注文の合計とは比べない（支払いの後に変わりうる）。
+  一部だけの返金は数えない。記録があるのにフローの金額が読めないときは真（確定しない側）にする
+- **止める場所**: Webhook・戻り URL・ポーラーの `payment_complete()` の直前。状態は変えず、注文メモをフローごとに 1 回残す。
+  ポーラーは `clear()` だけを呼び、`release_flow_of_closed_order()` は呼ばない（もう一度返金しようとするため）。
+  新しいフローは、これまでどおり確定する
+- **限界**: 1.0.4 までに注文画面から返金した注文（金額の記録が無い）と、1.0.3 までのキャンセルの目印だけの注文は、これまで
+  どおり確定する。注文画面の外で行った返金は、Webhook が届かなければ分からない
+
+返金のイベントは、公式ガイドでは `refund.created`（フロー ID は `payment_flow`）だが、テストモードのイベント一覧
+（`GET /v2/events`）にあるのは `payment_refund.created` と `payment_refund.completed`（`payment_flow_id`）で、`refund.created` は
+0 件だった（2026-12-29）。1 件の返金に両方が十数ミリ秒差で付き、順序は前後する。PayPay は created が `pending`、約 5 秒後の
+completed が `succeeded`。確かめたのは API で行った返金のイベントで、Webhook で届く本文そのものは見ていない。新旧どちらの
+名前とキーも受ける。1.0.4 までは `refund.created` だけを見ていたので、返金の Webhook は処理されていなかったとみられる。
 
 ### 処理中フローの注文は自動キャンセルを保留し、ポーリングで確定する（#25）
 

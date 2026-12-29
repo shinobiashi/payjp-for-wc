@@ -282,7 +282,9 @@ class Payjp_Replaced_Flow {
 		}
 
 		if ( null === $api ) {
-			self::logger()->log_error( 'Replaced flow not cancelled: no API client for the flow (flow_id=' . $flow_id . ')', $order->get_id(), null );
+			// Tried again in case the key comes back, but the store has to hear of it now:
+			// the deliveries end, and the funds stay reserved.
+			self::report_authorization( $order, $flow_id, new RuntimeException( __( 'The PAY.JP secret key for this payment is not available.', 'payjp-for-wc' ) ) );
 			return false;
 		}
 

@@ -1014,11 +1014,23 @@ class ReplacedFlowTest extends TestCase {
 	}
 
 	#[Test]
-	public function an_authorization_without_a_secret_key_is_delivered_again(): void {
+	public function an_authorization_without_a_secret_key_is_reported_once_and_delivered_again(): void {
 		$this->move_on();
+		$this->flows['pfw_1']              = 'requires_capture';
 		$this->settings['test_secret_key'] = '';
 
 		$this->assertSame( 503, $this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' ) );
+		$this->assertSame( 503, $this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' ) );
+
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( 'secret key', $this->notes[0] );
+		$this->assertSame( [ '[Test Store] PAY.JP earlier authorization could not be cancelled — action required' ], $this->mails );
+
+		// The key is back: the next delivery cancels it.
+		$this->settings['test_secret_key'] = 'sk_test_xxx';
+		Payjp_Settings::flush_cache();
+		$this->assertSame( 200, $this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' ) );
+		$this->assertContains( 'POST /payment_flows/pfw_1/cancel', $this->requests );
 	}
 
 	/**

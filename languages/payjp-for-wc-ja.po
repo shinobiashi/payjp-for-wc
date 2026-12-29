@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PAY.JP for WooCommerce 1.0.5\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/payjp-for-wc\n"
-"POT-Creation-Date: 2026-12-29T15:40:01+00:00\n"
+"POT-Creation-Date: 2026-12-29T15:52:35+00:00\n"
 "PO-Revision-Date: 2026-09-11 00:00+0000\n"
 "Last-Translator: PAY, Inc. <payjp-woocommerce@binc.jp>\n"
 "Language-Team: Japanese <ja@li.org>\n"
@@ -342,8 +342,13 @@ msgstr ""
 "PAY.JP: ステータスポーリングで決済を確認できませんでした。この注文は通常の未"
 "払い注文の自動キャンセルの対象に戻ります。"
 
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:287
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:495
+msgid "The PAY.JP secret key for this payment is not available."
+msgstr "この決済に対応する PAY.JP の秘密鍵が設定されていません。"
+
 #. translators: %s: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:404
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:406
 #, php-format
 msgid ""
 "PAY.JP: An earlier payment for this order was authorized, but the order now "
@@ -355,18 +360,14 @@ msgstr ""
 "または別の決済方法に切り替わっています。この決済は注文に反映せず、オーソリを"
 "自動でキャンセルしました。（Payment Flow ID: %s）"
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:493
-msgid "The PAY.JP secret key for this payment is not available."
-msgstr "この決済に対応する PAY.JP の秘密鍵が設定されていません。"
-
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:504
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:506
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:758
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:906
 msgid "PAY.JP returned an incomplete refund response."
 msgstr "PAY.JP から不完全な返金レスポンスが返されました。"
 
 #. translators: 1: Error message. 2: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:537
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:539
 #, php-format
 msgid ""
 "PAY.JP: An earlier payment for this order succeeded, but the order now uses "
@@ -380,11 +381,11 @@ msgstr ""
 "に失敗しました — %1$s。PAY.JP ダッシュボードでこの決済を確認し、返金されてい"
 "なければ返金してください。（Payment Flow ID: %2$s）"
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:546
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:548
 msgid "PAY.JP earlier payment could not be refunded — action required"
 msgstr "PAY.JP: 以前の決済の返金に失敗 — 対応が必要です"
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:547
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:549
 msgid ""
 "An earlier payment for this order succeeded, but the order now uses a new "
 "payment or another payment method. It was not applied to the order, and the "
@@ -397,7 +398,7 @@ msgstr ""
 "ください。"
 
 #. translators: 1: PAY.JP Payment Flow ID. 2: PAY.JP refund ID.
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:556
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:558
 #, php-format
 msgid ""
 "PAY.JP: An earlier payment for this order succeeded, but the order now uses "
@@ -409,11 +410,11 @@ msgstr ""
 "別の決済方法に切り替わっています。この決済は注文に反映せず、自動で全額返金し"
 "ました。（Payment Flow ID: %1$s、返金 ID: %2$s）"
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:565
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:567
 msgid "PAY.JP earlier payment refunded automatically"
 msgstr "PAY.JP: 以前の決済を自動で返金しました"
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:566
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:568
 msgid ""
 "An earlier payment for this order succeeded, but the order now uses a new "
 "payment or another payment method. It was not applied to the order, and it "
@@ -425,7 +426,7 @@ msgstr ""
 "注文が未払いのままの場合は、お客様にもう一度お支払いいただく必要があります。"
 
 #. translators: 1: Error message. 2: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:595
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:597
 #, php-format
 msgid ""
 "PAY.JP: An earlier payment for this order was authorized, but the order now "
@@ -438,11 +439,11 @@ msgstr ""
 "%1$s。お客様の与信枠が確保されたままです。PAY.JP ダッシュボードで決済をキャン"
 "セルしてください。（Payment Flow ID: %2$s）"
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:604
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:606
 msgid "PAY.JP earlier authorization could not be cancelled — action required"
 msgstr "PAY.JP: 以前の決済のオーソリをキャンセルできません — 対応が必要です"
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:605
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:607
 msgid ""
 "An earlier payment for this order was authorized, but the order now uses a "
 "new payment or another payment method. It could not be cancelled "
@@ -454,7 +455,7 @@ msgstr ""
 "されたままです。PAY.JP ダッシュボードで決済をキャンセルしてください。"
 
 #. translators: %s: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:627
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:629
 #, php-format
 msgid ""
 "PAY.JP: An earlier payment completed this order at the moment the customer "
@@ -467,11 +468,11 @@ msgstr ""
 "金・キャンセルはできません。PAY.JP ダッシュボードで操作してください。"
 "（Payment Flow ID: %s）"
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:635
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:637
 msgid "PAY.JP payment must be managed on the dashboard — action required"
 msgstr "PAY.JP: ダッシュボードで操作が必要な決済があります — 対応が必要です"
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:636
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:638
 msgid ""
 "An earlier payment completed this order at the moment the customer chose a "
 "new payment or another payment method. The payment was kept, but capturing, "
@@ -483,7 +484,7 @@ msgstr ""
 "セルはできません。PAY.JP ダッシュボードで操作してください。"
 
 #. translators: %s: WooCommerce order number.
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:681
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:683
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:298
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:559
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:781
@@ -492,7 +493,7 @@ msgid "Order: #%s"
 msgstr "注文: #%s"
 
 #. translators: %s: WooCommerce order status (e.g. "cancelled").
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:686
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:688
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:303
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:564
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:786
@@ -501,7 +502,7 @@ msgid "Current order status: %s"
 msgstr "現在の注文ステータス: %s"
 
 #. translators: %s: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:691
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:693
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:308
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:569
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:791
@@ -510,7 +511,7 @@ msgid "Payment Flow ID: %s"
 msgstr "Payment Flow ID: %s"
 
 #. translators: %s: Payment amount in JPY, formatted with thousands separators.
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:698
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:700
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:315
 #, php-format
 msgid "Amount: ¥%s"

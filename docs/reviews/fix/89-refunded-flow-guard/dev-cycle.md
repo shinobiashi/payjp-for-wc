@@ -3,10 +3,10 @@
 - 記録: docs/reviews/fix/89-refunded-flow-guard/
 - タスク: #89 返金済みの決済で注文を確定しない（1.0.5）。`auto-commit`
 - 開始: 2026-12-29
-- PR: 未作成
-- 現在のステップ: 4（push・PR 作成）
-- Copilot: 依頼 0 回
-- Codex: 依頼 0 回
+- PR: #97 https://github.com/shinobiashi/payjp-for-wc/pull/97
+- 現在のステップ: 6（G2 の応答待ち。Copilot だけ）
+- Copilot: 依頼 2 回 / 未収束
+- Codex: 依頼 1 回 / 収束（G1 で指摘なし）
 
 ## 計画の要点（2026-12-29 承認）
 - 返金 ID ごとに、フロー ID と金額を注文メタへ残す。合計がフローの金額以上なら「全額返金済み」とし、Webhook・戻り URL・ポーラーの `payment_complete()` の手前で止める
@@ -23,3 +23,5 @@
 | 2026-12-29 | 2 | wp-env（WC 11.4.1）とテストモードの実際の決済・イベントで main と比較。注文画面・キャンセル・注文画面の外（API）での全額返金の後、main は Webhook の再配信でも戻り URL でも確定、修正後はどちらも `pending` のまま（メモ 1 件）。一部返金と新しいフローは確定。検証の注文は削除、決済は全額返金済み |
 | 2026-12-29 | 2 | 見た目の確認は対象外（画面に出るのは注文メモ 1 件と、既存の通知だけ） |
 | 2026-12-29 | 3 | review-loop: R1 で APPROVE。差分の中は Low 3 件（1 件は文書を修正、2 件は backlog）、範囲外 3 件は backlog |
+| 2026-12-29 | 4 | push（04f0ab5、T=2026-12-29T06:14:32Z）、PR #97 作成 |
+| 2026-12-29 | 7 | G1: Copilot 1 件を修正（bbf4fe9）、Codex は指摘なし。PHPUnit 529 件、PHPCS・PHPStan green |

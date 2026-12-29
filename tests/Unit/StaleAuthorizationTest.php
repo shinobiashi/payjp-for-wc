@@ -337,6 +337,37 @@ class StaleAuthorizationTest extends TestCase {
 		];
 	}
 
+	/**
+	 * The order was authorized with pfw_1 and set back to pending, and the customer
+	 * started pfw_2. pfw_1 still stands and is still the transaction ID, but the order
+	 * would be captured with pfw_2.
+	 */
+	#[Test]
+	public function a_standing_authorization_of_a_replaced_flow_does_not_move_the_order(): void {
+		$this->order();
+		$this->transaction                    = 'pfw_1';
+		$this->meta['_payjp_payment_flow_id'] = 'pfw_2';
+		$this->payjp( [ 'status' => 'requires_capture' ] );
+
+		$this->assertSame( 200, $this->deliver() );
+
+		$this->assertSame( 'pending', $this->status );
+		$this->assertSame( [], $this->notes );
+		$this->assertSame( 0, $this->mails );
+	}
+
+	#[Test]
+	public function an_order_with_only_the_transaction_id_is_moved(): void {
+		$this->order();
+		$this->transaction = 'pfw_1';
+		$this->meta        = [];
+		$this->payjp( [ 'status' => 'requires_capture' ] );
+
+		$this->assertSame( 200, $this->deliver() );
+
+		$this->assertSame( 'processing', $this->status );
+	}
+
 	// ── No request to PAY.JP ─────────────────────────────────────────────────
 
 	/**

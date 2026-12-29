@@ -389,9 +389,15 @@ class Payjp_Webhook_Handler {
 		}
 		$order = $stored;
 
-		// The customer switched to another payment method or started a new flow
-		// meanwhile, so find_order_by_flow_id() would no longer find this order.
-		if ( ! in_array( $flow_id, array( (string) $order->get_transaction_id(), (string) $order->get_meta( '_payjp_payment_flow_id' ) ), true ) ) {
+		// The customer started a new flow or switched to another payment method, so
+		// this authorization is not the one the order waits for. The transaction ID
+		// can still name the old flow when the order was authorized before, and the
+		// capture uses the flow in the meta. Read the transaction ID only without it.
+		$order_flow_id = (string) $order->get_meta( '_payjp_payment_flow_id' );
+		if ( '' === $order_flow_id ) {
+			$order_flow_id = (string) $order->get_transaction_id();
+		}
+		if ( $flow_id !== $order_flow_id ) {
 			self::logger()->log_event(
 				'authorization_of_replaced_flow_ignored',
 				$order_id,

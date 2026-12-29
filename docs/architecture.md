@@ -294,7 +294,7 @@ API の呼び出しは無いので、窓は短い。`payment_flow.succeeded` の
 | | それ以外 | 読み直した注文で確定する |
 | オーソリの Webhook（フローが `requires_capture`。#99） | 読めない | 進めない。503 を返して再送させる |
 | | `pending`・`on-hold` でない | `alert_capturable_after_final()` に渡す（このフローで `processing`・`completed` なら何もしない） |
-| | このフローの注文でなくなっている（新しいフローを作った、別の決済に変えた） | 何もしない（変わった後に届いたときと同じ） |
+| | 注文の `_payjp_payment_flow_id`（無ければ取引 ID）がこのフローでない（新しいフローを作った、別の決済に変えた） | 何もしない。デバッグログだけ残す。取引 ID は古いフローのままのことがあり、売上確定はメタのフローに送られるので、メタを優先する |
 | | それ以外 | 読み直した注文を `processing` にする |
 | 更新・保存カード（`confirm:true` の課金が `succeeded`。保存カードのそれ以外の結果、手動キャプチャーの `requires_capture` などは、このリクエストでは確定せずに order-pay ページへ送る） | 更新: このフローで確定済み（`is_completed_by_flow()` をこのフローで。同じ Idempotency-Key を送った重なった呼び出しが先に確定した。#57） | 何もしない。返金もしない。注文メモだけ残す（次の節） |
 | | 読めない、支払い待ちでない、別の決済で確定済み（更新は `is_completed_by_flow()` を注文の取引 ID で、保存カードは `is_already_paid()`） | 確定せず、`WC_Gateway_Payjp::refund_unapplied_payment()` でこのフローを返金する。保存カードは、注文が支払い済みなら注文完了ページへ送り、それ以外は失敗を返して「This order can no longer be paid.」を出す |

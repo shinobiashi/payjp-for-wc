@@ -252,10 +252,11 @@ Idempotency-Key で 1 つにする（#57。その次の節）。
 
 ### PAY.JP に問い合わせた後は、注文を読み直してから確定する（#56）
 
-次の 4 経路は、注文を確かめてから PAY.JP にリクエストし（数秒）、その結果で注文を確定する。
+次の 5 経路は、注文を確かめてから PAY.JP にリクエストし（数秒）、その結果で注文を確定する。
 
 - 戻り（`WC_Gateway_Payjp::handle_return()`）: `GET /payment_flows/{id}` の後に確定する
 - ポーリング（`Payjp_Pending_Payment_Monitor::poll_flow()`）: 同じく `GET` の後に確定する
+- オーソリの Webhook（`Payjp_Webhook_Handler::handle_payment_capturable_updated()`。#99）: 同じく `GET` の後に `processing` にする
 - 更新の課金（`Payjp_Subscriptions::handle_scheduled_payment()`）: `confirm:true` の課金の後に確定する
 - 保存カード（`WC_Gateway_Payjp_Card::process_payment_with_token()`）: 同じく課金の後に確定する
 
@@ -280,7 +281,7 @@ WooCommerce の注文キャッシュ（`OrderCache`）から古い注文が返�
 実測（片方が注文を読んで待ち、その間にもう片方が状態とメタを変えて保存する）では、HPOS・HPOS とデータストアの
 キャッシュ・CPT の 3 通りとも、`wc_get_order()` は古い状態を返し、`reload_order()` は新しい状態とメタを返した。
 `reload_order()` は何もロックしない。読み直してから確定するまでの間に保存された変更は見えない（この間に
-API の呼び出しは無いので、窓は短い。Webhook の確定も同じ形）。
+API の呼び出しは無いので、窓は短い。`payment_flow.succeeded` の Webhook の確定も同じ形）。
 
 読み直した注文は、リクエストの前と同じガードでもう一度確かめる。
 
@@ -293,6 +294,7 @@ API の呼び出しは無いので、窓は短い。Webhook の確定も同じ�
 | | それ以外 | 読み直した注文で確定する |
 | オーソリの Webhook（フローが `requires_capture`。#99） | 読めない | 進めない。503 を返して再送させる |
 | | `pending`・`on-hold` でない | `alert_capturable_after_final()` に渡す（このフローで `processing`・`completed` なら何もしない） |
+| | このフローの注文でなくなっている（新しいフローを作った、別の決済に変えた） | 何もしない（変わった後に届いたときと同じ） |
 | | それ以外 | 読み直した注文を `processing` にする |
 | 更新・保存カード（`confirm:true` の課金が `succeeded`。保存カードのそれ以外の結果、手動キャプチャーの `requires_capture` などは、このリクエストでは確定せずに order-pay ページへ送る） | 更新: このフローで確定済み（`is_completed_by_flow()` をこのフローで。同じ Idempotency-Key を送った重なった呼び出しが先に確定した。#57） | 何もしない。返金もしない。注文メモだけ残す（次の節） |
 | | 読めない、支払い待ちでない、別の決済で確定済み（更新は `is_completed_by_flow()` を注文の取引 ID で、保存カードは `is_already_paid()`） | 確定せず、`WC_Gateway_Payjp::refund_unapplied_payment()` でこのフローを返金する。保存カードは、注文が支払い済みなら注文完了ページへ送り、それ以外は失敗を返して「This order can no longer be paid.」を出す |
@@ -529,7 +531,8 @@ REST API v3 の 0 円の返金で確認）。全額返金を表すのは `null` 
 - **限界**: 1.0.4 までに注文画面から返金した注文（金額の記録が無い）と、1.0.3 までのキャンセルの目印だけの注文は、これまで
   どおり確定する。注文画面の外で行った返金は、Webhook が届かなければ分からない
   - `do_refund()` が記録した返金が後で `failed` / `canceled` になっても、記録は消えない（全額なら、残っている入金でも確定しない）
-  - 手動売上の `amount_capturable_updated` の再配信は、この判定でなく、フローの今の状態で止める（#99。次の節）
+  - `pending`・`on-hold` に戻した注文への、手動売上の `amount_capturable_updated` の再配信は、この判定でなく、フローの今の状態で
+    止める（#99。次の節）
   - 返金の 2 つのイベントが同時に処理されると、同じ注文メモが 2 件付くことがある。金額は返金 ID ごとなので二重に数えない
 
 返金のイベントは、公式ガイドでは `refund.created`（フロー ID は `payment_flow`）だが、テストモードのイベント一覧
@@ -554,6 +557,10 @@ completed が `succeeded`。確かめたのは API で行った返金のイベ�
 503 を返すと、PAY.JP は 3 分間隔で最大 3 回再送する（公式ガイドのリトライポリシー）。すべて失敗すると、オーソリがあるまま注文は
 `pending` に残り、手がかりはエラーログと PAY.JP 側の配信失敗だけになる。ポーリングの開始で救済しないのは、`poll_flow()` が `canceled` の
 フローの注文を `failed` にするため（返金の後に `pending` へ戻した注文まで変わる）。
+
+フローを取り直す分、戻り URL とほぼ同時に届いたときに、両方が `pending` の注文を読んで `processing` にすることが、1.0.4 までより
+起きやすい（`reload_order()` は排他にならない）。注文メモと `processing` のメールが 2 回になりうるが、課金は 1 回のまま。
+`pending`・`on-hold` でない注文への通知（#23）は、今も本文の `status` だけを見る（`docs/review-backlog.md`）。
 
 ### 処理中フローの注文は自動キャンセルを保留し、ポーリングで確定する（#25）
 
@@ -607,7 +614,8 @@ Customer に attach されていないと、更新は失敗する（Customer が
   ので、return URL だけでは保存が抜ける。フラグは保存に成功すると消えるので、後から来た経路は
   何もしない。webhook はペイロードの `payment_method_id` を使わず、フローを API から取り直して
   渡す（以後の更新で課金するカードになるため）。`succeeded` は、保存フラグも定期購入も無いカード注文では
-  取り直さない。`amount_capturable_updated` は、注文を進める前に取り直したフロー（#99）をそのまま渡す。取り直しに失敗したら、定期購入の注文では注文と定期購入に注文メモを残す
+  取り直さない。`amount_capturable_updated` は、注文を進める前に取り直したフロー（#99）をそのまま渡す。
+  `succeeded` で取り直しに失敗したら、定期購入の注文では注文と定期購入に注文メモを残す
   （ほかの経路は `is_paid()` で止まるので、誰もカードを記録しない）。どの経路でも、確定した
   フローに `payment_method_id` が無ければ同じ注文メモを残す
   （`Payjp_Token_Manager::note_card_not_retrieved()`）

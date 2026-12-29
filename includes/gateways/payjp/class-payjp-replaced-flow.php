@@ -38,12 +38,21 @@ class Payjp_Replaced_Flow {
 	const META_KEY = '_payjp_replaced_flow_id';
 
 	/**
-	 * Prefix of the order meta key set once a replaced flow that took money, or
-	 * reserved it, was dealt with and reported. The flow ID follows.
+	 * Prefix of the order meta key set once the refund of a replaced flow, made or
+	 * failed, was reported. The flow ID follows.
 	 *
 	 * @var string
 	 */
 	const REPORTED_META_PREFIX = '_payjp_replaced_flow_reported_';
+
+	/**
+	 * Prefix of the order meta key set once the store was asked to look after a flow on
+	 * the PAY.JP dashboard. Apart from the one above: an authorization reported this
+	 * way can be captured later, and that payment must still be refunded.
+	 *
+	 * @var string
+	 */
+	const ALERTED_META_PREFIX = '_payjp_replaced_flow_alerted_';
 
 	/**
 	 * Seconds to wait for PAY.JP to cancel a flow. The customer waits too, and can have
@@ -93,7 +102,8 @@ class Payjp_Replaced_Flow {
 		return array_filter(
 			$data,
 			static fn( $key ): bool => ! in_array( $key, array( '_payjp_payment_flow_id', '_payjp_client_secret', self::META_KEY ), true )
-				&& ! str_starts_with( (string) $key, self::REPORTED_META_PREFIX ),
+				&& ! str_starts_with( (string) $key, self::REPORTED_META_PREFIX )
+				&& ! str_starts_with( (string) $key, self::ALERTED_META_PREFIX ),
 			ARRAY_FILTER_USE_KEY
 		);
 	}
@@ -459,6 +469,15 @@ class Payjp_Replaced_Flow {
 			return false;
 		}
 
+		// The payment completed the order while PAY.JP was asked to cancel the flow.
+		if ( self::is_recorded( $stored, $flow_id )
+			&& (string) $stored->get_meta( '_payjp_payment_flow_id' ) !== $flow_id
+			&& self::pays_order( $stored, $flow_id )
+		) {
+			self::report_detached_payment( $stored, $flow_id );
+			return true;
+		}
+
 		if ( ! self::is_replaced( $stored, $flow_id )
 			|| self::is_reported( $stored, $flow_id )
 			|| Payjp_Settings::is_flow_fully_refunded( $stored, $flow_id, $flow )
@@ -566,12 +585,9 @@ class Payjp_Replaced_Flow {
 	 * @param RuntimeException $error   Why the cancellation failed.
 	 */
 	private static function report_authorization( WC_Order $order, string $flow_id, RuntimeException $error ): void {
-		if ( self::is_reported( $order, $flow_id ) ) {
+		if ( ! self::mark_alerted( $order, $flow_id ) ) {
 			return;
 		}
-
-		$order->update_meta_data( self::REPORTED_META_PREFIX . $flow_id, '1' );
-		$order->save();
 
 		$order->add_order_note(
 			sprintf(
@@ -601,6 +617,10 @@ class Payjp_Replaced_Flow {
 	 * @param string   $flow_id PAY.JP Payment Flow ID.
 	 */
 	private static function report_detached_payment( WC_Order $order, string $flow_id ): void {
+		if ( ! self::mark_alerted( $order, $flow_id ) ) {
+			return;
+		}
+
 		$order->add_order_note(
 			sprintf(
 				/* translators: %s: PAY.JP Payment Flow ID. */
@@ -619,7 +639,24 @@ class Payjp_Replaced_Flow {
 	}
 
 	/**
-	 * Whether the flow was already dealt with and reported on the order.
+	 * Note on the order that the store is asked to look after the flow.
+	 *
+	 * @param WC_Order $order   Order.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 * @return bool False when it was asked before.
+	 */
+	private static function mark_alerted( WC_Order $order, string $flow_id ): bool {
+		if ( '1' === (string) $order->get_meta( self::ALERTED_META_PREFIX . $flow_id ) ) {
+			return false;
+		}
+
+		$order->update_meta_data( self::ALERTED_META_PREFIX . $flow_id, '1' );
+		$order->save();
+		return true;
+	}
+
+	/**
+	 * Whether the refund of the flow was already reported on the order.
 	 *
 	 * @param WC_Order $order   Order.
 	 * @param string   $flow_id PAY.JP Payment Flow ID.

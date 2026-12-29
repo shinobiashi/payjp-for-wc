@@ -68,7 +68,8 @@ defined( 'PAYJP_API_BASE' )       || define( 'PAYJP_API_BASE',       'https://ap
 | `_payjp_flow_refund_{flow_id}_{refund_id}` | string（円） | このフローの返金 1 件の金額（#89）。全額返金済みかの判定に使う |
 | `_payjp_refunded_flow_noted_{flow_id}` | `'1'` | 全額返金済みのこのフローで注文を確定しなかった、という注文メモを残した（#89） |
 | `_payjp_replaced_flow_id` | string | 支払いのやり直しや決済方法の切り替えで、注文が使わなくなったフローの ID（#78）。**フローごとに 1 行**（同じキーで複数行）。WCS のコピーには乗せない |
-| `_payjp_replaced_flow_reported_{flow_id}` | `'1'` | そのフローの返金（失敗を含む）か、取り消せなかったオーソリを、メモとメールで知らせた（#78） |
+| `_payjp_replaced_flow_reported_{flow_id}` | `'1'` | そのフローの返金（失敗を含む）を、メモとメールで知らせた（#78） |
+| `_payjp_replaced_flow_alerted_{flow_id}` | `'1'` | そのフローをダッシュボードで操作するよう知らせた（取り消せなかったオーソリ、注文から操作できなくなった決済。#78）。上の目印と分けるのは、知らせたオーソリが後で売上確定されたら返金するため |
 | `_payjp_customer_id` | string | PAY.JP Customer ID（トークン保存・Subscriptions 用）|
 | `_payjp_save_card` | string `'1'` | 決済の確定後にカードを保存するフラグ。チェックボックス、または定期購入の注文で強制（#42）。保存に成功すると削除 |
 | `_payjp_payment_method_id` | string | 定期購入の更新に使うカードの PaymentMethod ID。WCS が付け替えることもある（#76）。更新注文にも写るが、そちらは読まない |

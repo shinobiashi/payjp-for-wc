@@ -510,7 +510,8 @@ class ReplacedFlowTest extends TestCase {
 		$this->pay( WC_Gateway_Payjp_Paypay::class );
 
 		$this->assertSame( 'GET /payment_flows/pfw_1', end( $this->requests ) );
-		$this->assertSame( [], $this->notes );
+		$this->assertCount( 1, $this->notes );
+		$this->assertSame( [ '[Test Store] PAY.JP payment must be managed on the dashboard — action required' ], $this->mails );
 	}
 
 	/**
@@ -692,6 +693,7 @@ class ReplacedFlowTest extends TestCase {
 					'_payjp_client_secret'                => 'cs_2',
 					'_payjp_replaced_flow_id'             => 'pfw_1',
 					'_payjp_replaced_flow_reported_pfw_1' => '1',
+					'_payjp_replaced_flow_alerted_pfw_1'  => '1',
 				]
 			)
 		);
@@ -966,6 +968,30 @@ class ReplacedFlowTest extends TestCase {
 
 		$this->assertSame( $mails, $this->mails );
 		$this->assertCount( count( $mails ), $this->notes );
+	}
+
+	/**
+	 * The store was asked to cancel the authorization, but it was captured. The order
+	 * uses another payment, so the customer would pay twice.
+	 */
+	#[Test]
+	public function an_authorization_captured_after_the_alert_is_refunded(): void {
+		$this->move_on();
+		$this->flows['pfw_1'] = 'requires_capture';
+		$this->on_request     = static function ( string $request ): void {
+			if ( str_ends_with( $request, '/cancel' ) ) {
+				throw new RuntimeException( 'Refused', 400 );
+			}
+		};
+		$this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' );
+		$this->assertCount( 1, $this->mails );
+		$this->notes = [];
+		$this->mails = [];
+
+		$this->flows['pfw_1'] = 'succeeded';
+		$this->assertSame( 200, $this->webhook( 'payment_flow.succeeded', 'pfw_1' ) );
+
+		$this->assert_refund_reported();
 	}
 
 	/**

@@ -4,9 +4,9 @@
 - タスク: #78 差し替えた Payment Flow が後から成功したときの処理（1.0.6）。`auto-commit`
 - 開始: 2026-12-29
 - PR: #103 https://github.com/shinobiashi/payjp-for-wc/pull/103
-- 現在のステップ: 6（G2 依頼中）
-- Copilot: 依頼 2 回 / 未収束
-- Codex: 依頼 2 回 / 未収束
+- 現在のステップ: 6（G3 依頼中。Copilot だけ）
+- Copilot: 依頼 3 回 / 未収束
+- Codex: 依頼 2 回 / 収束（G2 で新規 0 件）
 
 ## 計画の要点（2026-12-29 承認）
 - 古いフロー ID を `_payjp_replaced_flow_id` に残し、新しいフローの保存の後に PAY.JP で取り消す。失敗しても新しい支払いは止めない
@@ -26,3 +26,4 @@
 | 2026-12-30 | 3 | review-loop: R1 は High 1・Medium 2 を修正（Low 4・対象外 1 は backlog）。R2 で APPROVE。Medium 1・Low 1 も修正（Low 3 は backlog） |
 | 2026-12-30 | 3 | 最終の測定（a964c13）: PHPCS 0・PHPStan 0・PHPUnit 646 件。wp-env のテストモードで 9 場面すべて成功（使ったフローは取り消し 14・返金 3、注文の残り 0）。新しいメモとメールの件名は日本語で出た。変わる表示は注文メモとメールだけで、画面のレイアウトの変更は無い |
 | 2026-12-30 | 7 | G1: 新規 4 件（Codex 1・Copilot 3）。3 件を修正（68f6ac2）、1 件（Low）は保留して backlog。PHPUnit 647 件、wp-env の 9 場面すべて成功 |
+| 2026-12-30 | 7 | G2: Codex は 0 件で収束。Copilot は本文で 1 件（Medium）、修正（d2fe552）。PHPUnit 647 件、wp-env の 9 場面すべて成功 |

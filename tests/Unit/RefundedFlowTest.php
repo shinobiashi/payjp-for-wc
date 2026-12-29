@@ -404,8 +404,8 @@ class RefundedFlowTest extends TestCase {
 	}
 
 	/**
-	 * Without an amount in the answer, the amount asked for is recorded, or the
-	 * order total for a full refund.
+	 * Without an amount in the answer, the amount asked for is recorded. A full
+	 * refund asks for none and covers the flow, whatever the order total is now.
 	 */
 	#[Test]
 	public function a_refund_answered_without_an_amount_is_recorded(): void {
@@ -413,12 +413,12 @@ class RefundedFlowTest extends TestCase {
 		$card  = $this->card( $order, $this->api( false ) );
 
 		$card->process_refund( 1, 300.0 );
-		$card->process_refund( 1 );
+		$this->assertSame( [ '_payjp_flow_refund_pfw_1_pyr_1' => '300' ], $this->records() );
+		$this->assertFalse( Payjp_Settings::is_flow_fully_refunded( $order, 'pfw_1', $this->flow ) );
 
-		$this->assertSame(
-			[ '_payjp_flow_refund_pfw_1_pyr_1' => '300', '_payjp_flow_refund_pfw_1_pyr_2' => '1000' ],
-			$this->records()
-		);
+		$this->flow['amount_received'] = 5000;
+		$card->process_refund( 1 );
+		$this->assertTrue( Payjp_Settings::is_flow_fully_refunded( $order, 'pfw_1', $this->flow ) );
 	}
 
 	// ── The alert on a closed order (#23) ────────────────────────────────────

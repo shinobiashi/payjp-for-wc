@@ -814,11 +814,12 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 		}
 
 		// PAY.JP answers with the amount it refunds. Without it, use the amount asked
-		// for, or the order total for a full refund. A PayPay refund is still pending
-		// here and is counted already, as the cancellation refund is (#77).
+		// for. A full refund asks for none: record one that covers any flow, not the
+		// order total, which may have changed since the payment. A PayPay refund is
+		// still pending here and is counted already, as the cancellation refund is (#77).
 		$refunded = isset( $refund['amount'] ) && is_numeric( $refund['amount'] ) ? (int) $refund['amount'] : 0;
 		if ( $refunded <= 0 ) {
-			$refunded = $body['amount'] ?? (int) round( (float) $order->get_total() );
+			$refunded = $body['amount'] ?? PHP_INT_MAX;
 		}
 		Payjp_Settings::record_flow_refund( $order, $flow_id, $refund_id, $refunded );
 

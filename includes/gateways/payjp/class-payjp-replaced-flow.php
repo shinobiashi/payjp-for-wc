@@ -183,8 +183,8 @@ class Payjp_Replaced_Flow {
 		}
 
 		$order = Payjp_Settings::reload_order( $order ) ?? $order;
-		if ( Payjp_Settings::is_completed_by_flow( $order, $replaced['flow_id'] ) ) {
-			self::logger()->log_event( 'replaced_flow_ignored', $order->get_id(), array( 'flow_id' => $replaced['flow_id'] ) );
+		if ( self::pays_order( $order, $replaced['flow_id'] ) ) {
+			self::report_detached_payment( $order, $replaced['flow_id'] );
 			return;
 		}
 
@@ -348,7 +348,22 @@ class Payjp_Replaced_Flow {
 	private static function is_replaced( WC_Order $order, string $flow_id ): bool {
 		return self::is_recorded( $order, $flow_id )
 			&& (string) $order->get_meta( '_payjp_payment_flow_id' ) !== $flow_id
-			&& ! Payjp_Settings::is_completed_by_flow( $order, $flow_id );
+			&& ! self::pays_order( $order, $flow_id );
+	}
+
+	/**
+	 * Whether the order moved on with this flow, by its payment or its authorization.
+	 *
+	 * Payjp_Settings::is_completed_by_flow() needs a paid date. WooCommerce sets none
+	 * when an authorization moves an order without anything to process, such as one for
+	 * downloads only, to processing.
+	 *
+	 * @param WC_Order $order   Order.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	private static function pays_order( WC_Order $order, string $flow_id ): bool {
+		return Payjp_Settings::is_completed_by_flow( $order, $flow_id )
+			|| ( $flow_id === (string) $order->get_transaction_id() && $order->is_paid() );
 	}
 
 	/**
@@ -388,8 +403,9 @@ class Payjp_Replaced_Flow {
 		}
 
 		// No answer at all (see Payjp_API::parse_response()): do not make the customer wait
-		// for a second one. If the flow succeeds, the webhook refunds it.
-		if ( 0 === $cancel_error->getCode() ) {
+		// for a second one. If the flow succeeds, the webhook refunds it. An authorization
+		// is looked at all the same: the store has to hear of it.
+		if ( 0 === $cancel_error->getCode() && ! $authorized ) {
 			self::logger()->log_error( 'Replaced flow not cancelled: no answer (flow_id=' . $flow_id . ')', $order_id, $cancel_error );
 			return false;
 		}
@@ -573,6 +589,33 @@ class Payjp_Replaced_Flow {
 			__( "An earlier payment for this order was authorized, but the order now uses a new payment or another payment method. It could not be cancelled automatically, and the customer's funds remain reserved. Cancel the payment on the PAY.JP dashboard.", 'payjp-for-wc' )
 		);
 		self::logger()->log_error( 'Authorization of a replaced flow could not be cancelled (flow_id=' . $flow_id . ')', $order->get_id(), $error );
+	}
+
+	/**
+	 * Report a payment that completed the order while the order was moved off it.
+	 *
+	 * The payment is kept, but the order was saved without its flow ID, or with that of
+	 * another flow, so capturing, refunding and cancelling do not reach it.
+	 *
+	 * @param WC_Order $order   Order, completed by the flow.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	private static function report_detached_payment( WC_Order $order, string $flow_id ): void {
+		$order->add_order_note(
+			sprintf(
+				/* translators: %s: PAY.JP Payment Flow ID. */
+				__( 'PAY.JP: An earlier payment completed this order at the moment the customer chose a new payment or another payment method. The payment was kept, but capturing, refunding or cancelling it from this order is not possible. Manage it on the PAY.JP dashboard. (Payment Flow ID: %s)', 'payjp-for-wc' ),
+				esc_html( $flow_id )
+			)
+		);
+		self::alert(
+			$order,
+			$flow_id,
+			array(),
+			__( 'PAY.JP payment must be managed on the dashboard — action required', 'payjp-for-wc' ),
+			__( 'An earlier payment completed this order at the moment the customer chose a new payment or another payment method. The payment was kept, but capturing, refunding or cancelling it from this order is not possible. Manage it on the PAY.JP dashboard.', 'payjp-for-wc' )
+		);
+		self::logger()->log_error( 'Order completed by a flow it no longer refers to (flow_id=' . $flow_id . ')', $order->get_id(), null );
 	}
 
 	/**

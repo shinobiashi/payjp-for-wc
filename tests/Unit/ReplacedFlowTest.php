@@ -448,18 +448,69 @@ class ReplacedFlowTest extends TestCase {
 	}
 
 	/**
-	 * The order can also change between the save and the cancellation.
+	 * @return array<string, array{bool}>
+	 */
+	public static function paid_dates(): array {
+		return [
+			'goods'     => [ true ],
+			'downloads' => [ false ],
+		];
+	}
+
+	/**
+	 * The customer chose another gateway while the webhook completed the order. The
+	 * order lost the flow ID with that save, so the store must hear of the payment.
+	 *
+	 * @param bool $paid Whether the order has a paid date. WooCommerce sets none when an
+	 *                   order for downloads only moves to processing.
 	 */
 	#[Test]
-	public function an_authorization_that_completed_the_order_is_not_cancelled_after_the_save(): void {
-		$order = $this->switch_to( 'cod' );
-		$order->save();
+	#[DataProvider( 'paid_dates' )]
+	public function an_authorization_that_completed_the_order_is_not_cancelled_after_the_save( bool $paid ): void {
+		$order                = $this->switch_to( 'cod' );
 		$this->flows['pfw_1'] = 'requires_capture';
 		$this->complete_stored( 'pfw_1' );
+		$this->stored['paid'] = $paid;
+		$order->save();
 
 		Payjp_Replaced_Flow::cancel_after_save( $order );
 
+		$this->assertSame( [ 'cod', 'processing', 'pfw_1' ], [ $this->stored['method'], $this->stored['status'], $this->stored['transaction'] ] );
+		$this->assertSame( '', $this->meta( '_payjp_payment_flow_id' ) );
 		$this->assertSame( [], $this->requests );
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( 'pfw_1', $this->notes[0] );
+		$this->assertSame( [ '[Test Store] PAY.JP payment must be managed on the dashboard — action required' ], $this->mails );
+
+		// The event delivered again, and the capture on the dashboard, leave it alone too.
+		$this->assertSame( 200, $this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' ) );
+		$this->assertSame( 'requires_capture', $this->flows['pfw_1'] );
+		$this->flows['pfw_1'] = 'succeeded';
+		$this->assertSame( 200, $this->webhook( 'payment_flow.succeeded', 'pfw_1' ) );
+		$this->assertNotContains( 'POST /payment_refunds pfw_1', $this->requests );
+	}
+
+	/**
+	 * PAY.JP refuses to cancel the earlier flow because it succeeded, and a webhook that
+	 * had read the order before the new flow was saved completes it at that moment.
+	 *
+	 * @param bool $paid Whether the order has a paid date.
+	 */
+	#[Test]
+	#[DataProvider( 'paid_dates' )]
+	public function a_payment_that_completes_the_order_during_the_cancellation_is_not_refunded( bool $paid ): void {
+		$this->on_request = function ( string $request ) use ( $paid ): void {
+			if ( str_ends_with( $request, '/cancel' ) ) {
+				$this->flows['pfw_1'] = 'succeeded';
+				$this->complete_stored( 'pfw_1' );
+				$this->stored['paid'] = $paid;
+			}
+		};
+
+		$this->pay( WC_Gateway_Payjp_Paypay::class );
+
+		$this->assertSame( 'GET /payment_flows/pfw_1', end( $this->requests ) );
+		$this->assertSame( [], $this->notes );
 	}
 
 	/**
@@ -917,6 +968,25 @@ class ReplacedFlowTest extends TestCase {
 		$this->assertCount( count( $mails ), $this->notes );
 	}
 
+	/**
+	 * Nobody waits here, and the poller and the return URL do not try again.
+	 */
+	#[Test]
+	public function an_authorization_is_reported_when_the_cancellation_gets_no_answer(): void {
+		$this->move_on();
+		$this->flows['pfw_1'] = 'requires_capture';
+		$this->on_request     = static function ( string $request ): void {
+			if ( str_ends_with( $request, '/cancel' ) ) {
+				throw new RuntimeException( 'cURL error 28' );
+			}
+		};
+
+		$this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' );
+
+		$this->assertCount( 1, $this->notes );
+		$this->assertSame( [ '[Test Store] PAY.JP earlier authorization could not be cancelled — action required' ], $this->mails );
+	}
+
 	#[Test]
 	public function an_authorization_without_a_secret_key_is_delivered_again(): void {
 		$this->move_on();
@@ -1202,6 +1272,10 @@ class ReplacedFlowTest extends TestCase {
 		$changes = [];
 		$edits   = [];
 		$set     = static function ( string $key, mixed $value ) use ( &$data, &$changes ): void {
+			// As WC_Data::set_prop(): the value an unchanged copy has is not a change.
+			if ( ! array_key_exists( $key, $changes ) && $data[ $key ] === $value ) {
+				return;
+			}
 			$data[ $key ]    = $value;
 			$changes[ $key ] = $value;
 		};

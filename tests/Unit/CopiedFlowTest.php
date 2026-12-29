@@ -437,6 +437,32 @@ class CopiedFlowTest extends TestCase {
 		$this->assertSame( 'pending', $this->stored[ self::RENEWAL ]['status'] );
 	}
 
+	/**
+	 * Up to 1.0.5 the return URL completed a renewal with the payment of the parent,
+	 * so both have the flow as their transaction ID.
+	 *
+	 * @param bool   $resubscribed Whether the parent was itself made by resubscribing. Nothing
+	 *                             tells the two apart then, and the newest order is taken.
+	 * @param int    $expected     Order that gets the refund.
+	 */
+	#[Test]
+	#[TestWith( [ false, self::PARENT ] )]
+	#[TestWith( [ true, self::RENEWAL ] )]
+	public function a_refund_is_recorded_on_the_order_the_payment_was_for( bool $resubscribed, int $expected ): void {
+		$this->stored[ self::RENEWAL ] = [ 'status' => 'processing', 'transaction' => 'pfw_1', 'paid' => true ] + $this->stored[ self::RENEWAL ];
+		if ( $resubscribed ) {
+			$this->stored[ self::PARENT ]['meta']['_subscription_resubscribe'] = '9';
+		}
+
+		$this->deliver(
+			'payment_refund.completed',
+			[ 'id' => 'pyr_9', 'payment_flow_id' => 'pfw_1', 'status' => 'succeeded', 'livemode' => false, 'amount' => 1000 ]
+		);
+
+		$this->assertSame( [ $expected ], array_keys( $this->notes ) );
+		$this->assertSame( '1', $this->stored[ $expected ]['meta']['_payjp_refund_processed_pyr_9'] );
+	}
+
 	// ── A flow of the order's own is handled as before ───────────────────────
 
 	#[Test]
@@ -632,13 +658,23 @@ class CopiedFlowTest extends TestCase {
 	}
 
 	/**
-	 * Deliver a webhook event, and check that PAY.JP does not deliver it again.
+	 * Deliver a webhook event of a flow.
 	 *
 	 * @param string $type    Event type.
 	 * @param string $status  Flow status in the event.
 	 * @param string $flow_id Flow ID.
 	 */
 	private function webhook( string $type, string $status, string $flow_id = 'pfw_1' ): void {
+		$this->deliver( $type, [ 'id' => $flow_id, 'status' => $status, 'livemode' => false, 'amount' => 1000 ] );
+	}
+
+	/**
+	 * Deliver a webhook event, and check that PAY.JP does not deliver it again.
+	 *
+	 * @param string               $type Event type.
+	 * @param array<string, mixed> $data Resource object of the event.
+	 */
+	private function deliver( string $type, array $data ): void {
 		$request = Mockery::mock( WP_REST_Request::class );
 		$request->shouldReceive( 'get_header' )->with( 'X-Payjp-Webhook-Token' )->andReturn( 'secret' );
 		$request->shouldReceive( 'get_header' )->with( 'Content-Type' )->andReturn( 'application/json' );
@@ -646,7 +682,7 @@ class CopiedFlowTest extends TestCase {
 			json_encode(
 				[
 					'type' => $type,
-					'data' => [ 'id' => $flow_id, 'status' => $status, 'livemode' => false, 'amount' => 1000 ],
+					'data' => $data,
 				]
 			)
 		);

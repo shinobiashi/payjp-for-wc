@@ -864,23 +864,39 @@ class Payjp_Webhook_Handler {
 		// payment_complete( $flow_id ) sets transaction_id — fast indexed lookup on HPOS.
 		$orders = wc_get_orders(
 			array(
-				'limit'          => 1,
+				'limit'          => -1,
 				'transaction_id' => $flow_id,
 			)
 		);
-		if ( ! empty( $orders ) ) {
+		if ( 1 === count( $orders ) ) {
 			return $orders[0];
+		}
+		if ( ! empty( $orders ) ) {
+			// Up to 1.0.5 the flow could complete a renewal as well as its own order (#104).
+			return self::first_not_copied( $orders, $flow_id ) ?? $orders[0];
 		}
 
 		// Fallback: meta query covers the window before payment_complete() has been called.
-		// Renewal orders can have a copy of the ID, and they are newer than its order (#104).
-		foreach ( self::find_orders_by_flow_meta( $flow_id ) as $order ) {
+		return self::first_not_copied( self::find_orders_by_flow_meta( $flow_id ), $flow_id ) ?? false;
+	}
+
+	/**
+	 * Get the first order that does not merely have a copy of the flow ID (#104).
+	 *
+	 * Renewal orders can have one, and they are newer than the order it came from.
+	 *
+	 * @param WC_Order[] $orders  Orders that have the flow ID.
+	 * @param string     $flow_id PAY.JP Payment Flow ID.
+	 * @return WC_Order|null
+	 */
+	private static function first_not_copied( array $orders, string $flow_id ): ?WC_Order {
+		foreach ( $orders as $order ) {
 			if ( ! Payjp_Replaced_Flow::is_copied( $order, $flow_id ) ) {
 				return $order;
 			}
 		}
 
-		return false;
+		return null;
 	}
 
 	/**

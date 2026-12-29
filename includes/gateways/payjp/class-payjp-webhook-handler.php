@@ -389,6 +389,20 @@ class Payjp_Webhook_Handler {
 		}
 		$order = $stored;
 
+		// The customer switched to another payment method or started a new flow
+		// meanwhile, so find_order_by_flow_id() would no longer find this order.
+		if ( ! in_array( $flow_id, array( (string) $order->get_transaction_id(), (string) $order->get_meta( '_payjp_payment_flow_id' ) ), true ) ) {
+			self::logger()->log_event(
+				'authorization_of_replaced_flow_ignored',
+				$order_id,
+				array(
+					'flow_id' => $flow_id,
+					'source'  => 'webhook',
+				)
+			);
+			return true;
+		}
+
 		if ( ! $order->has_status( array( 'pending', 'on-hold' ) ) ) {
 			self::alert_capturable_after_final( $order, $flow_id, $flow );
 			return true;

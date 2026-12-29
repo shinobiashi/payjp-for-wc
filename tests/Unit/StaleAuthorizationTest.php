@@ -13,6 +13,7 @@
 
 namespace Payjp\Tests\Unit;
 
+use ArtisanWorkshop\WCLogger\v1_0_0\JP4WC_Logger;
 use Brain\Monkey;
 use Brain\Monkey\Functions;
 use Mockery;
@@ -86,6 +87,7 @@ class StaleAuthorizationTest extends TestCase {
 		parent::setUp();
 		Monkey\setUp();
 		Payjp_Settings::flush_cache();
+		JP4WC_Logger::$errors = [];
 
 		foreach ( [ '__', 'esc_html', 'wp_specialchars_decode' ] as $function ) {
 			Functions\when( $function )->returnArg( 1 );
@@ -153,7 +155,8 @@ class StaleAuthorizationTest extends TestCase {
 	#[DataProvider( 'waiting_statuses' )]
 	public function a_standing_authorization_moves_the_order( string $status ): void {
 		$this->order();
-		$this->status = $status;
+		$this->status                          = $status;
+		$this->meta['_payjp_awaiting_webhook'] = '1767000000';
 		$this->payjp( [ 'status' => 'requires_capture' ] );
 
 		$this->assertSame( 200, $this->deliver() );
@@ -161,6 +164,7 @@ class StaleAuthorizationTest extends TestCase {
 		$this->assertSame( 'processing', $this->status );
 		$this->assertSame( 'pfw_1', $this->transaction );
 		$this->assertSame( [ self::NOTE ], $this->notes );
+		$this->assertArrayNotHasKey( '_payjp_awaiting_webhook', $this->meta, 'The poller still watches the order.' );
 		$this->assertSame( [ 'GET /payment_flows/pfw_1' ], $this->requests );
 	}
 
@@ -219,6 +223,7 @@ class StaleAuthorizationTest extends TestCase {
 		$this->assertSame( 'pending', $this->status );
 		$this->assertSame( '', $this->transaction );
 		$this->assertSame( [], $this->notes );
+		$this->assert_one_error_logged();
 
 		// The event delivered again finds PAY.JP working.
 		$this->payjp( [ 'status' => 'requires_capture' ] );
@@ -248,6 +253,7 @@ class StaleAuthorizationTest extends TestCase {
 
 		$this->assertSame( 503, $this->deliver( $flow ) );
 		$this->assertSame( 'pending', $this->status );
+		$this->assert_one_error_logged();
 		$this->assertSame( [], $this->requests );
 	}
 
@@ -265,6 +271,7 @@ class StaleAuthorizationTest extends TestCase {
 
 		$this->assertSame( 503, $this->deliver() );
 		$this->assertSame( 'pending', $this->status );
+		$this->assert_one_error_logged();
 	}
 
 	// ── The order changed while PAY.JP was asked ─────────────────────────────
@@ -294,6 +301,40 @@ class StaleAuthorizationTest extends TestCase {
 		$this->assertSame( [], $this->notes );
 		$this->assertSame( 0, $this->mails );
 		$this->assertSame( [ 'GET /payment_flows/pfw_1' ], $this->requests );
+	}
+
+	/**
+	 * The order no longer belongs to the flow, so the event moves nothing, as when it
+	 * arrives after the change and no order is found.
+	 *
+	 * @param array<string, string> $meta   Meta of the order after the change.
+	 * @param string                $status Status after the change.
+	 */
+	#[Test]
+	#[DataProvider( 'replaced_flows' )]
+	public function an_order_that_left_the_flow_meanwhile_is_not_moved( array $meta, string $status ): void {
+		$this->order();
+		$this->payjp(
+			[ 'status' => 'requires_capture' ],
+			function () use ( $meta, $status ): void {
+				$this->meta   = $meta;
+				$this->status = $status;
+			}
+		);
+
+		$this->assertSame( 200, $this->deliver() );
+
+		$this->assertSame( $status, $this->status );
+		$this->assertSame( '', $this->transaction );
+		$this->assertSame( [], $this->notes );
+		$this->assertSame( 0, $this->mails );
+	}
+
+	public static function replaced_flows(): array {
+		return [
+			'new flow'               => [ [ '_payjp_payment_flow_id' => 'pfw_2' ], 'pending' ],
+			'another payment method' => [ [], 'on-hold' ],
+		];
 	}
 
 	// ── No request to PAY.JP ─────────────────────────────────────────────────
@@ -455,6 +496,14 @@ class StaleAuthorizationTest extends TestCase {
 				return $api;
 			}
 		);
+	}
+
+	/**
+	 * The log is the only trace the store has of an authorization that was not applied.
+	 */
+	private function assert_one_error_logged(): void {
+		$this->assertCount( 1, JP4WC_Logger::$errors );
+		$this->assertStringContainsString( 'pfw_1', JP4WC_Logger::$errors[0] );
 	}
 
 	/**

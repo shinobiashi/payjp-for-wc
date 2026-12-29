@@ -748,7 +748,8 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	 * via POST /payment_flows/{id}/cancel instead.
 	 *
 	 * @param int        $order_id   WooCommerce order ID.
-	 * @param float|null $amount     Refund amount; null triggers a full refund.
+	 * @param float|null $amount     Refund amount. Only null means a full refund; an amount that is not at
+	 *                               least 1 yen after rounding is refused (#98).
 	 * @param string     $note_label Gateway-specific label for the order note (e.g. "PAY.JP" or "PAY.JP PayPay").
 	 * @param string     $flow_id    PAY.JP Payment Flow ID to refund; empty for the order's current flow.
 	 * @return bool|\WP_Error True on success; WP_Error on failure.
@@ -766,6 +767,16 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			return new \WP_Error(
 				'no_flow_id',
 				__( 'No PAY.JP Payment Flow ID found for this order.', 'payjp-for-wc' )
+			);
+		}
+
+		// WooCommerce accepts a refund of 0, for example to restock items only. PAY.JP
+		// takes a request without an amount as a full refund, so never send one for it (#98).
+		$yen = null === $amount ? null : (int) round( $amount );
+		if ( null !== $yen && $yen <= 0 ) {
+			return new \WP_Error(
+				'payjp_invalid_refund_amount',
+				__( 'A refund through PAY.JP must be at least ¥1. Nothing was sent to PAY.JP. To restock items without returning money, use the manual refund button instead.', 'payjp-for-wc' )
 			);
 		}
 
@@ -794,9 +805,9 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 
 		$body = array( 'payment_flow_id' => $flow_id );
 
-		// Only send amount for partial refunds; omit to trigger a full refund.
-		if ( null !== $amount && $amount > 0 ) {
-			$body['amount'] = (int) round( $amount );
+		// Without an amount, PAY.JP refunds the whole payment.
+		if ( null !== $yen ) {
+			$body['amount'] = $yen;
 		}
 
 		try {

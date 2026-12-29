@@ -13,7 +13,9 @@ namespace Payjp\Tests\Unit;
 use Brain\Monkey;
 use Brain\Monkey\Functions;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use WC_Gateway_Payjp_Card;
 use WC_Order;
@@ -276,5 +278,92 @@ class CardGatewayRefundTest extends TestCase {
 			->andReturn( [ 'id' => 'pyr_after_capture', 'amount' => 1000 ] );
 
 		$this->assertTrue( $this->gateway->process_refund( 1, null ) );
+	}
+
+	// ── Refunds below 1 yen (#98) ─────────────────────────────────────────────
+
+	/**
+	 * Amounts that are not at least 1 yen. WooCommerce passes a string, and the REST API may pass any of these.
+	 *
+	 * @return array<string, array{0: mixed}>
+	 */
+	public static function amounts_below_one_yen(): array {
+		return [
+			'int 0'        => [ 0 ],
+			'string 0'     => [ '0' ],
+			'string 0.00'  => [ '0.00' ],
+			'empty string' => [ '' ],
+			'rounds to 0'  => [ 0.4 ],
+			'negative'     => [ -1 ],
+		];
+	}
+
+	/**
+	 * PAY.JP refunds the whole payment when no amount is sent, so nothing may be sent for a refund of 0.
+	 */
+	#[Test]
+	#[DataProvider( 'amounts_below_one_yen' )]
+	public function refund_below_one_yen_sends_nothing_to_payjp( mixed $amount ): void {
+		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_zero' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'automatic' );
+		$order->shouldNotReceive( 'update_meta_data' );
+		$order->shouldNotReceive( 'save' );
+		$order->shouldNotReceive( 'add_order_note' );
+		Functions\when( 'wc_get_order' )->justReturn( $order );
+
+		$this->api->shouldNotReceive( 'get' );
+		$this->api->shouldNotReceive( 'post' );
+
+		$result = $this->gateway->process_refund( 1, $amount );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'payjp_invalid_refund_amount', $result->get_error_code() );
+	}
+
+	/**
+	 * The check comes before the manual-capture branch: the flow is neither read nor voided.
+	 */
+	#[Test]
+	public function refund_of_zero_leaves_an_uncaptured_authorization_alone(): void {
+		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_manual_zero' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'manual' );
+		$order->shouldReceive( 'get_total' )->andReturn( '0' );
+		$order->shouldNotReceive( 'add_order_note' );
+		Functions\when( 'wc_get_order' )->justReturn( $order );
+
+		$this->api->shouldNotReceive( 'get' );
+		$this->api->shouldNotReceive( 'post' );
+
+		$result = $this->gateway->process_refund( 1, '0' );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'payjp_invalid_refund_amount', $result->get_error_code() );
+	}
+
+	/**
+	 * The smallest refund is sent with its amount.
+	 */
+	#[Test]
+	#[TestWith( [ 1 ] )]
+	#[TestWith( [ '1' ] )]
+	#[TestWith( [ 0.5 ] )]
+	public function refund_of_one_yen_is_sent_with_its_amount( mixed $amount ): void {
+		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_one' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( 'automatic' );
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_flow_refund_pflw_one_pyr_one', '1' )->once();
+		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_refund_processed_pyr_one', '1' )->once();
+		$order->shouldReceive( 'save' )->once();
+		$order->shouldReceive( 'add_order_note' )->once();
+		Functions\when( 'wc_get_order' )->justReturn( $order );
+
+		$this->api->shouldReceive( 'post' )
+			->once()
+			->with( '/payment_refunds', [ 'payment_flow_id' => 'pflw_one', 'amount' => 1 ] )
+			->andReturn( [ 'id' => 'pyr_one', 'amount' => 1 ] );
+
+		$this->assertTrue( $this->gateway->process_refund( 1, $amount ) );
 	}
 }

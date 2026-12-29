@@ -133,6 +133,8 @@ npm run lint:css     # CSS lint
    切り替え許可時は `_payjp_*` メタと **`transaction_id` の両方**をクリアする
    （支払い済みの注文〔`Payjp_Settings::is_already_paid()`〕でのカード⇔PayPay の切り替えは例外で、
    巻き戻して両方を残す。消すと二度目の課金を止められない。#79）
+   セッションが無い変更（REST API・cron）は、管理画面と同じく通してメタも残す。確定の後に PAY.JP へ戻すのは、
+   取引 ID が注文のフロー ID と一致するときだけ（#92）
 5. **`payment_complete()` のステータス許可リストガード**: WC コアは `cancelled` からの
    payment_complete を許すため、呼ぶ前に必ず `Payjp_Settings::is_payable_status( $order )` で守る（#22）。
    ストアが足した状態は WC の 2 つの支払いフィルターの**両方**に入るときだけ受け付け（#58）、二度目の確定と更新の課金は

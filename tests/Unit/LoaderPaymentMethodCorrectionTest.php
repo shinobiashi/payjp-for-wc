@@ -1,6 +1,7 @@
 <?php
 /**
- * Unit tests for Payjp_Loader::correct_payment_method_before_save().
+ * Unit tests for Payjp_Loader::correct_payment_method_before_save() and
+ * Payjp_Loader::fix_payment_method_after_complete().
  *
  * Covers the woocommerce_before_order_object_save guard that restores
  * payment_method (and, per Copilot review feedback on PR #20, the matching
@@ -18,6 +19,9 @@
  * to the meta) must be cleared so neither can be picked up later by a
  * delayed webhook.
  *
+ * Also covers requests without a WooCommerce session, i.e. the REST API and cron
+ * (#92): the change is kept, and so are the PAY.JP meta and the transaction ID.
+ *
  * @package Payjp_For_WooCommerce
  */
 
@@ -33,7 +37,7 @@ use Payjp_Loader;
 use WC_Order;
 
 /**
- * Tests for Payjp_Loader::correct_payment_method_before_save().
+ * Tests for the payment method guards of Payjp_Loader.
  */
 class LoaderPaymentMethodCorrectionTest extends TestCase {
 
@@ -288,5 +292,132 @@ class LoaderPaymentMethodCorrectionTest extends TestCase {
 		$order->shouldReceive( 'set_transaction_id' )->once()->with( '' );
 
 		Payjp_Loader::correct_payment_method_before_save( $order );
+	}
+
+	/**
+	 * Changes an integration can make to an order started with a PAY.JP card payment.
+	 *
+	 * @return array<string, array{string, string}>
+	 */
+	public static function changes_without_a_session(): array {
+		return array(
+			'unpaid order, other gateway' => array( 'cod', '' ),
+			'paid order, other gateway'   => array( 'cod', 'pflw_0' ),
+			'unpaid order, PayPay'        => array( 'payjp_paypay', '' ),
+			'paid order, PayPay'          => array( 'payjp_paypay', 'pflw_0' ),
+		);
+	}
+
+	/**
+	 * WooCommerce has no session in REST API requests and cron. The change is kept
+	 * there and nothing else on the order is touched (#92).
+	 *
+	 * @param string $new_method     Payment method the order is changed to.
+	 * @param string $transaction_id Transaction ID; an order that has one also has a paid date.
+	 */
+	#[Test]
+	#[DataProvider( 'changes_without_a_session' )]
+	public function keeps_the_change_and_the_payjp_data_without_a_session( string $new_method, string $transaction_id ): void {
+		$this->expectNotToPerformAssertions();
+
+		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_changes' )->andReturn( array( 'payment_method' => $new_method ) );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_method' )->andReturn( 'card' );
+		$order->shouldReceive( 'get_meta' )->andReturn( '' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( $transaction_id );
+		$order->shouldReceive( 'get_date_paid' )->andReturn( '' === $transaction_id ? null : new \DateTimeImmutable() );
+		$order->shouldReceive( 'has_status' )->andReturn( false );
+		$order->shouldNotReceive( 'set_payment_method' );
+		$order->shouldNotReceive( 'set_payment_method_title' );
+		$order->shouldNotReceive( 'delete_meta_data' );
+		$order->shouldNotReceive( 'set_transaction_id' );
+
+		$payment_gateways = Mockery::mock();
+		$payment_gateways->shouldReceive( 'payment_gateways' )->andReturn( array() );
+
+		$wc          = Mockery::mock();
+		$wc->session = null;
+		$wc->shouldReceive( 'payment_gateways' )->andReturn( $payment_gateways );
+		Functions\when( 'WC' )->justReturn( $wc );
+
+		Payjp_Loader::correct_payment_method_before_save( $order );
+	}
+
+	/**
+	 * A completed order that was started with a PAY.JP card payment and now has
+	 * another payment method.
+	 *
+	 * @param string $flow_id        Payment Flow ID on the order.
+	 * @param string $transaction_id Transaction ID the order was completed with.
+	 * @return WC_Order&\Mockery\MockInterface
+	 */
+	private function completed_with_cod( string $flow_id, string $transaction_id ): WC_Order {
+		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_method' )->andReturn( 'card' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( $flow_id );
+		$order->shouldReceive( 'get_payment_method' )->andReturn( 'cod' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( $transaction_id );
+		Functions\when( 'wc_get_order' )->justReturn( $order );
+
+		$card_gateway = Mockery::mock( 'WC_Payment_Gateway' );
+		$card_gateway->shouldReceive( 'get_title' )->andReturn( 'Credit Card' );
+
+		$payment_gateways = Mockery::mock();
+		$payment_gateways->shouldReceive( 'payment_gateways' )->andReturn( array( 'payjp_card' => $card_gateway ) );
+
+		$wc = Mockery::mock();
+		$wc->shouldReceive( 'payment_gateways' )->andReturn( $payment_gateways );
+		Functions\when( 'WC' )->justReturn( $wc );
+
+		return $order;
+	}
+
+	/**
+	 * The order's PAY.JP flow completed it: the payment method is PAY.JP, whatever
+	 * overwrote it before.
+	 */
+	#[Test]
+	public function restores_payjp_when_its_flow_completed_the_order(): void {
+		$this->expectNotToPerformAssertions();
+
+		$order = $this->completed_with_cod( 'pflw_0', 'pflw_0' );
+		$order->shouldReceive( 'set_payment_method' )->once()->with( 'payjp_card' );
+		$order->shouldReceive( 'set_payment_method_title' )->once()->with( 'Credit Card' );
+		$order->shouldReceive( 'save' )->once();
+
+		Payjp_Loader::fix_payment_method_after_complete( 1 );
+	}
+
+	/**
+	 * Orders that were completed without their PAY.JP flow.
+	 *
+	 * @return array<string, array{string, string}>
+	 */
+	public static function completions_without_the_flow(): array {
+		return array(
+			'no transaction ID'           => array( 'pflw_0', '' ),
+			'transaction of another kind' => array( 'pflw_0', 'ext_1' ),
+			'no flow and no transaction'  => array( '', '' ),
+		);
+	}
+
+	/**
+	 * Something else completed the order, e.g. set_paid in the REST API: the payment
+	 * method it was given stays (#92).
+	 *
+	 * @param string $flow_id        Payment Flow ID on the order.
+	 * @param string $transaction_id Transaction ID the order was completed with.
+	 */
+	#[Test]
+	#[DataProvider( 'completions_without_the_flow' )]
+	public function keeps_the_method_when_payjp_did_not_complete_the_order( string $flow_id, string $transaction_id ): void {
+		$this->expectNotToPerformAssertions();
+
+		$order = $this->completed_with_cod( $flow_id, $transaction_id );
+		$order->shouldNotReceive( 'set_payment_method' );
+		$order->shouldNotReceive( 'set_payment_method_title' );
+		$order->shouldNotReceive( 'save' );
+
+		Payjp_Loader::fix_payment_method_after_complete( 1 );
 	}
 }

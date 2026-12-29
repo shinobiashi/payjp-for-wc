@@ -184,6 +184,7 @@ class SubscriptionCardSaveTest extends TestCase {
 
 		$meta  = [];
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
 		$order->shouldReceive( 'has_status' )->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( true );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
@@ -464,6 +465,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		Functions\when( 'wcs_get_subscriptions_for_renewal_order' )->justReturn( [ $subscription ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( self::USER_ID );
 		// WooCommerce Subscriptions does not copy the transaction ID to a renewal order.

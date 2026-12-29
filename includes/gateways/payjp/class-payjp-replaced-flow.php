@@ -1,0 +1,586 @@
+<?php
+/**
+ * Payment Flows that an order no longer uses.
+ *
+ * @package Payjp_For_WooCommerce
+ * @license GPL-2.0-or-later
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+use ArtisanWorkshop\WCLogger\v1_0_0\JP4WC_Logger;
+
+if ( class_exists( 'Payjp_Replaced_Flow' ) ) {
+	return;
+}
+
+/**
+ * Records, cancels and refunds the Payment Flows an order was started with before
+ * the customer started over or chose another payment method (#78).
+ *
+ * Starting a payment creates a new flow, and the order keeps only that one in
+ * _payjp_payment_flow_id. The customer can still finish the earlier flow, for
+ * example on a PayPay screen left open. So the earlier flow is recorded on the
+ * order and cancelled at PAY.JP. Cancelling can fail (PAY.JP refuses it while the
+ * payment is 'processing' and once it succeeded), and it never stops the new
+ * payment. An earlier flow that succeeds after all is refunded in full.
+ *
+ * A flow that already completed the order is left alone: the store received that
+ * payment and decides about it, also when the order is paid again.
+ */
+class Payjp_Replaced_Flow {
+
+	/**
+	 * Order meta key with the ID of a replaced flow. One row for each flow.
+	 *
+	 * @var string
+	 */
+	const META_KEY = '_payjp_replaced_flow_id';
+
+	/**
+	 * Prefix of the order meta key set once a replaced flow that took money, or
+	 * reserved it, was dealt with and reported. The flow ID follows.
+	 *
+	 * @var string
+	 */
+	const REPORTED_META_PREFIX = '_payjp_replaced_flow_reported_';
+
+	/**
+	 * Flows to cancel once their order is saved, by order object.
+	 *
+	 * @var WeakMap<WC_Order, array{flow_id: string, livemode: string}>|null
+	 */
+	private static ?WeakMap $after_save = null;
+
+	/**
+	 * Test seam: when set, used instead of constructing Payjp_API directly.
+	 *
+	 * @var callable(string):Payjp_API|null
+	 */
+	private static $api_factory = null;
+
+	/**
+	 * Register the hooks.
+	 */
+	public static function init(): void {
+		add_action( 'woocommerce_after_order_object_save', array( self::class, 'cancel_after_save' ) );
+		add_filter( 'wc_subscriptions_object_data', array( self::class, 'leave_out_of_copies' ) );
+	}
+
+	/**
+	 * Keep the flows of an order out of the subscriptions and renewal orders that
+	 * WooCommerce Subscriptions makes from it.
+	 *
+	 * With the flow ID of the parent order, a renewal would be completed by an event
+	 * for that flow, and cancelling the renewal would refund the parent order.
+	 *
+	 * @param mixed $data Data to copy, by meta key (typed loosely: hook argument).
+	 * @return mixed
+	 */
+	public static function leave_out_of_copies( $data ) {
+		if ( ! is_array( $data ) ) {
+			return $data;
+		}
+
+		return array_filter(
+			$data,
+			static fn( $key ): bool => ! in_array( $key, array( '_payjp_payment_flow_id', '_payjp_client_secret', self::META_KEY ), true )
+				&& ! str_starts_with( (string) $key, self::REPORTED_META_PREFIX ),
+			ARRAY_FILTER_USE_KEY
+		);
+	}
+
+	/**
+	 * Record the order's current flow as replaced, without saving the order.
+	 *
+	 * Call it before the new flow ID is written to the order (or the old one is
+	 * deleted), so that both are saved together, and pass the result to cancel()
+	 * after the order is saved.
+	 *
+	 * @param WC_Order $order       Order a new payment is started for.
+	 * @param string   $new_flow_id Flow ID that takes the place of the current one; empty for none.
+	 * @return array{flow_id: string, livemode: string}|null The replaced flow, or null when there is none to deal with.
+	 */
+	public static function record( WC_Order $order, string $new_flow_id = '' ): ?array {
+		$flow_id = (string) $order->get_meta( '_payjp_payment_flow_id' );
+		if ( '' === $flow_id || $flow_id === $new_flow_id ) {
+			return null;
+		}
+
+		// The flow took a payment for this order, or its authorization moved the order
+		// to processing. An order set back to awaiting payment keeps its paid date.
+		if ( $flow_id === (string) $order->get_transaction_id() && null !== $order->get_date_paid() ) {
+			return null;
+		}
+
+		if ( self::belongs_to_another_order( $order, $flow_id ) ) {
+			return null;
+		}
+
+		if ( ! self::is_recorded( $order, $flow_id ) ) {
+			$order->add_meta_data( self::META_KEY, $flow_id );
+		}
+
+		return array(
+			'flow_id'  => $flow_id,
+			'livemode' => (string) $order->get_meta( '_payjp_flow_livemode' ),
+		);
+	}
+
+	/**
+	 * Record the order's current flow as replaced, and cancel it once this order
+	 * object is saved. For woocommerce_before_order_object_save, where a request to
+	 * PAY.JP would hold up the save.
+	 *
+	 * @param WC_Order $order Order being saved.
+	 */
+	public static function record_and_cancel_after_save( WC_Order $order ): void {
+		$replaced = self::record( $order );
+		if ( null === $replaced ) {
+			return;
+		}
+
+		self::$after_save         ??= new WeakMap();
+		self::$after_save[ $order ] = $replaced;
+	}
+
+	/**
+	 * Cancel the flow that record_and_cancel_after_save() kept for this order object.
+	 *
+	 * @param mixed $order Order that was saved (typed loosely: hook argument).
+	 */
+	public static function cancel_after_save( $order ): void {
+		if ( ! $order instanceof WC_Order || null === self::$after_save || ! isset( self::$after_save[ $order ] ) ) {
+			return;
+		}
+
+		$replaced = self::$after_save[ $order ];
+		unset( self::$after_save[ $order ] );
+		self::cancel( $order, $replaced );
+	}
+
+	/**
+	 * Cancel a replaced flow at PAY.JP. Never throws: the new payment goes on.
+	 *
+	 * @param WC_Order                                      $order    Order, already saved.
+	 * @param array{flow_id: string, livemode: string}|null $replaced Result of record().
+	 */
+	public static function cancel( WC_Order $order, ?array $replaced ): void {
+		if ( null === $replaced ) {
+			return;
+		}
+
+		$key = Payjp_Settings::get_secret_key_by_livemode( $replaced['livemode'] );
+		if ( '' === $key ) {
+			self::logger()->log_error( 'Replaced flow not cancelled: secret key unavailable (flow_id=' . $replaced['flow_id'] . ')', $order->get_id(), null );
+			return;
+		}
+
+		$api = null !== self::$api_factory
+			? ( self::$api_factory )( $key )
+			: new Payjp_API( $key, self::logger() );
+
+		self::release( $order, $replaced['flow_id'], $api );
+	}
+
+	/**
+	 * Find the order a flow was replaced on.
+	 *
+	 * Kept apart from the lookup by the current flow: an order found here must not
+	 * be completed or failed by the flow.
+	 *
+	 * @param string $flow_id PAY.JP Payment Flow ID.
+	 * @return WC_Order|null
+	 */
+	public static function find_order( string $flow_id ): ?WC_Order {
+		$orders = wc_get_orders(
+			array(
+				'limit'      => 1,
+				'meta_key'   => self::META_KEY, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value' => $flow_id,       // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			)
+		);
+
+		return ! empty( $orders ) && $orders[0] instanceof WC_Order ? $orders[0] : null;
+	}
+
+	/**
+	 * Deal with a payment or an authorization of a flow the order no longer uses.
+	 *
+	 * Called by the webhook, and by the return URL and the poller when the order
+	 * changed to another flow while PAY.JP was asked. A payment is refunded, an
+	 * authorization is cancelled. The order keeps its status.
+	 *
+	 * @param WC_Order             $order   Order.
+	 * @param string               $flow_id PAY.JP Payment Flow ID.
+	 * @param array<string, mixed> $flow    Payment Flow object, from the API or a webhook.
+	 * @param Payjp_API|null       $api     API client for the flow's environment, or null when its key is unknown.
+	 * @return bool False when nothing could be done now and it should be tried again.
+	 */
+	public static function settle( WC_Order $order, string $flow_id, array $flow, ?Payjp_API $api ): bool {
+		$status = isset( $flow['status'] ) && is_string( $flow['status'] ) ? $flow['status'] : '';
+
+		if ( 'succeeded' === $status ) {
+			return self::refund( $order, $flow_id, $flow, $api );
+		}
+
+		if ( 'requires_capture' !== $status || ! self::is_replaced( $order, $flow_id ) ) {
+			return true;
+		}
+
+		if ( null === $api ) {
+			self::logger()->log_error( 'Replaced flow not cancelled: no API client for the flow (flow_id=' . $flow_id . ')', $order->get_id(), null );
+			return false;
+		}
+
+		return self::release( $order, $flow_id, $api, true );
+	}
+
+	/**
+	 * Override the API factory used by cancel().
+	 *
+	 * @internal Unit tests only.
+	 *
+	 * @param callable|null $factory Receives the secret key, returns a Payjp_API.
+	 */
+	public static function set_api_factory( ?callable $factory ): void {
+		self::$api_factory = $factory;
+	}
+
+	/**
+	 * Whether the flow paid another order, or was replaced on another order.
+	 *
+	 * WooCommerce Subscriptions copies the meta of an order to its subscription, and
+	 * from there to each renewal order. Until 1.0.5 that included the flow ID, when a
+	 * checkout was submitted again or a subscription was made from a paid order over
+	 * the REST API (see leave_out_of_copies()). Treating the flow in such a renewal as
+	 * replaced would refund the payment of the parent order.
+	 *
+	 * @param WC_Order $order   Order that has the flow ID.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	private static function belongs_to_another_order( WC_Order $order, string $flow_id ): bool {
+		$others = array(
+			'limit'   => 1,
+			'return'  => 'ids',
+			'exclude' => array( $order->get_id() ),
+		);
+
+		return ! empty( wc_get_orders( $others + array( 'transaction_id' => $flow_id ) ) )
+			|| ! empty(
+				wc_get_orders(
+					$others + array(
+						'meta_key'   => self::META_KEY, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+						'meta_value' => $flow_id,       // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+					)
+				)
+			);
+	}
+
+	/**
+	 * Whether the flow is recorded as replaced on the order.
+	 *
+	 * @param WC_Order $order   Order.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	private static function is_recorded( WC_Order $order, string $flow_id ): bool {
+		foreach ( $order->get_meta_data() as $meta ) {
+			if ( self::META_KEY === $meta->key && $flow_id === $meta->value ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether the flow was replaced and does not pay the order.
+	 *
+	 * The return URL or the webhook can complete the order with the flow at the same
+	 * moment as the customer starts over. The payment then belongs to the order.
+	 *
+	 * @param WC_Order $order   Order.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	private static function is_replaced( WC_Order $order, string $flow_id ): bool {
+		return self::is_recorded( $order, $flow_id )
+			&& (string) $order->get_meta( '_payjp_payment_flow_id' ) !== $flow_id
+			&& ! Payjp_Settings::is_completed_by_flow( $order, $flow_id );
+	}
+
+	/**
+	 * Cancel the flow at PAY.JP. When PAY.JP refuses, look at the flow and refund it
+	 * if it succeeded meanwhile.
+	 *
+	 * @param WC_Order  $order      Order.
+	 * @param string    $flow_id    PAY.JP Payment Flow ID.
+	 * @param Payjp_API $api        API client for the flow's environment.
+	 * @param bool      $authorized Whether the flow is known to have been authorized; its cancellation is noted.
+	 * @return bool False when the flow could not be cancelled and is not finished either.
+	 */
+	private static function release( WC_Order $order, string $flow_id, Payjp_API $api, bool $authorized = false ): bool {
+		$order_id = $order->get_id();
+
+		try {
+			$api->post(
+				'/payment_flows/' . rawurlencode( $flow_id ) . '/cancel',
+				array( 'cancellation_reason' => 'requested_by_customer' ),
+				$order_id
+			);
+			if ( $authorized ) {
+				$order->add_order_note(
+					sprintf(
+						/* translators: %s: PAY.JP Payment Flow ID. */
+						__( 'PAY.JP: An earlier payment for this order was authorized, but the order now uses a new payment or another payment method. It was not applied to the order, and the authorization was cancelled automatically. (Payment Flow ID: %s)', 'payjp-for-wc' ),
+						esc_html( $flow_id )
+					)
+				);
+			}
+			self::logger()->log_event( 'replaced_flow_cancelled', $order_id, array( 'flow_id' => $flow_id ) );
+			return true;
+		} catch ( RuntimeException $e ) {
+			$cancel_error = $e;
+		}
+
+		try {
+			$flow = $api->get( '/payment_flows/' . rawurlencode( $flow_id ), $order_id );
+		} catch ( RuntimeException $e ) {
+			self::logger()->log_error( 'Replaced flow neither cancelled nor read (flow_id=' . $flow_id . ')', $order_id, $e );
+			return false;
+		}
+
+		$status = isset( $flow['status'] ) && is_string( $flow['status'] ) ? $flow['status'] : '';
+
+		if ( 'succeeded' === $status ) {
+			return self::refund( $order, $flow_id, $flow, $api );
+		}
+
+		if ( in_array( $status, array( 'canceled', 'payment_failed' ), true ) ) {
+			return true;
+		}
+
+		if ( 'requires_capture' === $status ) {
+			self::report_authorization( $order, $flow_id, $cancel_error );
+			return true;
+		}
+
+		// Still open, for example 'processing'. If it succeeds, the webhook refunds it.
+		self::logger()->log_error( 'Replaced flow not cancelled, status "' . $status . '" (flow_id=' . $flow_id . ')', $order_id, $cancel_error );
+		return false;
+	}
+
+	/**
+	 * Refund a replaced flow in full, add an order note and alert the administrator.
+	 *
+	 * The webhook, the return URL, the poller and a refused cancellation can all get
+	 * here for one flow, at the same time too. They send the same Idempotency-Key, so
+	 * PAY.JP makes one refund, and the first to finish reports it.
+	 *
+	 * @param WC_Order             $order   Order.
+	 * @param string               $flow_id PAY.JP Payment Flow ID.
+	 * @param array<string, mixed> $flow    Payment Flow object, status 'succeeded'.
+	 * @param Payjp_API|null       $api     API client for the flow's environment, or null when its key is unknown.
+	 * @return bool False when the order could not be read, so nothing was done.
+	 */
+	private static function refund( WC_Order $order, string $flow_id, array $flow, ?Payjp_API $api ): bool {
+		$order_id = $order->get_id();
+
+		$stored = Payjp_Settings::reload_order( $order );
+		if ( null === $stored ) {
+			self::logger()->log_error( 'Replaced flow succeeded, but the order could not be read again (flow_id=' . $flow_id . ')', $order_id, null );
+			return false;
+		}
+
+		if ( ! self::is_replaced( $stored, $flow_id )
+			|| self::is_reported( $stored, $flow_id )
+			|| Payjp_Settings::is_flow_fully_refunded( $stored, $flow_id, $flow )
+		) {
+			self::logger()->log_event( 'replaced_flow_ignored', $order_id, array( 'flow_id' => $flow_id ) );
+			return true;
+		}
+
+		$refund    = array();
+		$refund_id = '';
+		$failure   = null;
+		if ( null === $api ) {
+			$failure = new RuntimeException( __( 'The PAY.JP secret key for this payment is not available.', 'payjp-for-wc' ) );
+		} else {
+			try {
+				$refund    = $api->post(
+					'/payment_refunds',
+					array( 'payment_flow_id' => $flow_id ),
+					$order_id,
+					'payjp-for-wc-replaced-' . preg_replace( '/[^A-Za-z0-9_-]/', '', $flow_id )
+				);
+				$refund_id = isset( $refund['id'] ) && is_string( $refund['id'] ) ? $refund['id'] : '';
+				if ( '' === $refund_id ) {
+					$failure = new RuntimeException( __( 'PAY.JP returned an incomplete refund response.', 'payjp-for-wc' ) );
+				}
+			} catch ( RuntimeException $e ) {
+				// The key always carries the same body, so a 409 means that another
+				// request is making this refund and reports it.
+				if ( 409 === $e->getCode() ) {
+					self::logger()->log_event( 'replaced_flow_refund_in_progress', $order_id, array( 'flow_id' => $flow_id ) );
+					return true;
+				}
+				$failure = $e;
+			}
+		}
+
+		// The order can have changed during the request, also by a caller that got the
+		// same refund back and reported it.
+		$stored = Payjp_Settings::reload_order( $stored ) ?? $stored;
+		if ( self::is_reported( $stored, $flow_id ) ) {
+			return true;
+		}
+
+		$stored->update_meta_data( self::REPORTED_META_PREFIX . $flow_id, '1' );
+		if ( null === $failure ) {
+			// Without an amount in the answer, record one that covers any flow (see do_refund()).
+			$amount = isset( $refund['amount'] ) && is_numeric( $refund['amount'] ) ? (int) $refund['amount'] : 0;
+			Payjp_Settings::record_flow_refund( $stored, $flow_id, $refund_id, 0 < $amount ? $amount : PHP_INT_MAX );
+			$stored->update_meta_data( '_payjp_refund_processed_' . $refund_id, '1' );
+		}
+		$stored->save();
+
+		if ( null !== $failure ) {
+			$stored->add_order_note(
+				sprintf(
+					/* translators: 1: Error message. 2: PAY.JP Payment Flow ID. */
+					__( 'PAY.JP: An earlier payment for this order succeeded, but the order now uses a new payment or another payment method. It was not applied to the order, and the automatic refund failed — %1$s. Check the payment on the PAY.JP dashboard, and refund it there if it has not been refunded. (Payment Flow ID: %2$s)', 'payjp-for-wc' ),
+					esc_html( $failure->getMessage() ),
+					esc_html( $flow_id )
+				)
+			);
+			self::alert(
+				$stored,
+				$flow_id,
+				$flow,
+				__( 'PAY.JP earlier payment could not be refunded — action required', 'payjp-for-wc' ),
+				__( 'An earlier payment for this order succeeded, but the order now uses a new payment or another payment method. It was not applied to the order, and the automatic refund failed. Check the payment on the PAY.JP dashboard, and refund it there if it has not been refunded.', 'payjp-for-wc' )
+			);
+			self::logger()->log_error( 'Replaced flow could not be refunded (flow_id=' . $flow_id . ')', $order_id, $failure );
+			return true;
+		}
+
+		$stored->add_order_note(
+			sprintf(
+				/* translators: 1: PAY.JP Payment Flow ID. 2: PAY.JP refund ID. */
+				__( 'PAY.JP: An earlier payment for this order succeeded, but the order now uses a new payment or another payment method. It was not applied to the order, and it was refunded in full automatically. (Payment Flow ID: %1$s, Refund ID: %2$s)', 'payjp-for-wc' ),
+				esc_html( $flow_id ),
+				esc_html( $refund_id )
+			)
+		);
+		self::alert(
+			$stored,
+			$flow_id,
+			$flow,
+			__( 'PAY.JP earlier payment refunded automatically', 'payjp-for-wc' ),
+			__( 'An earlier payment for this order succeeded, but the order now uses a new payment or another payment method. It was not applied to the order, and it was refunded in full automatically. If the order is still unpaid, the customer needs to pay again.', 'payjp-for-wc' )
+		);
+		self::logger()->log_event(
+			'replaced_flow_refunded',
+			$order_id,
+			array(
+				'flow_id'   => $flow_id,
+				'refund_id' => $refund_id,
+			)
+		);
+
+		return true;
+	}
+
+	/**
+	 * Report an authorization of a replaced flow that could not be cancelled.
+	 *
+	 * @param WC_Order         $order   Order.
+	 * @param string           $flow_id PAY.JP Payment Flow ID.
+	 * @param RuntimeException $error   Why the cancellation failed.
+	 */
+	private static function report_authorization( WC_Order $order, string $flow_id, RuntimeException $error ): void {
+		if ( self::is_reported( $order, $flow_id ) ) {
+			return;
+		}
+
+		$order->update_meta_data( self::REPORTED_META_PREFIX . $flow_id, '1' );
+		$order->save();
+
+		$order->add_order_note(
+			sprintf(
+				/* translators: 1: Error message. 2: PAY.JP Payment Flow ID. */
+				__( "PAY.JP: An earlier payment for this order was authorized, but the order now uses a new payment or another payment method. It could not be cancelled automatically — %1\$s. The customer's funds remain reserved: cancel the payment on the PAY.JP dashboard. (Payment Flow ID: %2\$s)", 'payjp-for-wc' ),
+				esc_html( $error->getMessage() ),
+				esc_html( $flow_id )
+			)
+		);
+		self::alert(
+			$order,
+			$flow_id,
+			array(),
+			__( 'PAY.JP earlier authorization could not be cancelled — action required', 'payjp-for-wc' ),
+			__( "An earlier payment for this order was authorized, but the order now uses a new payment or another payment method. It could not be cancelled automatically, and the customer's funds remain reserved. Cancel the payment on the PAY.JP dashboard.", 'payjp-for-wc' )
+		);
+		self::logger()->log_error( 'Authorization of a replaced flow could not be cancelled (flow_id=' . $flow_id . ')', $order->get_id(), $error );
+	}
+
+	/**
+	 * Whether the flow was already dealt with and reported on the order.
+	 *
+	 * @param WC_Order $order   Order.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	private static function is_reported( WC_Order $order, string $flow_id ): bool {
+		return '1' === (string) $order->get_meta( self::REPORTED_META_PREFIX . $flow_id );
+	}
+
+	/**
+	 * Send the alert email about a replaced flow.
+	 *
+	 * @param WC_Order             $order   Order.
+	 * @param string               $flow_id PAY.JP Payment Flow ID.
+	 * @param array<string, mixed> $flow    Payment Flow object, for its amount.
+	 * @param string               $subject Translated subject.
+	 * @param string               $message Translated closing line.
+	 */
+	private static function alert( WC_Order $order, string $flow_id, array $flow, string $subject, string $message ): void {
+		$lines = array(
+			sprintf(
+				/* translators: %s: WooCommerce order number. */
+				__( 'Order: #%s', 'payjp-for-wc' ),
+				$order->get_order_number()
+			),
+			sprintf(
+				/* translators: %s: WooCommerce order status (e.g. "cancelled"). */
+				__( 'Current order status: %s', 'payjp-for-wc' ),
+				$order->get_status()
+			),
+			sprintf(
+				/* translators: %s: PAY.JP Payment Flow ID. */
+				__( 'Payment Flow ID: %s', 'payjp-for-wc' ),
+				$flow_id
+			),
+		);
+		if ( isset( $flow['amount'] ) && is_numeric( $flow['amount'] ) ) {
+			$lines[] = sprintf(
+				/* translators: %s: Payment amount in JPY, formatted with thousands separators. */
+				__( 'Amount: ¥%s', 'payjp-for-wc' ),
+				number_format( (int) $flow['amount'] )
+			);
+		}
+		$lines[] = $message;
+
+		Payjp_Admin_Notifier::send_alert( $order, $subject, $lines );
+	}
+
+	/**
+	 * Get the shared JP4WC_Logger instance.
+	 *
+	 * @return JP4WC_Logger
+	 */
+	private static function logger(): JP4WC_Logger {
+		return JP4WC_Logger::get_instance(
+			'payjp-for-wc',
+			static fn() => (bool) Payjp_Settings::get( 'debug_log' )
+		);
+	}
+}

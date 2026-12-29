@@ -35,6 +35,7 @@ require_once dirname( __DIR__ ) . '/includes/gateways/payjp/class-payjp-settings
 require_once dirname( __DIR__ ) . '/includes/gateways/payjp/class-payjp-webhook-handler.php';
 require_once dirname( __DIR__ ) . '/includes/gateways/payjp/class-payjp-pending-payment-monitor.php';
 require_once dirname( __DIR__ ) . '/includes/gateways/payjp/class-payjp-admin-notifier.php';
+require_once dirname( __DIR__ ) . '/includes/gateways/payjp/class-payjp-replaced-flow.php';
 require_once dirname( __DIR__ ) . '/includes/gateways/payjp/class-payjp-token-manager.php';
 require_once dirname( __DIR__ ) . '/includes/gateways/payjp/class-payjp-subscriptions.php';
 require_once dirname( __DIR__ ) . '/includes/gateways/payjp/class-wc-gateway-payjp.php';

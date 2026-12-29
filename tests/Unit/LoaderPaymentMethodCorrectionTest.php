@@ -199,6 +199,7 @@ class LoaderPaymentMethodCorrectionTest extends TestCase {
 		$this->expectNotToPerformAssertions();
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'get_changes' )->andReturn( array( 'payment_method' => 'cod' ) );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_method' )->andReturn( 'paypay' );
 		$order->shouldNotReceive( 'set_payment_method' );
@@ -227,6 +228,7 @@ class LoaderPaymentMethodCorrectionTest extends TestCase {
 	 */
 	private function switched_to_paypay( string $transaction_id ): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'get_changes' )->andReturn( array( 'payment_method' => 'payjp_paypay' ) );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_method' )->andReturn( 'card' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_cancel_refund_processed_pflw_0' )->andReturn( '' );

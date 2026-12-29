@@ -495,6 +495,7 @@ class PendingPaymentMonitorTest extends TestCase {
 		$order->shouldNotReceive( 'update_status' );
 
 		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_poll' )->byDefault();
 		$stored->shouldReceive( 'get_id' )->andReturn( 42 );
 		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
 		$stored->shouldReceive( 'is_paid' )->andReturn( $paid );

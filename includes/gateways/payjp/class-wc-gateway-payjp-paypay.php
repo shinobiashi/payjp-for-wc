@@ -198,6 +198,7 @@ class WC_Gateway_Payjp_Paypay extends WC_Gateway_Payjp {
 				return array( 'result' => 'failure' );
 			}
 
+			$replaced = Payjp_Replaced_Flow::record( $order, $flow_id );
 			$order->update_meta_data( '_payjp_payment_flow_id', $flow_id );
 			$order->update_meta_data( '_payjp_client_secret', $client_secret );
 			$order->update_meta_data( '_payjp_payment_method', 'paypay' );
@@ -206,6 +207,9 @@ class WC_Gateway_Payjp_Paypay extends WC_Gateway_Payjp {
 			// poller can pick the matching secret key later (Issue #25).
 			$order->update_meta_data( '_payjp_flow_livemode', Payjp_Settings::is_test_mode() ? '0' : '1' );
 			$order->save();
+			// Only now that the order has its new flow: the customer can still finish the
+			// earlier one, for example on a PayPay screen left open (#78).
+			Payjp_Replaced_Flow::cancel( $order, $replaced );
 
 			return array(
 				'result'   => 'success',

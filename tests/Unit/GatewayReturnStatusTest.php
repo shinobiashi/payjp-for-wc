@@ -237,6 +237,7 @@ class GatewayReturnStatusTest extends TestCase {
 	 */
 	private function stored_as( string $status, bool $paid = false ): WC_Order {
 		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_r' )->byDefault();
 		payjp_tests_without_refunds( $stored );
 		$stored->shouldReceive( 'get_id' )->andReturn( 10 );
 		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );

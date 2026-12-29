@@ -105,6 +105,7 @@ class CurrencyCheckTest extends TestCase {
 	 */
 	private function make_order( string $currency ): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'get_currency' )->andReturn( $currency );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( 0 )->byDefault();
 		// WooCommerce Subscriptions does not copy the transaction ID to a renewal order.

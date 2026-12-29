@@ -352,6 +352,7 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 				return array( 'result' => 'failure' );
 			}
 
+			$replaced = Payjp_Replaced_Flow::record( $order, $flow_id );
 			$order->update_meta_data( '_payjp_payment_flow_id', $flow_id );
 			$order->update_meta_data( '_payjp_client_secret', $client_secret );
 			$order->update_meta_data( '_payjp_payment_method', 'card' );
@@ -360,6 +361,9 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			// poller can pick the matching secret key later (Issue #25).
 			$order->update_meta_data( '_payjp_flow_livemode', Payjp_Settings::is_test_mode() ? '0' : '1' );
 			$order->save();
+			// Only now that the order has its new flow: the customer can still finish the
+			// earlier one, for example on a PayPay screen left open (#78).
+			Payjp_Replaced_Flow::cancel( $order, $replaced );
 
 			return array(
 				'result'   => 'success',
@@ -462,6 +466,7 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			// The stored order lacks the changes made to the loaded copy.
 			$stored->set_payment_method( $this->id );
 			$stored->set_payment_method_title( $this->get_title() );
+			$replaced = Payjp_Replaced_Flow::record( $stored, $flow_id );
 			foreach ( $flow_meta as $key => $value ) {
 				$stored->update_meta_data( $key, $value );
 			}
@@ -470,20 +475,24 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			// An earlier PayPay attempt can have left the order under watch.
 			Payjp_Pending_Payment_Monitor::clear( $stored );
 			$this->after_payment_complete( $stored, $flow );
+			// After the order is completed, so that this request does not delay that (#78).
+			Payjp_Replaced_Flow::cancel( $stored, $replaced );
 			return array(
 				'result'   => 'success',
 				'redirect' => $stored->get_checkout_order_received_url(),
 			);
 		}
 
-		foreach ( $flow_meta as $key => $value ) {
-			$order->update_meta_data( $key, $value );
-		}
-
-		// Explicit failure — surface an error immediately without redirecting.
+		// Explicit failure — surface an error immediately without redirecting. The order
+		// keeps the flow it had.
 		if ( in_array( $status, array( 'payment_failed', 'requires_payment_method' ), true ) ) {
 			wc_add_notice( esc_html__( 'Payment failed. Please try a different card.', 'payjp-for-wc' ), 'error' );
 			return array( 'result' => 'failure' );
+		}
+
+		$replaced = Payjp_Replaced_Flow::record( $order, $flow_id );
+		foreach ( $flow_meta as $key => $value ) {
+			$order->update_meta_data( $key, $value );
 		}
 
 		// 3DS or other action required — redirect to order-pay page for widget handling.
@@ -491,6 +500,7 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			$order->update_meta_data( '_payjp_client_secret', $client_secret );
 		}
 		$order->save();
+		Payjp_Replaced_Flow::cancel( $order, $replaced );
 
 		return array(
 			'result'   => 'success',

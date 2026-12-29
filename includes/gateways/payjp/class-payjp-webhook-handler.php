@@ -108,7 +108,9 @@ class Payjp_Webhook_Handler {
 
 		switch ( $type ) {
 			case 'payment_flow.succeeded':
-				self::handle_payment_succeeded( $object );
+				if ( ! self::handle_payment_succeeded( $object ) ) {
+					return new WP_REST_Response( array( 'error' => 'The payment could not be processed' ), 503 );
+				}
 				break;
 
 			case 'payment_flow.amount_capturable_updated':
@@ -168,23 +170,26 @@ class Payjp_Webhook_Handler {
 	}
 
 	/**
-	 * Handle payment_flow.succeeded: mark the WooCommerce order as complete.
+	 * Handle payment_flow.succeeded: mark the WooCommerce order as complete, or refund
+	 * the payment when the order no longer uses the flow (#78).
 	 *
 	 * @param array<string, mixed> $flow Payment Flow object from the webhook payload.
+	 * @return bool False when PAY.JP should deliver the event again, because the order
+	 *              could not be read.
 	 */
-	private static function handle_payment_succeeded( array $flow ): void {
+	private static function handle_payment_succeeded( array $flow ): bool {
 		$flow_id = isset( $flow['id'] ) && is_string( $flow['id'] ) ? $flow['id'] : '';
 		if ( ! $flow_id ) {
-			return;
+			return true;
 		}
 
 		$order = self::find_order_by_flow_id( $flow_id );
 		if ( ! $order ) {
-			return;
+			return self::settle_replaced_flow( $flow_id, 'succeeded', $flow );
 		}
 
 		if ( $order->is_paid() ) {
-			return;
+			return true;
 		}
 
 		// Only orders still awaiting payment may be advanced by this webhook.
@@ -195,13 +200,13 @@ class Payjp_Webhook_Handler {
 		// adds to both WooCommerce payment status filters is accepted too (#58).
 		if ( ! Payjp_Settings::is_payable_status( $order ) ) {
 			self::alert_succeeded_after_final( $order, $flow_id, $flow );
-			return;
+			return true;
 		}
 
 		// The return URL may already have completed the order with this flow
 		// while leaving it in a status is_paid() does not count (#58).
 		if ( Payjp_Settings::is_completed_by_flow( $order, $flow_id ) ) {
-			return;
+			return true;
 		}
 
 		// A refunded flow stays 'succeeded', and an order set back to awaiting payment
@@ -209,7 +214,7 @@ class Payjp_Webhook_Handler {
 		// complete it with the refunded payment (#89).
 		if ( Payjp_Settings::is_flow_fully_refunded( $order, $flow_id, $flow ) ) {
 			WC_Gateway_Payjp::note_refunded_flow( $order, $flow_id );
-			return;
+			return true;
 		}
 
 		$order->payment_complete( $flow_id );
@@ -226,6 +231,25 @@ class Payjp_Webhook_Handler {
 				'source'  => 'webhook',
 			)
 		);
+		return true;
+	}
+
+	/**
+	 * Deal with an event for a flow that no order uses now: when an order was started
+	 * with it earlier, refund the payment or cancel the authorization (#78).
+	 *
+	 * @param string               $flow_id Payment Flow ID.
+	 * @param string               $status  Flow status that the event reports.
+	 * @param array<string, mixed> $flow    Payment Flow object from the webhook payload.
+	 * @return bool False when PAY.JP should deliver the event again.
+	 */
+	private static function settle_replaced_flow( string $flow_id, string $status, array $flow ): bool {
+		$order = Payjp_Replaced_Flow::find_order( $flow_id );
+		if ( null === $order ) {
+			return true;
+		}
+
+		return Payjp_Replaced_Flow::settle( $order, $flow_id, array( 'status' => $status ) + $flow, self::get_api_for_flow( $flow ) );
 	}
 
 	/**
@@ -333,7 +357,7 @@ class Payjp_Webhook_Handler {
 
 		$order = self::find_order_by_flow_id( $flow_id );
 		if ( ! $order ) {
-			return true;
+			return self::settle_replaced_flow( $flow_id, $status, $flow );
 		}
 
 		if ( ! $order->has_status( array( 'pending', 'on-hold' ) ) ) {
@@ -406,7 +430,8 @@ class Payjp_Webhook_Handler {
 					'source'  => 'webhook',
 				)
 			);
-			return true;
+			// Cancels the authorization when the flow is recorded as replaced (#78).
+			return Payjp_Replaced_Flow::settle( $order, $flow_id, $current, $api );
 		}
 
 		if ( ! $order->has_status( array( 'pending', 'on-hold' ) ) ) {
@@ -748,7 +773,11 @@ class Payjp_Webhook_Handler {
 			return;
 		}
 
+		// A replaced flow is refunded by this plugin, or on the PAY.JP dashboard (#78).
 		$order = self::find_order_by_flow_id( $flow_id );
+		if ( ! $order ) {
+			$order = Payjp_Replaced_Flow::find_order( $flow_id );
+		}
 		if ( ! $order ) {
 			return;
 		}

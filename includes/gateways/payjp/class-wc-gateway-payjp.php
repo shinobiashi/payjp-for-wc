@@ -459,7 +459,23 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			// payable statuses: payment_complete() can move the order to a status
 			// the store adds that is neither paid nor payable, and releasing the
 			// flow of such an order would refund a payment it took.
-			if ( $order->is_paid() || Payjp_Settings::is_completed_by_flow( $order, $flow_id ) ) {
+			$completed_by_flow = Payjp_Settings::is_completed_by_flow( $order, $flow_id );
+
+			// The customer started over or chose another payment method meanwhile, in
+			// another tab. The order must not be completed with this flow, and when it
+			// is paid by now, this is a second payment (#78).
+			if ( ! $completed_by_flow && $flow_id !== (string) $order->get_meta( '_payjp_payment_flow_id' ) ) {
+				Payjp_Replaced_Flow::settle( $order, $flow_id, $flow, $this->get_api() );
+				if ( $order->is_paid() ) {
+					wp_safe_redirect( $order->get_checkout_order_received_url() );
+					exit;
+				}
+				wc_add_notice( __( 'Payment was not completed. Please try again.', 'payjp-for-wc' ), 'error' );
+				wp_safe_redirect( wc_get_checkout_url() );
+				exit;
+			}
+
+			if ( $completed_by_flow || $order->is_paid() ) {
 				wp_safe_redirect( $order->get_checkout_order_received_url() );
 				exit;
 			}

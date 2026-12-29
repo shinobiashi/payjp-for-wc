@@ -512,6 +512,10 @@ PAY.JP に問い合わせている間に差し替わったフローを返金し�
   新しいフローは、これまでどおり確定する
 - **限界**: 1.0.4 までに注文画面から返金した注文（金額の記録が無い）と、1.0.3 までのキャンセルの目印だけの注文は、これまで
   どおり確定する。注文画面の外で行った返金は、Webhook が届かなければ分からない
+  - `do_refund()` が記録した返金が後で `failed` / `canceled` になっても、記録は消えない（全額なら、残っている入金でも確定しない）
+  - 手動売上の `amount_capturable_updated` の再配信は、この判定の対象外（返金・取り消しの後に `pending` へ戻した注文を
+    `processing` にしうる）
+  - 返金の 2 つのイベントが同時に処理されると、同じ注文メモが 2 件付くことがある。金額は返金 ID ごとなので二重に数えない
 
 返金のイベントは、公式ガイドでは `refund.created`（フロー ID は `payment_flow`）だが、テストモードのイベント一覧
 （`GET /v2/events`）にあるのは `payment_refund.created` と `payment_refund.completed`（`payment_flow_id`）で、`refund.created` は

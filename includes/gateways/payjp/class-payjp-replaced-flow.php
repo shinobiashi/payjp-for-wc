@@ -109,6 +109,68 @@ class Payjp_Replaced_Flow {
 	}
 
 	/**
+	 * Get the ID of the order's current flow, unless it was copied from another order.
+	 *
+	 * Use it wherever the flow is charged, captured, cancelled or refunded for the
+	 * order, or completes it. With a copied ID, that would reach the payment of the
+	 * parent order (#104).
+	 *
+	 * @param WC_Order $order Order.
+	 * @return string Empty when the order has no flow of its own.
+	 */
+	public static function get_own_flow_id( WC_Order $order ): string {
+		$flow_id = (string) $order->get_meta( '_payjp_payment_flow_id' );
+
+		return '' !== $flow_id && self::is_copied( $order, $flow_id ) ? '' : $flow_id;
+	}
+
+	/**
+	 * Whether WooCommerce Subscriptions copied the flow ID to the order (#104).
+	 *
+	 * Until 1.0.5 a renewal order could get the flow ID of the parent order, by way of
+	 * the subscription (see leave_out_of_copies()). The subscription still has it, and
+	 * nothing else writes a flow ID there, so the same ID on both is a copy. When the
+	 * subscription is gone, a flow that paid another order is one too.
+	 *
+	 * A flow that completed this order and no other counts as its own, whoever started
+	 * it: the payment was applied here, and is refunded from here. Up to 1.0.5 the
+	 * return URL could also complete a renewal with the flow that paid the parent.
+	 *
+	 * A subscription is an order object too, and its ID can reach the return URL. It has
+	 * no flow of its own, and WooCommerce Subscriptions would pass the payment on to
+	 * the renewal.
+	 *
+	 * @param WC_Order $order   Order that has the flow ID.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	public static function is_copied( WC_Order $order, string $flow_id ): bool {
+		if ( $order instanceof WC_Subscription ) {
+			return true;
+		}
+
+		if ( ! self::is_made_from_subscription( $order ) ) {
+			return false;
+		}
+
+		return self::belongs_to_another_order( $order, $flow_id )
+			|| ( $flow_id !== (string) $order->get_transaction_id() && null !== self::find_subscription_with_flow( $order, $flow_id ) );
+	}
+
+	/**
+	 * Find the parent order that a copied flow ID came from.
+	 *
+	 * @param WC_Order $order   Order with the copied flow ID.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 * @return WC_Order|null
+	 */
+	public static function get_source_order( WC_Order $order, string $flow_id ): ?WC_Order {
+		$subscription = self::find_subscription_with_flow( $order, $flow_id );
+		$parent       = null === $subscription ? false : $subscription->get_parent();
+
+		return $parent instanceof WC_Order ? $parent : null;
+	}
+
+	/**
 	 * Record the order's current flow as replaced, without saving the order.
 	 *
 	 * Call it before the new flow ID is written to the order (or the old one is
@@ -131,7 +193,7 @@ class Payjp_Replaced_Flow {
 			return null;
 		}
 
-		if ( self::belongs_to_another_order( $order, $flow_id ) ) {
+		if ( null !== self::find_subscription_with_flow( $order, $flow_id ) || self::belongs_to_another_order( $order, $flow_id ) ) {
 			return null;
 		}
 
@@ -313,6 +375,40 @@ class Payjp_Replaced_Flow {
 	 */
 	public static function set_api_factory( ?callable $factory ): void {
 		self::$api_factory = $factory;
+	}
+
+	/**
+	 * Whether WooCommerce Subscriptions made the order from a subscription.
+	 *
+	 * Read from the order, so that it is also known without the subscription, or while
+	 * WooCommerce Subscriptions is not active.
+	 *
+	 * @param WC_Order $order Order.
+	 */
+	private static function is_made_from_subscription( WC_Order $order ): bool {
+		return '' !== (string) $order->get_meta( '_subscription_renewal' )
+			|| '' !== (string) $order->get_meta( '_subscription_resubscribe' );
+	}
+
+	/**
+	 * Find a subscription the order was made from that has the same flow ID.
+	 *
+	 * @param WC_Order $order   Order that has the flow ID.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 * @return WC_Subscription|null
+	 */
+	private static function find_subscription_with_flow( WC_Order $order, string $flow_id ): ?WC_Subscription {
+		if ( ! function_exists( 'wcs_get_subscriptions_for_order' ) || ! self::is_made_from_subscription( $order ) ) {
+			return null;
+		}
+
+		foreach ( wcs_get_subscriptions_for_order( $order, array( 'order_type' => array( 'renewal', 'resubscribe' ) ) ) as $subscription ) {
+			if ( $flow_id === (string) $subscription->get_meta( '_payjp_payment_flow_id' ) ) {
+				return $subscription;
+			}
+		}
+
+		return null;
 	}
 
 	/**

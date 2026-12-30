@@ -10,7 +10,17 @@
  * Stub for WC_Subscription (WooCommerce Subscriptions plugin).
  * Extends WC_Order; only the methods used by Payjp_Subscriptions are declared.
  */
-class WC_Subscription extends WC_Order {}
+class WC_Subscription extends WC_Order {
+
+	/**
+	 * Get the order the subscription was bought with.
+	 *
+	 * @return WC_Order|false
+	 */
+	public function get_parent() {
+		return false;
+	}
+}
 
 /**
  * Stub for WC_Subscriptions_Change_Payment_Gateway (WooCommerce Subscriptions plugin).

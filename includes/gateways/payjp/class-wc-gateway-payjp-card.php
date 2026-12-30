@@ -559,7 +559,7 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			return;
 		}
 
-		$flow_id = (string) $order->get_meta( '_payjp_payment_flow_id' );
+		$flow_id = Payjp_Replaced_Flow::get_own_flow_id( $order );
 		if ( ! $flow_id ) {
 			return;
 		}
@@ -723,7 +723,7 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 
 		// An unsupported currency also lands here: payment_scripts() does not enqueue the
 		// widget for such an order, which would leave a "Pay now" button that does nothing.
-		if ( ! $order->get_meta( '_payjp_client_secret' ) || ! Payjp_Settings::is_supported_currency( $order->get_currency() ) ) {
+		if ( '' === self::get_client_secret( $order ) || ! Payjp_Settings::is_supported_currency( $order->get_currency() ) ) {
 			// Headers are already sent at this point (inside the order-pay template),
 			// so wp_safe_redirect() would fail. Render an inline error with a link instead.
 			printf(

@@ -104,6 +104,7 @@ class GatewayCancelTest extends TestCase {
 		$this->expectNotToPerformAssertions();
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_paypay' );
 		$order->shouldNotReceive( 'get_meta' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
@@ -119,6 +120,7 @@ class GatewayCancelTest extends TestCase {
 		$this->expectNotToPerformAssertions();
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_card' );
 		$order->shouldNotReceive( 'get_meta' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
@@ -136,6 +138,7 @@ class GatewayCancelTest extends TestCase {
 		$this->expectNotToPerformAssertions();
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_payment_method' )->andReturn( 'payjp_card' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' );
 		$order->shouldNotReceive( 'add_order_note' );
@@ -612,6 +615,7 @@ class GatewayCancelTest extends TestCase {
 	 */
 	private function make_order( string $payment_method, string $flow_id ): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_payment_method' )->andReturn( $payment_method );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( $flow_id );
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );

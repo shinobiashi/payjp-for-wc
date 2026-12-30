@@ -72,6 +72,7 @@ class PaypayGatewayRefundTest extends TestCase {
 	#[Test]
 	public function refund_returns_wp_error_when_no_flow_id(): void {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 
@@ -86,6 +87,7 @@ class PaypayGatewayRefundTest extends TestCase {
 	#[Test]
 	public function refund_returns_wp_error_when_api_throws(): void {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_pp1' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( '' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
@@ -101,6 +103,7 @@ class PaypayGatewayRefundTest extends TestCase {
 	#[Test]
 	public function refund_returns_wp_error_when_api_returns_no_refund_id(): void {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_pp1' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( '' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
@@ -118,6 +121,7 @@ class PaypayGatewayRefundTest extends TestCase {
 	#[Test]
 	public function full_refund_omits_amount_from_api_request(): void {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_pp2' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( '' );
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_flow_refund_pflw_pp2_pyr_pp_full', '1000' )->once();
@@ -139,6 +143,7 @@ class PaypayGatewayRefundTest extends TestCase {
 	#[Test]
 	public function partial_refund_sends_amount_to_api(): void {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_pp3' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( '' );
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_flow_refund_pflw_pp3_pyr_pp_partial', '100' )->once();
@@ -160,6 +165,7 @@ class PaypayGatewayRefundTest extends TestCase {
 	#[Test]
 	public function successful_refund_writes_idempotency_marker(): void {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_pp4' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( '' );
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_flow_refund_pflw_pp4_pyr_pp_idem', '1000' )->once();
@@ -178,6 +184,7 @@ class PaypayGatewayRefundTest extends TestCase {
 	#[Test]
 	public function order_note_contains_refund_id(): void {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_pp5' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( '' );
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_flow_refund_pflw_pp5_pyr_pp_note', '1000' )->once();
@@ -196,6 +203,7 @@ class PaypayGatewayRefundTest extends TestCase {
 	#[Test]
 	public function order_note_contains_gateway_label_paypay(): void {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_pp6' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( '' );
 		$order->shouldReceive( 'update_meta_data' )->with( '_payjp_flow_refund_pflw_pp6_pyr_pp_label', '1000' )->once();
@@ -237,6 +245,7 @@ class PaypayGatewayRefundTest extends TestCase {
 	#[DataProvider( 'amounts_below_one_yen' )]
 	public function refund_below_one_yen_sends_nothing_to_payjp( mixed $amount ): void {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_pp_zero' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_capture_method' )->andReturn( '' );
 		$order->shouldNotReceive( 'update_meta_data' );

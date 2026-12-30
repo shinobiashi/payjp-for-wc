@@ -8,7 +8,11 @@
  * not move the renewal.
  *
  * There are three stored objects: the parent order (1), its subscription (2) and the
- * renewal order (3). The renewal has the flow ID pfw_1 of the parent.
+ * renewal order (3). The renewal has the flow ID pfw_1 of the parent. Some tests add a
+ * second renewal order (4).
+ *
+ * The parent can itself be made by resubscribing. Its own payment is then still its own,
+ * also when a renewal was completed with it (issue #107).
  *
  * @package Payjp_For_WooCommerce
  */
@@ -48,6 +52,7 @@ class CopiedFlowTest extends TestCase {
 	private const PARENT       = 1;
 	private const SUBSCRIPTION = 2;
 	private const RENEWAL      = 3;
+	private const RENEWAL_2    = 4;
 
 	/**
 	 * Stored orders and the subscription, by ID.
@@ -158,7 +163,7 @@ class CopiedFlowTest extends TestCase {
 		Functions\when( 'wcs_get_subscriptions_for_order' )->alias(
 			function ( WC_Order $order, array $args ): array {
 				$this->assertSame( [ 'order_type' => [ 'renewal', 'resubscribe' ] ], $args );
-				return $this->has_subscription && self::RENEWAL === $order->get_id() ? [ 2 => $this->order( self::SUBSCRIPTION ) ] : [];
+				return $this->has_subscription && $order->get_id() >= self::RENEWAL ? [ 2 => $this->order( self::SUBSCRIPTION ) ] : [];
 			}
 		);
 		Functions\when( 'wc_get_order' )->alias( fn( int $id ): WC_Order => $this->order( $id ) );
@@ -277,16 +282,7 @@ class CopiedFlowTest extends TestCase {
 		// WooCommerce Subscriptions passes a payment of the subscription on to the renewal.
 		$this->stored[ self::SUBSCRIPTION ]['status'] = 'on-hold';
 
-		$_GET['payjp-return'] = '1';
-		$_GET['order_id']     = (string) $id;
-		$_GET['key']          = 'wc_order_key';
-
-		try {
-			$this->gateway()->handle_return();
-			$this->fail( 'No redirect.' );
-		} catch ( CopiedFlowRedirect $redirect ) {
-			$this->assertSame( 'https://example.com/checkout', $redirect->getMessage() );
-		}
+		$this->open_return_url( $id );
 
 		$this->assertSame( 'pending', $this->stored[ self::RENEWAL ]['status'] );
 		$this->assertSame( 'on-hold', $this->stored[ self::SUBSCRIPTION ]['status'] );
@@ -441,17 +437,15 @@ class CopiedFlowTest extends TestCase {
 	 * Up to 1.0.5 the return URL completed a renewal with the payment of the parent,
 	 * so both have the flow as their transaction ID.
 	 *
-	 * @param bool   $resubscribed Whether the parent was itself made by resubscribing. Nothing
-	 *                             tells the two apart then, and the newest order is taken.
-	 * @param int    $expected     Order that gets the refund.
+	 * @param bool $resubscribed Whether the parent was itself made by resubscribing (#107).
 	 */
 	#[Test]
-	#[TestWith( [ false, self::PARENT ] )]
-	#[TestWith( [ true, self::RENEWAL ] )]
-	public function a_refund_is_recorded_on_the_order_the_payment_was_for( bool $resubscribed, int $expected ): void {
-		$this->stored[ self::RENEWAL ] = [ 'status' => 'processing', 'transaction' => 'pfw_1', 'paid' => true ] + $this->stored[ self::RENEWAL ];
+	#[TestWith( [ false ] )]
+	#[TestWith( [ true ] )]
+	public function a_refund_is_recorded_on_the_order_the_payment_was_for( bool $resubscribed ): void {
+		$this->complete_renewal_with_the_copied_flow();
 		if ( $resubscribed ) {
-			$this->stored[ self::PARENT ]['meta']['_subscription_resubscribe'] = '9';
+			$this->make_parent_by_resubscribing();
 		}
 
 		$this->deliver(
@@ -459,8 +453,8 @@ class CopiedFlowTest extends TestCase {
 			[ 'id' => 'pyr_9', 'payment_flow_id' => 'pfw_1', 'status' => 'succeeded', 'livemode' => false, 'amount' => 1000 ]
 		);
 
-		$this->assertSame( [ $expected ], array_keys( $this->notes ) );
-		$this->assertSame( '1', $this->stored[ $expected ]['meta']['_payjp_refund_processed_pyr_9'] );
+		$this->assertSame( [ self::PARENT ], array_keys( $this->notes ) );
+		$this->assertSame( '1', $this->stored[ self::PARENT ]['meta']['_payjp_refund_processed_pyr_9'] );
 	}
 
 	// ── A flow of the order's own is handled as before ───────────────────────
@@ -510,7 +504,7 @@ class CopiedFlowTest extends TestCase {
 	#[Test]
 	public function a_renewal_completed_by_the_copied_flow_can_be_refunded(): void {
 		$this->move_parent_to_another_flow();
-		$this->stored[ self::RENEWAL ] = [ 'status' => 'processing', 'transaction' => 'pfw_1', 'paid' => true ] + $this->stored[ self::RENEWAL ];
+		$this->complete_renewal_with_the_copied_flow();
 
 		$this->assertTrue( $this->gateway()->process_refund( self::RENEWAL, 1000 ) );
 		$this->assertSame( [ 'POST /payment_refunds pfw_1' ], $this->requests );
@@ -521,14 +515,179 @@ class CopiedFlowTest extends TestCase {
 	 */
 	#[Test]
 	public function a_renewal_completed_by_the_payment_of_the_parent_does_not_refund_it(): void {
-		$this->stored[ self::RENEWAL ] = [ 'status' => 'processing', 'transaction' => 'pfw_1', 'paid' => true ] + $this->stored[ self::RENEWAL ];
+		$this->complete_renewal_with_the_copied_flow();
 
 		$this->gateway()->cancel_order( self::RENEWAL );
 		$this->assertInstanceOf( WP_Error::class, $this->gateway()->process_refund( self::RENEWAL, 1000 ) );
 		$this->assertSame( [], $this->requests );
 	}
 
+	// ── A resubscribe order whose payment also completed a renewal (#107) ─────
+
+	#[Test]
+	#[DataProvider( 'gateways' )]
+	public function a_resubscribe_order_is_refunded_with_its_own_flow( string $gateway ): void {
+		$this->make_parent_by_resubscribing();
+		$this->complete_renewal_with_the_copied_flow();
+
+		$this->assertTrue( $this->gateway( $gateway )->process_refund( self::PARENT, 1000 ) );
+		$this->assertSame( [ 'POST /payment_refunds pfw_1' ], $this->requests );
+	}
+
+	#[Test]
+	#[DataProvider( 'gateways' )]
+	public function cancelling_a_resubscribe_order_refunds_its_own_flow( string $gateway ): void {
+		$this->make_parent_by_resubscribing();
+		$this->complete_renewal_with_the_copied_flow();
+
+		$this->gateway( $gateway )->cancel_order( self::PARENT );
+
+		$this->assertSame( [ 'GET /payment_flows/pfw_1', 'POST /payment_refunds pfw_1' ], $this->requests );
+	}
+
+	/**
+	 * An authorization sets the transaction ID, too.
+	 */
+	#[Test]
+	#[DataProvider( 'gateways' )]
+	public function completing_a_resubscribe_order_captures_its_own_authorization( string $gateway ): void {
+		$this->make_parent_by_resubscribing();
+		$this->complete_renewal_with_the_copied_flow();
+		$this->flows['pfw_1'] = 'requires_capture';
+		$this->stored[ self::PARENT ]['meta']['_payjp_capture_method'] = 'manual';
+
+		$this->gateway( $gateway )->capture_payment( self::PARENT );
+
+		$this->assertSame( [ 'POST /payment_flows/pfw_1/capture' ], $this->requests );
+	}
+
+	#[Test]
+	#[DataProvider( 'gateways' )]
+	public function a_renewal_completed_by_a_resubscribe_order_still_sends_nothing( string $gateway ): void {
+		$this->make_parent_by_resubscribing();
+		$this->complete_renewal_with_the_copied_flow();
+		$this->stored[ self::RENEWAL ]['meta']['_payjp_capture_method'] = 'manual';
+
+		$gateway = $this->gateway( $gateway );
+		$gateway->capture_payment( self::RENEWAL );
+		$gateway->cancel_order( self::RENEWAL );
+		$this->assertInstanceOf( WP_Error::class, $gateway->process_refund( self::RENEWAL, 1000 ) );
+		$this->assertSame( [], $this->requests );
+	}
+
+	/**
+	 * The lookup returns the newest order first by default, which must not hide the older one.
+	 */
+	#[Test]
+	public function an_older_order_is_seen_behind_a_newer_one_with_the_same_payment(): void {
+		$this->make_parent_by_resubscribing();
+		$this->complete_renewal_with_the_copied_flow();
+		$this->stored[ self::RENEWAL_2 ] = $this->stored[ self::RENEWAL ];
+
+		foreach ( [ self::RENEWAL_2, self::RENEWAL ] as $id ) {
+			$this->assertInstanceOf( WP_Error::class, $this->gateway()->process_refund( $id, 1000 ) );
+		}
+		$this->assertSame( [], $this->requests );
+
+		$this->assertTrue( $this->gateway()->process_refund( self::PARENT, 1000 ) );
+		$this->assertSame( [ 'POST /payment_refunds pfw_1' ], $this->requests );
+	}
+
+	/**
+	 * No order is left that the payment was made for, so the oldest one it completed has it.
+	 */
+	#[Test]
+	public function only_the_oldest_of_two_renewals_completed_by_the_copied_flow_can_be_refunded(): void {
+		$this->move_parent_to_another_flow();
+		$this->complete_renewal_with_the_copied_flow();
+		$this->stored[ self::RENEWAL_2 ] = $this->stored[ self::RENEWAL ];
+
+		$this->assertInstanceOf( WP_Error::class, $this->gateway()->process_refund( self::RENEWAL_2, 1000 ) );
+		$this->assertSame( [], $this->requests );
+
+		$this->assertTrue( $this->gateway()->process_refund( self::RENEWAL, 1000 ) );
+		$this->assertSame( [ 'POST /payment_refunds pfw_1' ], $this->requests );
+	}
+
+	/**
+	 * The payment was applied to the newer order, so the unpaid one must not touch it.
+	 *
+	 * Up to 1.0.5 a success event completed the newest order with the flow. Nothing but that
+	 * order tells the flow of the older renewal is a copy, once the subscription is gone.
+	 */
+	#[Test]
+	#[TestWith( [ self::RENEWAL ] )]
+	#[TestWith( [ self::PARENT ] )]
+	public function an_unpaid_order_does_not_use_a_flow_that_completed_a_newer_one( int $id ): void {
+		$this->has_subscription = false;
+		if ( self::PARENT === $id ) {
+			$this->make_parent_by_resubscribing();
+			$this->stored[ self::PARENT ] = [ 'status' => 'pending', 'transaction' => '', 'paid' => false ] + $this->stored[ self::PARENT ];
+			$this->complete_renewal_with_the_copied_flow();
+		} else {
+			$this->move_parent_to_another_flow();
+			$this->stored[ self::RENEWAL_2 ] = [ 'status' => 'processing', 'transaction' => 'pfw_1', 'paid' => true ] + $this->stored[ self::RENEWAL ];
+		}
+
+		Payjp_Pending_Payment_Monitor::poll_flow( $id );
+		$this->open_return_url( $id );
+		$this->assertSame( 'pending', $this->stored[ $id ]['status'] );
+
+		$this->gateway()->cancel_order( $id );
+		$this->assertInstanceOf( WP_Error::class, $this->gateway()->process_refund( $id, 1000 ) );
+		$this->assertSame( [], $this->requests );
+	}
+
+	/**
+	 * The record of a replaced flow is copied in the same direction as the flow itself.
+	 */
+	#[Test]
+	public function only_an_older_order_that_replaced_the_flow_makes_it_a_copy(): void {
+		$this->make_parent_by_resubscribing();
+		$this->move_parent_to_another_flow();
+		$this->complete_renewal_with_the_copied_flow();
+		$this->stored[ self::RENEWAL_2 ] = [ 'transaction' => 'pfw_4' ] + $this->stored[ self::RENEWAL ];
+		$this->stored[ self::RENEWAL_2 ]['meta'][ Payjp_Replaced_Flow::META_KEY ] = 'pfw_1';
+
+		$this->assertSame( 'pfw_1', Payjp_Replaced_Flow::get_own_flow_id( $this->order( self::RENEWAL ) ) );
+
+		$this->stored[ self::PARENT ]['meta'][ Payjp_Replaced_Flow::META_KEY ] = 'pfw_1';
+		$this->assertSame( '', Payjp_Replaced_Flow::get_own_flow_id( $this->order( self::RENEWAL ) ) );
+	}
+
+	/**
+	 * When the resubscribe order is started over, its earlier flow is left alone: a refund
+	 * would take back the payment that completed the renewal.
+	 */
+	#[Test]
+	public function a_new_flow_does_not_replace_one_that_completed_a_newer_order(): void {
+		$this->make_parent_by_resubscribing();
+		$this->complete_renewal_with_the_copied_flow();
+		$this->stored[ self::PARENT ] = [ 'status' => 'pending', 'transaction' => '', 'paid' => false ] + $this->stored[ self::PARENT ];
+
+		$this->assertNull( Payjp_Replaced_Flow::record( $this->order( self::PARENT ), 'pfw_2' ) );
+		$this->assertArrayNotHasKey( Payjp_Replaced_Flow::META_KEY, $this->stored[ self::PARENT ]['meta'] );
+	}
+
 	// ── Helpers ──────────────────────────────────────────────────────────────
+
+	/**
+	 * Open the return URL of an order, and check that it leads back to the checkout.
+	 *
+	 * @param int $id Order ID.
+	 */
+	private function open_return_url( int $id ): void {
+		$_GET['payjp-return'] = '1';
+		$_GET['order_id']     = (string) $id;
+		$_GET['key']          = 'wc_order_key';
+
+		try {
+			$this->gateway()->handle_return();
+			$this->fail( 'No redirect.' );
+		} catch ( CopiedFlowRedirect $redirect ) {
+			$this->assertSame( 'https://example.com/checkout', $redirect->getMessage() );
+		}
+	}
 
 	/**
 	 * The parent was started over with pfw_2 and paid with it, as up to 1.0.5: the
@@ -537,6 +696,20 @@ class CopiedFlowTest extends TestCase {
 	private function move_parent_to_another_flow(): void {
 		$this->stored[ self::PARENT ]['transaction']                    = 'pfw_2';
 		$this->stored[ self::PARENT ]['meta']['_payjp_payment_flow_id'] = 'pfw_2';
+	}
+
+	/**
+	 * The parent was made from an earlier subscription (9), by resubscribing.
+	 */
+	private function make_parent_by_resubscribing(): void {
+		$this->stored[ self::PARENT ]['meta']['_subscription_resubscribe'] = '9';
+	}
+
+	/**
+	 * Up to 1.0.5 the return URL could complete a renewal with the flow copied to it.
+	 */
+	private function complete_renewal_with_the_copied_flow(): void {
+		$this->stored[ self::RENEWAL ] = [ 'status' => 'processing', 'transaction' => 'pfw_1', 'paid' => true ] + $this->stored[ self::RENEWAL ];
 	}
 
 	/**
@@ -550,21 +723,28 @@ class CopiedFlowTest extends TestCase {
 	}
 
 	/**
-	 * Answer wc_get_orders(): newest first, without subscriptions and the trash.
+	 * Answer wc_get_orders(): newest first unless sorted by ID, without subscriptions and the trash.
 	 *
 	 * @param array<string, mixed> $args Query.
 	 * @return list<WC_Order|int>
 	 */
 	private function query( array $args ): array {
 		$found = [];
-		foreach ( [ self::RENEWAL, self::PARENT ] as $id ) {
-			$order   = $this->stored[ $id ];
+		foreach ( [ self::RENEWAL_2, self::RENEWAL, self::PARENT ] as $id ) {
+			$order = $this->stored[ $id ] ?? null;
+			if ( null === $order ) {
+				continue;
+			}
 			$matches = isset( $args['transaction_id'] )
 				? $args['transaction_id'] === $order['transaction']
 				: ( $order['meta'][ $args['meta_key'] ] ?? null ) === $args['meta_value'];
 			if ( $matches && ! in_array( $order['status'], [ 'trash', 'deleted' ], true ) && ! in_array( $id, $args['exclude'] ?? [], true ) ) {
 				$found[] = 'ids' === ( $args['return'] ?? '' ) ? $id : $this->order( $id );
 			}
+		}
+
+		if ( [ 'ID', 'ASC' ] === [ $args['orderby'] ?? '', $args['order'] ?? '' ] ) {
+			$found = array_reverse( $found );
 		}
 
 		return $args['limit'] > 0 ? array_slice( $found, 0, $args['limit'] ) : $found;

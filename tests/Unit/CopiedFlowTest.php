@@ -367,6 +367,7 @@ class CopiedFlowTest extends TestCase {
 		$this->assertSame( [ self::PARENT ], array_keys( $this->notes ) );
 		$this->assertCount( 1, $this->notes[ self::PARENT ] );
 		$this->assertStringContainsString( 'NOT reflected on this order', $this->notes[ self::PARENT ][0] );
+		$this->assertStringContainsString( 'already marked as paid without it', $this->notes[ self::PARENT ][0] );
 		$this->assertCount( 1, $this->mails );
 		$this->assertSame( [], $this->requests );
 	}

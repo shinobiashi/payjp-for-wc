@@ -282,16 +282,7 @@ class CopiedFlowTest extends TestCase {
 		// WooCommerce Subscriptions passes a payment of the subscription on to the renewal.
 		$this->stored[ self::SUBSCRIPTION ]['status'] = 'on-hold';
 
-		$_GET['payjp-return'] = '1';
-		$_GET['order_id']     = (string) $id;
-		$_GET['key']          = 'wc_order_key';
-
-		try {
-			$this->gateway()->handle_return();
-			$this->fail( 'No redirect.' );
-		} catch ( CopiedFlowRedirect $redirect ) {
-			$this->assertSame( 'https://example.com/checkout', $redirect->getMessage() );
-		}
+		$this->open_return_url( $id );
 
 		$this->assertSame( 'pending', $this->stored[ self::RENEWAL ]['status'] );
 		$this->assertSame( 'on-hold', $this->stored[ self::SUBSCRIPTION ]['status'] );
@@ -619,6 +610,35 @@ class CopiedFlowTest extends TestCase {
 	}
 
 	/**
+	 * The payment was applied to the newer order, so the unpaid one must not touch it.
+	 *
+	 * Up to 1.0.5 a success event completed the newest order with the flow. Nothing but that
+	 * order tells the flow of the older renewal is a copy, once the subscription is gone.
+	 */
+	#[Test]
+	#[TestWith( [ self::RENEWAL ] )]
+	#[TestWith( [ self::PARENT ] )]
+	public function an_unpaid_order_does_not_use_a_flow_that_completed_a_newer_one( int $id ): void {
+		$this->has_subscription = false;
+		if ( self::PARENT === $id ) {
+			$this->make_parent_by_resubscribing();
+			$this->stored[ self::PARENT ] = [ 'status' => 'pending', 'transaction' => '', 'paid' => false ] + $this->stored[ self::PARENT ];
+			$this->complete_renewal_with_the_copied_flow();
+		} else {
+			$this->move_parent_to_another_flow();
+			$this->stored[ self::RENEWAL_2 ] = [ 'status' => 'processing', 'transaction' => 'pfw_1', 'paid' => true ] + $this->stored[ self::RENEWAL ];
+		}
+
+		Payjp_Pending_Payment_Monitor::poll_flow( $id );
+		$this->open_return_url( $id );
+		$this->assertSame( 'pending', $this->stored[ $id ]['status'] );
+
+		$this->gateway()->cancel_order( $id );
+		$this->assertInstanceOf( WP_Error::class, $this->gateway()->process_refund( $id, 1000 ) );
+		$this->assertSame( [], $this->requests );
+	}
+
+	/**
 	 * The record of a replaced flow is copied in the same direction as the flow itself.
 	 */
 	#[Test]
@@ -650,6 +670,24 @@ class CopiedFlowTest extends TestCase {
 	}
 
 	// ── Helpers ──────────────────────────────────────────────────────────────
+
+	/**
+	 * Open the return URL of an order, and check that it leads back to the checkout.
+	 *
+	 * @param int $id Order ID.
+	 */
+	private function open_return_url( int $id ): void {
+		$_GET['payjp-return'] = '1';
+		$_GET['order_id']     = (string) $id;
+		$_GET['key']          = 'wc_order_key';
+
+		try {
+			$this->gateway()->handle_return();
+			$this->fail( 'No redirect.' );
+		} catch ( CopiedFlowRedirect $redirect ) {
+			$this->assertSame( 'https://example.com/checkout', $redirect->getMessage() );
+		}
+	}
 
 	/**
 	 * The parent was started over with pfw_2 and paid with it, as up to 1.0.5: the

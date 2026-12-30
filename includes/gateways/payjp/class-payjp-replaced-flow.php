@@ -130,13 +130,14 @@ class Payjp_Replaced_Flow {
 	 * Until 1.0.5 a renewal order could get the flow ID of the parent order, by way of
 	 * the subscription (see leave_out_of_copies()). The subscription still has it, and
 	 * nothing else writes a flow ID there, so the same ID on both is a copy. When the
-	 * subscription is gone, a flow that paid an older order is one too.
+	 * subscription is gone, a flow that paid another order is one too.
 	 *
 	 * A flow that completed this order and no older one counts as its own, whoever
 	 * started it: the payment was applied here, and is refunded from here. Up to 1.0.5
 	 * the return URL could also complete a renewal with the flow that paid the parent.
-	 * That parent can itself be made by resubscribing, so only an older order counts: a
-	 * copy always goes to an order made later (#107).
+	 * That parent can itself be made by resubscribing, so only an older order counts
+	 * then: a copy always goes to an order made later (#107). For an order that the flow
+	 * did not complete, a newer one counts too: the payment was applied there.
 	 *
 	 * A subscription is an order object too, and its ID can reach the return URL. It has
 	 * no flow of its own, and WooCommerce Subscriptions would pass the payment on to
@@ -154,8 +155,10 @@ class Payjp_Replaced_Flow {
 			return false;
 		}
 
-		return self::belongs_to_another_order( $order, $flow_id, true )
-			|| ( $flow_id !== (string) $order->get_transaction_id() && null !== self::find_subscription_with_flow( $order, $flow_id ) );
+		$is_applied = $flow_id === (string) $order->get_transaction_id();
+
+		return self::belongs_to_another_order( $order, $flow_id, $is_applied )
+			|| ( ! $is_applied && null !== self::find_subscription_with_flow( $order, $flow_id ) );
 	}
 
 	/**

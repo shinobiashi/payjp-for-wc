@@ -30,7 +30,9 @@ Codex が見たのは eb397c3 まで。その後の 556ac4c は Copilot だけ�
 |---|---|---|---|---|---|
 | G1-2 | Copilot | Medium（Copilot: High） | 取引 ID の検索が、写しを持つ更新注文を返す | 556ac4c | https://github.com/shinobiashi/payjp-for-wc/pull/106#discussion_r5092350031 |
 
-### 修正しなかった指摘（PR 上で未解決のまま残してある）
+### 修正しなかった指摘
+G1-1 と G3-1 のスレッドは、理由を返信した後に Copilot が解決済みにした。G2-1 は未解決のまま残してある。
+
 | ID | bot | 重大度 | 理由 | スレッド |
 |---|---|---|---|---|
 | G1-1 | Copilot | Low（Copilot: High） | 手がかりが無いときに写し扱いへ倒すと、WCS を止めた店で、普通の更新注文の返金・取り消しが止まる | https://github.com/shinobiashi/payjp-for-wc/pull/106#discussion_r5092349977 |

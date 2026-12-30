@@ -155,6 +155,8 @@ npm run lint:css     # CSS lint
 6. **遅延 Webhook はステータスを変えず通知する**: 確定済み注文への `succeeded` /
    `amount_capturable_updated` 到着時は `processing`/`refunded` へ遷移させず、
    注文メモ + 管理者メール（`Payjp_Admin_Notifier`）+ ログで可視化する（#23 の教訓）。使わなくなったフローの成功だけは返金する（決定 4）。
+   支払い済みの注文への `succeeded` は、取引 ID がこのフローのときだけ黙って終わり、違えば知らせる（返金はしない）。通知の前に読み直す。
+   HPOS が無効だと、WC は状態を取引 ID より先に書くので、確定の途中の注文が「取引 ID の無い支払い済み」に見える（#94）
    通知済みの目印もフローごとのキー（`…_{flow_id}`）にする。注文は、作り直したフローでもう一度支払える（#77）
    Webhook の本文は作られた時点の状態で、再配信では古い。`amount_capturable_updated` は本文の `status` で注文を進めず、
    フローを取り直して `requires_capture` のときだけ進める（読めなければ 503 で再送させる）。注文のフローかどうかは

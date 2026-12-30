@@ -576,7 +576,7 @@ class CopiedFlowTest extends TestCase {
 	}
 
 	/**
-	 * The lookup returns the newest order first, which must not hide the older one.
+	 * The lookup returns the newest order first by default, which must not hide the older one.
 	 */
 	#[Test]
 	public function an_older_order_is_seen_behind_a_newer_one_with_the_same_payment(): void {
@@ -723,7 +723,7 @@ class CopiedFlowTest extends TestCase {
 	}
 
 	/**
-	 * Answer wc_get_orders(): newest first, without subscriptions and the trash.
+	 * Answer wc_get_orders(): newest first unless sorted by ID, without subscriptions and the trash.
 	 *
 	 * @param array<string, mixed> $args Query.
 	 * @return list<WC_Order|int>
@@ -741,6 +741,10 @@ class CopiedFlowTest extends TestCase {
 			if ( $matches && ! in_array( $order['status'], [ 'trash', 'deleted' ], true ) && ! in_array( $id, $args['exclude'] ?? [], true ) ) {
 				$found[] = 'ids' === ( $args['return'] ?? '' ) ? $id : $this->order( $id );
 			}
+		}
+
+		if ( [ 'ID', 'ASC' ] === [ $args['orderby'] ?? '', $args['order'] ?? '' ] ) {
+			$found = array_reverse( $found );
 		}
 
 		return $args['limit'] > 0 ? array_slice( $found, 0, $args['limit'] ) : $found;

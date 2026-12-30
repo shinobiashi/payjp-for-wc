@@ -425,8 +425,8 @@ class Payjp_Replaced_Flow {
 	 * the REST API (see leave_out_of_copies()). Treating the flow in such a renewal as
 	 * replaced would refund the payment of the parent order.
 	 *
-	 * Age is told by the order ID, as the date of an order can be edited. Every match is
-	 * read for it: the lookup returns the newest first, which can hide an older one.
+	 * Age is told by the order ID, as the date of an order can be edited. Without the
+	 * sort order, the lookup would return the newest order, which can hide an older one.
 	 *
 	 * @param WC_Order $order      Order that has the flow ID.
 	 * @param string   $flow_id    PAY.JP Payment Flow ID.
@@ -444,12 +444,14 @@ class Payjp_Replaced_Flow {
 		foreach ( $lookups as $lookup ) {
 			$ids = wc_get_orders(
 				$lookup + array(
-					'limit'   => $older_only ? -1 : 1,
+					'limit'   => 1,
+					'orderby' => 'ID',
+					'order'   => 'ASC',
 					'return'  => 'ids',
 					'exclude' => array( $order->get_id() ),
 				)
 			);
-			if ( ! empty( $ids ) && ( ! $older_only || min( $ids ) < $order->get_id() ) ) {
+			if ( ! empty( $ids ) && ( ! $older_only || $ids[0] < $order->get_id() ) ) {
 				return true;
 			}
 		}

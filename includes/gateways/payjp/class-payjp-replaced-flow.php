@@ -130,11 +130,13 @@ class Payjp_Replaced_Flow {
 	 * Until 1.0.5 a renewal order could get the flow ID of the parent order, by way of
 	 * the subscription (see leave_out_of_copies()). The subscription still has it, and
 	 * nothing else writes a flow ID there, so the same ID on both is a copy. When the
-	 * subscription is gone, a flow that paid another order is one too.
+	 * subscription is gone, a flow that paid an older order is one too.
 	 *
-	 * A flow that completed this order and no other counts as its own, whoever started
-	 * it: the payment was applied here, and is refunded from here. Up to 1.0.5 the
-	 * return URL could also complete a renewal with the flow that paid the parent.
+	 * A flow that completed this order and no older one counts as its own, whoever
+	 * started it: the payment was applied here, and is refunded from here. Up to 1.0.5
+	 * the return URL could also complete a renewal with the flow that paid the parent.
+	 * That parent can itself be made by resubscribing, so only an older order counts: a
+	 * copy always goes to an order made later (#107).
 	 *
 	 * A subscription is an order object too, and its ID can reach the return URL. It has
 	 * no flow of its own, and WooCommerce Subscriptions would pass the payment on to
@@ -152,7 +154,7 @@ class Payjp_Replaced_Flow {
 			return false;
 		}
 
-		return self::belongs_to_another_order( $order, $flow_id )
+		return self::belongs_to_another_order( $order, $flow_id, true )
 			|| ( $flow_id !== (string) $order->get_transaction_id() && null !== self::find_subscription_with_flow( $order, $flow_id ) );
 	}
 
@@ -420,25 +422,36 @@ class Payjp_Replaced_Flow {
 	 * the REST API (see leave_out_of_copies()). Treating the flow in such a renewal as
 	 * replaced would refund the payment of the parent order.
 	 *
-	 * @param WC_Order $order   Order that has the flow ID.
-	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 * Age is told by the order ID, as the date of an order can be edited. Every match is
+	 * read for it: the lookup returns the newest first, which can hide an older one.
+	 *
+	 * @param WC_Order $order      Order that has the flow ID.
+	 * @param string   $flow_id    PAY.JP Payment Flow ID.
+	 * @param bool     $older_only Whether to look only at orders made before this one.
 	 */
-	private static function belongs_to_another_order( WC_Order $order, string $flow_id ): bool {
-		$others = array(
-			'limit'   => 1,
-			'return'  => 'ids',
-			'exclude' => array( $order->get_id() ),
+	private static function belongs_to_another_order( WC_Order $order, string $flow_id, bool $older_only = false ): bool {
+		$lookups = array(
+			array( 'transaction_id' => $flow_id ),
+			array(
+				'meta_key'   => self::META_KEY, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value' => $flow_id,       // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			),
 		);
 
-		return ! empty( wc_get_orders( $others + array( 'transaction_id' => $flow_id ) ) )
-			|| ! empty(
-				wc_get_orders(
-					$others + array(
-						'meta_key'   => self::META_KEY, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-						'meta_value' => $flow_id,       // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-					)
+		foreach ( $lookups as $lookup ) {
+			$ids = wc_get_orders(
+				$lookup + array(
+					'limit'   => $older_only ? -1 : 1,
+					'return'  => 'ids',
+					'exclude' => array( $order->get_id() ),
 				)
 			);
+			if ( ! empty( $ids ) && ( ! $older_only || min( $ids ) < $order->get_id() ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

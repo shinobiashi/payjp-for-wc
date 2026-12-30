@@ -183,7 +183,7 @@ class Payjp_Webhook_Handler {
 	 *
 	 * @param array<string, mixed> $flow Payment Flow object from the webhook payload.
 	 * @return bool False when PAY.JP should deliver the event again, because the order
-	 *              could not be read.
+	 *              could not be read, or changed while it was looked at.
 	 */
 	private static function handle_payment_succeeded( array $flow ): bool {
 		$flow_id = isset( $flow['id'] ) && is_string( $flow['id'] ) ? $flow['id'] : '';
@@ -273,10 +273,11 @@ class Payjp_Webhook_Handler {
 
 		// The return URL often completes the order at the same moment. Posts storage
 		// writes the status first and the transaction ID after the save_post hooks, so
-		// the order can look paid without a transaction. HPOS writes both at once.
+		// the order can look paid without a transaction, or with the earlier one when it
+		// was reopened. HPOS writes both at once.
 		$stored = Payjp_Settings::reload_order( $order );
 		if ( null !== $stored
-			&& '' === (string) $stored->get_transaction_id()
+			&& $flow_id !== (string) $stored->get_transaction_id()
 			&& ! OrderUtil::custom_orders_table_usage_is_enabled()
 		) {
 			sleep( self::ORDER_SAVE_WAIT );
@@ -379,9 +380,9 @@ class Payjp_Webhook_Handler {
 
 		if ( $order->is_paid() ) {
 			/* translators: 1: WooCommerce order status the order already had (e.g. "processing"), 2: PAY.JP Payment Flow ID. */
-			$note    = __( 'PAY.JP: A PAY.JP payment for this order succeeded, but the order was already marked as paid without it (%1$s). The payment is NOT reflected on this order and was not refunded. Check how this order was paid. If the customer paid twice, refund one of the payments. This payment can be refunded on the PAY.JP dashboard. (Payment Flow ID: %2$s)', 'payjp-for-wc' );
+			$note    = __( 'PAY.JP: A PAY.JP payment for this order succeeded, but the order was already marked as paid without it (%1$s). The payment is NOT reflected on this order and was not refunded automatically. Check how this order was paid. If the customer paid twice, refund one of the payments. This payment can be refunded on the PAY.JP dashboard. (Payment Flow ID: %2$s)', 'payjp-for-wc' );
 			$subject = __( 'PAY.JP payment succeeded for an order already marked as paid — action required', 'payjp-for-wc' );
-			$message = __( 'The order was already marked as paid without this payment. The payment is not reflected on the order and was not refunded. Check how the order was paid. If the customer paid twice, refund one of the payments. This payment can be refunded on the PAY.JP dashboard.', 'payjp-for-wc' );
+			$message = __( 'The order was already marked as paid without this payment. The payment is not reflected on the order and was not refunded automatically. Check how the order was paid. If the customer paid twice, refund one of the payments. This payment can be refunded on the PAY.JP dashboard.', 'payjp-for-wc' );
 		} else {
 			/* translators: 1: WooCommerce order status the order already had (e.g. "cancelled"), 2: PAY.JP Payment Flow ID. */
 			$note    = __( 'PAY.JP: Payment was confirmed for this order after it was already %1$s. The payment is captured on PAY.JP but is NOT reflected on this order. Review the PAY.JP dashboard and either refund the payment or handle the order manually. (Payment Flow ID: %2$s)', 'payjp-for-wc' );

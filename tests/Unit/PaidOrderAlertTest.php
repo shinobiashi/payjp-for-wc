@@ -131,7 +131,20 @@ class PaidOrderAlertTest extends TestCase {
 		$this->assertStringNotContainsString( 'closed order', $this->mails[0][0] );
 		$this->assertStringContainsString( 'Order: #100', $this->mails[0][1] );
 		$this->assertStringContainsString( 'Amount: ¥1,000', $this->mails[0][1] );
-		$this->assertStringContainsString( 'was not refunded', $this->mails[0][1] );
+		$this->assertStringContainsString( 'was not refunded automatically', $this->mails[0][1] );
+	}
+
+	/**
+	 * The report shows the order as it is stored now.
+	 */
+	#[Test]
+	public function report_has_the_status_read_last(): void {
+		$this->reads = [ [ 'processing', '' ], [ 'completed', '' ] ];
+
+		$this->assertSame( 200, $this->deliver() );
+
+		$this->assertStringContainsString( '(completed)', $this->notes[0] );
+		$this->assertStringContainsString( 'Current order status: completed', $this->mails[0][1] );
 	}
 
 	/**
@@ -209,11 +222,13 @@ class PaidOrderAlertTest extends TestCase {
 		return [
 			'stored by the second read'                 => [ true, [ [ 'processing', '' ], [ 'processing', self::FLOW ] ] ],
 			'posts storage, stored only after the wait' => [ false, [ [ 'processing', '' ], [ 'processing', '' ], [ 'processing', self::FLOW ] ] ],
+			'posts storage, reopened order'             => [ false, [ [ 'processing', 'pfw_0' ], [ 'processing', 'pfw_0' ], [ 'processing', self::FLOW ] ] ],
 		];
 	}
 
 	/**
-	 * Only posts storage needs the wait, and only while there is no transaction ID.
+	 * Only posts storage needs the wait. An order that was paid before and reopened
+	 * keeps its earlier transaction ID until the save is finished.
 	 *
 	 * @param bool   $hpos           Whether HPOS is in use.
 	 * @param string $transaction_id Transaction ID of the order.
@@ -221,7 +236,7 @@ class PaidOrderAlertTest extends TestCase {
 	 */
 	#[Test]
 	#[TestWith( [ false, '', true ] )]
-	#[TestWith( [ false, 'other_1', false ] )]
+	#[TestWith( [ false, 'other_1', true ] )]
 	#[TestWith( [ true, '', false ] )]
 	public function handler_waits_only_for_a_save_that_can_be_in_progress( bool $hpos, string $transaction_id, bool $waits ): void {
 		OrderUtil::$hpos = $hpos;

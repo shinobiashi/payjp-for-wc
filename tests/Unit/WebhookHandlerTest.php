@@ -186,7 +186,7 @@ class WebhookHandlerTest extends TestCase {
 	 */
 	private function unpaid_order_in( string $status ) {
 		$order = Mockery::mock( WC_Order::class );
-		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
+		$order->shouldReceive( 'is_paid' )->andReturn( false );
 		$order->shouldReceive( 'has_status' )->atLeast()->once()->andReturnUsing(
 			static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true )
 		);
@@ -335,7 +335,7 @@ class WebhookHandlerTest extends TestCase {
 	}
 
 	#[Test]
-	public function payment_flow_succeeded_skips_already_paid_order(): void {
+	public function payment_flow_succeeded_skips_order_already_paid_with_this_flow(): void {
 		$this->expectNotToPerformAssertions();
 
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
@@ -343,7 +343,9 @@ class WebhookHandlerTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( true );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( 'pflw_paid' );
 		$order->shouldNotReceive( 'payment_complete' );
+		$order->shouldNotReceive( 'add_order_note' );
 		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
 
 		$payload = [
@@ -391,7 +393,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
-		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
+		$order->shouldReceive( 'is_paid' )->andReturn( false );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( false );
 		$order->shouldNotReceive( 'payment_complete' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed_pflw_late' )->andReturn( '' );

@@ -11,6 +11,7 @@
 defined( 'ABSPATH' ) || exit;
 
 use ArtisanWorkshop\WCLogger\v1_0_0\JP4WC_Logger;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 
 if ( class_exists( 'Payjp_Webhook_Handler' ) ) {
 	return;
@@ -43,6 +44,13 @@ class Payjp_Webhook_Handler {
 	 * @var string
 	 */
 	const REST_ROUTE = '/webhook';
+
+	/**
+	 * Seconds to wait for another request to finish saving an order in posts storage.
+	 *
+	 * @var int
+	 */
+	const ORDER_SAVE_WAIT = 2;
 
 	/**
 	 * Test seam: when set, used instead of constructing Payjp_API directly.
@@ -195,7 +203,7 @@ class Payjp_Webhook_Handler {
 		}
 
 		if ( $order->is_paid() ) {
-			return true;
+			return self::check_payment_of_paid_order( $order, $flow_id, $flow );
 		}
 
 		// Only orders still awaiting payment may be advanced by this webhook.
@@ -237,6 +245,53 @@ class Payjp_Webhook_Handler {
 				'source'  => 'webhook',
 			)
 		);
+		return true;
+	}
+
+	/**
+	 * Alert the store administrator when a payment succeeded for an order that was
+	 * paid without it (#94).
+	 *
+	 * The store or an integration can change the payment method of an order and mark
+	 * it as paid while the customer still finishes the PAY.JP payment. The payment is
+	 * not refunded: which of the two to keep is for the store to decide.
+	 *
+	 * The transaction ID tells whether the flow paid the order. A paid date is not
+	 * asked for, as is_completed_by_flow() does: an authorized order for downloads
+	 * only has none.
+	 *
+	 * @param WC_Order             $order   Paid order the webhook targets.
+	 * @param string               $flow_id Payment Flow ID.
+	 * @param array<string, mixed> $flow    Payment Flow object from the webhook payload.
+	 * @return bool False when PAY.JP should deliver the event again, because the order
+	 *              could not be read or is no longer paid.
+	 */
+	private static function check_payment_of_paid_order( WC_Order $order, string $flow_id, array $flow ): bool {
+		if ( $flow_id === (string) $order->get_transaction_id() ) {
+			return true;
+		}
+
+		// The return URL often completes the order at the same moment. Posts storage
+		// writes the status first and the transaction ID after the save_post hooks, so
+		// the order can look paid without a transaction. HPOS writes both at once.
+		$stored = Payjp_Settings::reload_order( $order );
+		if ( null !== $stored
+			&& '' === (string) $stored->get_transaction_id()
+			&& ! OrderUtil::custom_orders_table_usage_is_enabled()
+		) {
+			sleep( self::ORDER_SAVE_WAIT );
+			$stored = Payjp_Settings::reload_order( $stored );
+		}
+
+		if ( null === $stored || ! $stored->is_paid() ) {
+			self::logger()->log_error( 'succeeded webhook: the paid order could not be read again, or is no longer paid (flow_id=' . $flow_id . ')', $order->get_id(), null );
+			return false;
+		}
+
+		if ( $flow_id !== (string) $stored->get_transaction_id() ) {
+			self::alert_succeeded_after_final( $stored, $flow_id, $flow );
+		}
+
 		return true;
 	}
 
@@ -292,9 +347,10 @@ class Payjp_Webhook_Handler {
 
 	/**
 	 * Alert the store administrator that a 'succeeded' webhook arrived for an
-	 * order that is no longer payable (e.g. cancelled). The Payment Flow is
-	 * captured on PAY.JP but the order was never marked paid, so the two
-	 * systems disagree and a human must reconcile them (see Issue #23).
+	 * order that is no longer payable (e.g. cancelled), or that was paid without
+	 * this flow (#94). The Payment Flow is captured on PAY.JP but not applied to
+	 * the order, so the two systems disagree and a human must reconcile them
+	 * (see Issue #23).
 	 *
 	 * @param WC_Order             $order   Order the webhook targets.
 	 * @param string               $flow_id Payment Flow ID.
@@ -321,14 +377,19 @@ class Payjp_Webhook_Handler {
 		$order->update_meta_data( '_payjp_alerted_late_succeeded_' . $flow_id, '1' );
 		$order->save();
 
-		$order->add_order_note(
-			sprintf(
-				/* translators: 1: WooCommerce order status the order already had (e.g. "cancelled"), 2: PAY.JP Payment Flow ID. */
-				__( 'PAY.JP: Payment was confirmed for this order after it was already %1$s. The payment is captured on PAY.JP but is NOT reflected on this order. Review the PAY.JP dashboard and either refund the payment or handle the order manually. (Payment Flow ID: %2$s)', 'payjp-for-wc' ),
-				esc_html( $order->get_status() ),
-				esc_html( $flow_id )
-			)
-		);
+		if ( $order->is_paid() ) {
+			/* translators: 1: WooCommerce order status the order already had (e.g. "processing"), 2: PAY.JP Payment Flow ID. */
+			$note    = __( 'PAY.JP: A PAY.JP payment for this order succeeded, but the order was already marked as paid without it (%1$s). The payment is NOT reflected on this order and was not refunded. Check how this order was paid. If the customer paid twice, refund one of the payments. This payment can be refunded on the PAY.JP dashboard. (Payment Flow ID: %2$s)', 'payjp-for-wc' );
+			$subject = __( 'PAY.JP payment succeeded for an order already marked as paid — action required', 'payjp-for-wc' );
+			$message = __( 'The order was already marked as paid without this payment. The payment is not reflected on the order and was not refunded. Check how the order was paid. If the customer paid twice, refund one of the payments. This payment can be refunded on the PAY.JP dashboard.', 'payjp-for-wc' );
+		} else {
+			/* translators: 1: WooCommerce order status the order already had (e.g. "cancelled"), 2: PAY.JP Payment Flow ID. */
+			$note    = __( 'PAY.JP: Payment was confirmed for this order after it was already %1$s. The payment is captured on PAY.JP but is NOT reflected on this order. Review the PAY.JP dashboard and either refund the payment or handle the order manually. (Payment Flow ID: %2$s)', 'payjp-for-wc' );
+			$subject = __( 'PAY.JP payment confirmed for a closed order — action required', 'payjp-for-wc' );
+			$message = __( 'Review the payment on the PAY.JP dashboard and either refund it or handle the order manually.', 'payjp-for-wc' );
+		}
+
+		$order->add_order_note( sprintf( $note, esc_html( $order->get_status() ), esc_html( $flow_id ) ) );
 
 		$lines = array(
 			sprintf(
@@ -354,15 +415,11 @@ class Payjp_Webhook_Handler {
 				number_format( (int) $flow['amount'] )
 			);
 		}
-		$lines[] = __( 'Review the payment on the PAY.JP dashboard and either refund it or handle the order manually.', 'payjp-for-wc' );
+		$lines[] = $message;
 
-		Payjp_Admin_Notifier::send_alert(
-			$order,
-			__( 'PAY.JP payment confirmed for a closed order — action required', 'payjp-for-wc' ),
-			$lines
-		);
+		Payjp_Admin_Notifier::send_alert( $order, $subject, $lines );
 
-		self::logger()->log_error( 'late succeeded webhook for closed order (flow_id=' . $flow_id . ')', $order->get_id(), null );
+		self::logger()->log_error( 'late succeeded webhook, order status "' . $order->get_status() . '" (flow_id=' . $flow_id . ')', $order->get_id(), null );
 	}
 
 	/**

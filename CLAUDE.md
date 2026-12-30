@@ -138,7 +138,7 @@ npm run lint:css     # CSS lint
    フロー ID を書き換える・消す経路では、その前に `Payjp_Replaced_Flow::record()`、保存の後に `cancel()` を呼ぶ。前のフローは後からでも
    支払われるので、取り消し、成功したら返金する。WCS は注文のメタを定期購入と更新注文へ写すので、1.0.5 までに
    作られた更新注文のフロー ID は親注文の決済のことがある。注文ごとの決済のメタを足したら `leave_out_of_copies()` にも足す（#78）。
-   注文のフロー ID で課金・確定・返金・取り消しをする経路は、メタを直接読まず `Payjp_Replaced_Flow::get_own_flow_id()` を使う（写しなら空。#104）
+   注文のフロー ID で課金・確定・返金・取り消しをする経路は、メタを直接読まず `Payjp_Replaced_Flow::get_own_flow_id()` を使う（写しなら空。#104）。フロー ID や取引 ID で注文を探すときも、写しを飛ばす（1 件だけ引くと、新しい更新注文が親注文を隠す）
 5. **`payment_complete()` のステータス許可リストガード**: WC コアは `cancelled` からの
    payment_complete を許すため、呼ぶ前に必ず `Payjp_Settings::is_payable_status( $order )` で守る（#22）。
    ストアが足した状態は WC の 2 つの支払いフィルターの**両方**に入るときだけ受け付け（#58）、二度目の確定と更新の課金は

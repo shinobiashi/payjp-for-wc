@@ -78,6 +78,8 @@ WCS の入口から `wp eval-file` で動かす（#41・#47）。
 - 非 JPY の分岐は、既存の定期購入の通貨を一時的に USD にして作る（新規の定期購入はゲートウェイが隠れるので作れない）。
   終わったら通貨・状態・リトライ設定を戻し、残ったリトライの予約を取り消す
 - スクリプトはプラグインのディレクトリ（コンテナの `wp-content/plugins/payjp-for-wc/`）に置くと `wp eval-file` から読める。終わったら消す
+  - 置かずに `docker exec -i <cli-container-name> wp eval-file - < <スクリプト>` で標準入力から流してもよい（リポジトリに残らない）
+  - 一番外側の変数はグローバルにならない。関数の中から使う値は `$GLOBALS['…']` に入れる（#104 の検証で、注文を作った後に止まってデータが残った）
 - 確かめた後のデータを `START TRANSACTION` … `ROLLBACK` で戻さない。WCS は更新注文を作るとき（`wcs_create_order_from_subscription()` の
   `WCS_SQL_Transaction`）に自分で `START TRANSACTION` を出し、MySQL はそこで外側のトランザクションをコミットするので、ロールバックが効かない
   （#58 で、ユーザーの `_payjp_customer_id`・定期購入の `_payjp_payment_method_id`・更新注文が残った）。変わる値を先に控えて、終わったら戻す

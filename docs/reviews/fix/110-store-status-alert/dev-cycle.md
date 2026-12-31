@@ -3,10 +3,10 @@
 - 記録: docs/reviews/fix/110-store-status-alert/
 - タスク: #110 ストアが足した状態にある支払い済みの注文が「反映されていない」と通知される問題（1.0.6）。`auto-commit`
 - 開始: 2026-12-31
-- PR: 未作成
-- 現在のステップ: 2（実装）
-- Copilot: 依頼 0 回
-- Codex: 依頼 0 回
+- PR: #111 https://github.com/shinobiashi/payjp-for-wc/pull/111
+- 現在のステップ: 6（G2 の Copilot の待ち）
+- Copilot: 依頼 2 回 / 未収束（G1 の 1 件は保留）
+- Codex: 依頼 1 回 / 収束（G1 で新規指摘なし）
 
 ## 計画の要点（2026-12-31 承認）
 - 成功の Webhook は、支払い待ちでない注文のうち `cancelled`・`refunded`・`trash`・`checkout-draft` 以外で、通知の前に取引 ID がこのフローかを直接比べる。このフローなら何もしない
@@ -22,3 +22,5 @@
 | 2026-12-31 17:31 | 2 | 修正後に同じ 16 場面を流し、変わったのは狙った 7 場面だけ（両方の保存方式で同じ）。`shipped` への確定の途中（保存を 0.8 秒止める）に Webhook が重なっても誤通知なし。PHPUnit 742 件・PHPCS・PHPStan green。判定を 12 か所で 1 つずつ壊すと、すべてテストが落ちる |
 | 2026-12-31 17:37 | 3 | review-loop R1: この差分が作った Critical / High なし。Medium 1 件（テスト不足）と Low 3 件を修正。前からの問題 3 件（High 1・Medium 2。うち 2 件は wp-env で再現）を backlog へ。PHPUnit 745 件・PHPCS・PHPStan green、判定を 13 か所で壊してすべて検出 |
 | 2026-12-31 17:38 | 3 | review-loop R2: APPROVE（R1 の指摘はすべて解消、新規は文書の Low 1 件で補足） |
+| 2026-12-31 17:39 | 4 | push して PR #111 を作成（T=2026-12-31T08:39:04Z）。CI の後に Codex と Copilot へ同時に依頼 |
+| 2026-12-31 17:48 | 7 | G1: Codex は指摘なしで収束。Copilot はスレッドなし、本文で 1 件（PAY.JP のテストモードの実際の通信が未確認）。PR 本文に書いた制限と同じなので保留。コードの修正なし |

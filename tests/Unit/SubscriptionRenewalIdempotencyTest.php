@@ -771,6 +771,61 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 	}
 
 	/**
+	 * The same for a renewal that was not paid before, in a store that moves paid orders
+	 * to a status both payment filters list: the order is not completed a second time.
+	 */
+	#[Test]
+	public function charge_being_completed_into_a_payable_status_is_waited_for(): void {
+		$waits = $this->arrange_overlap( 'partial-payment', [ '', 'pflw_r' ] );
+
+		$this->assertSame( [ Payjp_Settings::ORDER_SAVE_WAIT ], $waits );
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( 'completed it with the same charge', $this->notes[0] );
+		$this->assertSame( [], $this->events );
+	}
+
+	/**
+	 * The other call stopped before it completed the order, which still awaits payment
+	 * in such a status: this call completes it.
+	 */
+	#[Test]
+	public function charge_of_an_order_still_awaiting_payment_completes_it(): void {
+		$this->arrange_overlap( 'partial-payment', [ '' ] );
+
+		$this->assertSame( [ '/payment_flows' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+		$this->assertContains( 'payment_complete:pflw_r', $this->events );
+		$this->assertSame( [], $this->mails );
+	}
+
+	/**
+	 * The same for an order that is still pending: there is nothing to wait for.
+	 */
+	#[Test]
+	public function charge_of_a_pending_order_with_the_flow_completes_it_without_a_wait(): void {
+		$waits = $this->arrange_overlap( 'pending', [ '' ] );
+
+		$this->assertSame( [], $waits );
+		$this->assertContains( 'payment_complete:pflw_r', $this->events );
+	}
+
+	/**
+	 * A renewal that was paid before and reopened keeps that transaction and its paid
+	 * date. Closed during the charge, it does not take the charge.
+	 *
+	 * @param string $status Status of the order read again.
+	 */
+	#[Test]
+	#[TestWith( [ 'cancelled' ] )]
+	#[TestWith( [ 'refunded' ] )]
+	public function charge_of_a_reopened_order_closed_meanwhile_is_refunded( string $status ): void {
+		$waits = $this->arrange_overlap( $status, [ 'pflw_old' ] );
+
+		$this->assertSame( [ '/payment_flows', '/payment_refunds' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+		$this->assertSame( [], $waits );
+		$this->assertSame( [], $this->mails );
+	}
+
+	/**
 	 * The order was cancelled during the wait, and has no payment.
 	 */
 	#[Test]

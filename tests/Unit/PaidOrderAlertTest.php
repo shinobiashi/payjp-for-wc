@@ -1,7 +1,7 @@
 <?php
 /**
- * Unit tests for issue #94: payment_flow.succeeded for an order that was already
- * paid without that flow.
+ * Unit tests for issues #94 and #110: a webhook for an order that is past awaiting
+ * payment, because it is paid or in a status the store added ("shipped" here).
  *
  * The order is found by the flow ID it still has, for example after the store changed
  * its payment method and marked it as paid. The store is told once per flow; nothing
@@ -65,6 +65,20 @@ class PaidOrderAlertTest extends TestCase {
 	 * @var list<array{0: string, 1: string}>
 	 */
 	private array $mails = [];
+
+	/**
+	 * Statuses the order was moved to.
+	 *
+	 * @var string[]
+	 */
+	private array $moved = [];
+
+	/**
+	 * Statuses that is_paid() counts.
+	 *
+	 * @var string[]
+	 */
+	private array $paid_statuses = [ 'processing', 'completed' ];
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -169,6 +183,7 @@ class PaidOrderAlertTest extends TestCase {
 	#[Test]
 	#[TestWith( [ 'processing' ] )]
 	#[TestWith( [ 'completed' ] )]
+	#[TestWith( [ 'shipped' ] )]
 	public function payment_that_the_order_was_paid_with_is_not_reported( string $status ): void {
 		$this->reads = [ [ $status, self::FLOW ] ];
 
@@ -223,6 +238,9 @@ class PaidOrderAlertTest extends TestCase {
 			'stored by the second read'                 => [ true, [ [ 'processing', '' ], [ 'processing', self::FLOW ] ] ],
 			'posts storage, stored only after the wait' => [ false, [ [ 'processing', '' ], [ 'processing', '' ], [ 'processing', self::FLOW ] ] ],
 			'posts storage, reopened order'             => [ false, [ [ 'processing', 'pfw_0' ], [ 'processing', 'pfw_0' ], [ 'processing', self::FLOW ] ] ],
+			'store status, stored by the second read'   => [ true, [ [ 'shipped', '' ], [ 'shipped', self::FLOW ] ] ],
+			'store status, posts storage'               => [ false, [ [ 'shipped', '' ], [ 'shipped', '' ], [ 'shipped', self::FLOW ] ] ],
+			'moved to the store status meanwhile'       => [ true, [ [ 'processing', '' ], [ 'shipped', self::FLOW ] ] ],
 		];
 	}
 
@@ -289,7 +307,121 @@ class PaidOrderAlertTest extends TestCase {
 			'cannot be read'      => [ null ],
 			'set back to pending' => [ [ 'pending', '' ] ],
 			'cancelled'           => [ [ 'cancelled', '' ] ],
+			// Paid with this flow and then cancelled: the next delivery reports it.
+			'paid and cancelled'  => [ [ 'cancelled', self::FLOW ] ],
 		];
+	}
+
+	#[Test]
+	#[DataProvider( 'changed_orders' )]
+	public function event_is_asked_for_again_when_an_order_in_a_store_status_changed_meanwhile( ?array $second ): void {
+		$this->reads = [ [ 'shipped', '' ], $second ];
+
+		$this->assertSame( 503, $this->deliver() );
+
+		$this->assert_silent();
+	}
+
+	/**
+	 * The store lists its status as a paid one.
+	 */
+	#[Test]
+	public function store_status_counted_as_paid_is_not_reported(): void {
+		$this->paid_statuses[] = 'shipped';
+		$this->reads           = [ [ 'shipped', self::FLOW ] ];
+
+		$this->assertSame( 200, $this->deliver() );
+
+		$this->assert_silent();
+	}
+
+	/**
+	 * Nothing shows that the flow paid the order, so it is reported as before #110.
+	 */
+	#[Test]
+	#[TestWith( [ '' ] )]
+	#[TestWith( [ 'other_1' ] )]
+	public function payment_of_an_order_in_a_store_status_without_it_is_reported( string $transaction_id ): void {
+		$this->reads = [ [ 'shipped', $transaction_id ] ];
+
+		$this->assertSame( 200, $this->deliver() );
+
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( 'after it was already shipped', $this->notes[0] );
+		$this->assertCount( 1, $this->mails );
+	}
+
+	/**
+	 * An order that was paid with the flow and closed later is still reported (#22, #23).
+	 */
+	#[Test]
+	#[TestWith( [ 'cancelled' ] )]
+	#[TestWith( [ 'refunded' ] )]
+	#[TestWith( [ 'trash' ] )]
+	#[TestWith( [ 'checkout-draft' ] )]
+	public function payment_of_a_closed_order_paid_with_it_is_reported( string $status ): void {
+		$this->reads = [ [ $status, self::FLOW ] ];
+
+		$this->assertSame( 200, $this->deliver() );
+
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( 'after it was already ' . $status, $this->notes[0] );
+		$this->assertCount( 1, $this->mails );
+	}
+
+	/**
+	 * The authorization that moved the order is delivered again (#110).
+	 */
+	#[Test]
+	#[TestWith( [ 'processing' ] )]
+	#[TestWith( [ 'shipped' ] )]
+	public function authorization_that_the_order_has_is_not_reported( string $status ): void {
+		$this->reads = [ [ $status, self::FLOW ] ];
+
+		$this->assertSame( 200, $this->deliver( 'payment_flow.amount_capturable_updated', 'requires_capture' ) );
+
+		$this->assert_silent();
+	}
+
+	#[Test]
+	#[TestWith( [ 'shipped', '' ] )]
+	#[TestWith( [ 'shipped', 'other_1' ] )]
+	#[TestWith( [ 'refunded', self::FLOW ] )]
+	public function other_authorization_is_reported( string $status, string $transaction_id ): void {
+		$this->reads = [ [ $status, $transaction_id ] ];
+
+		$this->assertSame( 200, $this->deliver( 'payment_flow.amount_capturable_updated', 'requires_capture' ) );
+
+		$this->assertCount( 1, $this->notes );
+		$this->assertCount( 1, $this->mails );
+	}
+
+	/**
+	 * The first attempt failed, a retry on the same flow paid the order, and the
+	 * failure is delivered last (#30, #110).
+	 */
+	#[Test]
+	#[TestWith( [ 'processing' ] )]
+	#[TestWith( [ 'shipped' ] )]
+	public function late_failure_does_not_move_an_order_paid_with_the_flow( string $status ): void {
+		$this->reads = [ [ $status, self::FLOW ] ];
+
+		$this->assertSame( 200, $this->deliver( 'payment_flow.payment_failed', 'requires_payment_method' ) );
+
+		$this->assert_silent();
+	}
+
+	#[Test]
+	#[TestWith( [ 'pending', '' ] )]
+	#[TestWith( [ 'on-hold', self::FLOW ] )]
+	#[TestWith( [ 'quote-accepted', '' ] )]
+	public function failure_moves_an_order_the_flow_did_not_pay( string $status, string $transaction_id ): void {
+		Functions\when( 'as_unschedule_action' )->justReturn( 0 );
+		$this->reads = [ [ $status, $transaction_id ] ];
+
+		$this->assertSame( 200, $this->deliver( 'payment_flow.payment_failed', 'requires_payment_method' ) );
+
+		$this->assertSame( [ 'failed' ], $this->moved );
 	}
 
 	/**
@@ -298,20 +430,24 @@ class PaidOrderAlertTest extends TestCase {
 	private function assert_silent(): void {
 		$this->assertSame( [], $this->notes );
 		$this->assertSame( [], $this->mails );
+		$this->assertSame( [], $this->moved );
 		$this->assertArrayNotHasKey( '_payjp_alerted_late_succeeded_' . self::FLOW, $this->meta );
+		$this->assertArrayNotHasKey( '_payjp_alerted_late_capturable_' . self::FLOW, $this->meta );
 	}
 
 	/**
-	 * Deliver payment_flow.succeeded.
+	 * Deliver an event for the flow.
 	 *
+	 * @param string $type   Event type.
+	 * @param string $status Flow status in the event.
 	 * @return int HTTP status of the answer.
 	 */
-	private function deliver(): int {
+	private function deliver( string $type = 'payment_flow.succeeded', string $status = 'succeeded' ): int {
 		$payload = [
-			'type' => 'payment_flow.succeeded',
+			'type' => $type,
 			'data' => [
 				'id'       => self::FLOW,
-				'status'   => 'succeeded',
+				'status'   => $status,
 				'amount'   => 1000,
 				'livemode' => false,
 			],
@@ -329,8 +465,8 @@ class PaidOrderAlertTest extends TestCase {
 	}
 
 	/**
-	 * Read the order. It must keep its status, payment method and transaction ID, so
-	 * the mock has none of their setters.
+	 * Read the order. It must keep its payment method and transaction ID, so the mock
+	 * has none of their setters. Status changes are recorded.
 	 *
 	 * @return (WC_Order&\Mockery\MockInterface)|null
 	 */
@@ -355,8 +491,14 @@ class PaidOrderAlertTest extends TestCase {
 		$order->shouldReceive( 'get_status' )->andReturn( $status );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( $transaction_id );
 		$order->shouldReceive( 'has_status' )->andReturnUsing( static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true ) );
-		$order->shouldReceive( 'is_paid' )->andReturn( in_array( $status, [ 'processing', 'completed' ], true ) );
-		$order->shouldReceive( 'read_meta_data', 'save' );
+		$order->shouldReceive( 'is_paid' )->andReturn( in_array( $status, $this->paid_statuses, true ) );
+		$order->shouldReceive( 'update_status' )->andReturnUsing(
+			function ( string $new_status ): bool {
+				$this->moved[] = $new_status;
+				return true;
+			}
+		);
+		$order->shouldReceive( 'read_meta_data', 'save', 'delete_meta_data' );
 		$order->shouldReceive( 'get_meta' )->andReturnUsing( fn( string $key ): string => $this->meta[ $key ] ?? '' );
 		$order->shouldReceive( 'get_meta_data' )->andReturnUsing(
 			fn(): array => array_map(

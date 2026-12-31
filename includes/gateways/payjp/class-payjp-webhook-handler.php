@@ -53,6 +53,15 @@ class Payjp_Webhook_Handler {
 	const ORDER_SAVE_WAIT = 2;
 
 	/**
+	 * Statuses of an order that is closed, or was never placed, without the wc-
+	 * prefix. A payment on such an order is reported even when the order was paid
+	 * with it before (#22, #23).
+	 *
+	 * @var string[]
+	 */
+	private const CLOSED_STATUSES = array( 'cancelled', 'refunded', 'checkout-draft', 'trash' );
+
+	/**
 	 * Test seam: when set, used instead of constructing Payjp_API directly.
 	 *
 	 * @var callable(string):Payjp_API|null
@@ -202,8 +211,8 @@ class Payjp_Webhook_Handler {
 			return self::settle_replaced_flow( $flow_id, 'succeeded', $flow );
 		}
 
-		if ( $order->is_paid() ) {
-			return self::check_payment_of_paid_order( $order, $flow_id, $flow );
+		if ( self::is_past_payment( $order ) ) {
+			return self::check_payment_of_order_past_payment( $order, $flow_id, $flow );
 		}
 
 		// Only orders still awaiting payment may be advanced by this webhook.
@@ -249,8 +258,37 @@ class Payjp_Webhook_Handler {
 	}
 
 	/**
+	 * Whether the order is past awaiting payment and not closed: it is paid, or it is
+	 * in a status the store added that a payment does not complete, such as "shipped"
+	 * (#110). is_paid() does not count such a status unless the store lists it.
+	 *
+	 * It does not tell whether, or how, the order was paid.
+	 *
+	 * @param WC_Order $order Order the webhook targets.
+	 */
+	private static function is_past_payment( WC_Order $order ): bool {
+		return $order->is_paid()
+			|| ( ! $order->has_status( self::CLOSED_STATUSES ) && ! Payjp_Settings::is_payable_status( $order ) );
+	}
+
+	/**
+	 * Whether this flow paid or authorized the order, and the order is neither closed
+	 * nor back to awaiting payment.
+	 *
+	 * An event that reports an earlier state of the flow must not change such an
+	 * order. As in check_payment_of_order_past_payment(), no paid date is asked for.
+	 *
+	 * @param WC_Order $order   Order the webhook targets.
+	 * @param string   $flow_id Payment Flow ID.
+	 */
+	private static function is_advanced_by_flow( WC_Order $order, string $flow_id ): bool {
+		return $flow_id === (string) $order->get_transaction_id()
+			&& ! $order->has_status( array_merge( Payjp_Settings::ALWAYS_PAYABLE_STATUSES, self::CLOSED_STATUSES ) );
+	}
+
+	/**
 	 * Alert the store administrator when a payment succeeded for an order that was
-	 * paid without it (#94).
+	 * paid without it (#94), or that the store moved on without it (#110).
 	 *
 	 * The store or an integration can change the payment method of an order and mark
 	 * it as paid while the customer still finishes the PAY.JP payment. The payment is
@@ -260,13 +298,13 @@ class Payjp_Webhook_Handler {
 	 * asked for, as is_completed_by_flow() does: an authorized order for downloads
 	 * only has none.
 	 *
-	 * @param WC_Order             $order   Paid order the webhook targets.
+	 * @param WC_Order             $order   Order the webhook targets (see is_past_payment()).
 	 * @param string               $flow_id Payment Flow ID.
 	 * @param array<string, mixed> $flow    Payment Flow object from the webhook payload.
 	 * @return bool False when PAY.JP should deliver the event again, because the order
-	 *              could not be read or is no longer paid.
+	 *              could not be read or is no longer past payment.
 	 */
-	private static function check_payment_of_paid_order( WC_Order $order, string $flow_id, array $flow ): bool {
+	private static function check_payment_of_order_past_payment( WC_Order $order, string $flow_id, array $flow ): bool {
 		if ( $flow_id === (string) $order->get_transaction_id() ) {
 			return true;
 		}
@@ -284,8 +322,8 @@ class Payjp_Webhook_Handler {
 			$stored = Payjp_Settings::reload_order( $stored );
 		}
 
-		if ( null === $stored || ! $stored->is_paid() ) {
-			self::logger()->log_error( 'succeeded webhook: the paid order could not be read again, or is no longer paid (flow_id=' . $flow_id . ')', $order->get_id(), null );
+		if ( null === $stored || ! self::is_past_payment( $stored ) ) {
+			self::logger()->log_error( 'succeeded webhook: the order could not be read again, or was closed or reopened meanwhile (flow_id=' . $flow_id . ')', $order->get_id(), null );
 			return false;
 		}
 
@@ -348,10 +386,10 @@ class Payjp_Webhook_Handler {
 
 	/**
 	 * Alert the store administrator that a 'succeeded' webhook arrived for an
-	 * order that is no longer payable (e.g. cancelled), or that was paid without
-	 * this flow (#94). The Payment Flow is captured on PAY.JP but not applied to
-	 * the order, so the two systems disagree and a human must reconcile them
-	 * (see Issue #23).
+	 * order that is no longer payable (e.g. cancelled), or that was paid or moved
+	 * on without this flow (#94, #110). The Payment Flow is captured on PAY.JP but
+	 * not applied to the order, so the two systems disagree and a human must
+	 * reconcile them (see Issue #23).
 	 *
 	 * @param WC_Order             $order   Order the webhook targets.
 	 * @param string               $flow_id Payment Flow ID.
@@ -572,9 +610,10 @@ class Payjp_Webhook_Handler {
 	 * @param array<string, mixed> $flow    Payment Flow object from the webhook payload.
 	 */
 	private static function alert_capturable_after_final( WC_Order $order, string $flow_id, array $flow ): void {
-		// Not an anomaly: a retried delivery of the same event for an order that
-		// this webhook already advanced to processing/completed successfully.
-		if ( $flow_id === $order->get_transaction_id() && $order->has_status( array( 'processing', 'completed' ) ) ) {
+		// Not an anomaly: a retried delivery of the same event for an order that this
+		// authorization already advanced. The store can have moved it on to a status of
+		// its own since (#110).
+		if ( self::is_advanced_by_flow( $order, $flow_id ) ) {
 			return;
 		}
 
@@ -815,9 +854,12 @@ class Payjp_Webhook_Handler {
 		// Guard against a late (or out-of-order) payment_failed reverting a paid
 		// order to failed. When the first attempt fails and a retry on the same
 		// flow succeeds, PAY.JP redelivers undelivered webhooks, so the stale
-		// failure event can arrive after the success was processed. Mirrors the
-		// is_paid() guard in handle_payment_succeeded().
-		if ( $order->is_paid() || $order->has_status( array( 'failed', 'cancelled' ) ) ) {
+		// failure event can arrive after the success was processed. The order can be
+		// in a status the store added by then, which is_paid() does not count (#110).
+		if ( $order->is_paid()
+			|| $order->has_status( array( 'failed', 'cancelled' ) )
+			|| self::is_advanced_by_flow( $order, $flow_id )
+		) {
 			return;
 		}
 

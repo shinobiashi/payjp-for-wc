@@ -10,6 +10,7 @@
 
 namespace Payjp\Tests\Unit;
 
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use Brain\Monkey;
 use Brain\Monkey\Functions;
 use Mockery;
@@ -63,6 +64,7 @@ class WebhookHandlerTest extends TestCase {
 
 	protected function tearDown(): void {
 		Payjp_Webhook_Handler::set_api_factory( null );
+		OrderUtil::reset();
 		Monkey\tearDown();
 		Mockery::close();
 		parent::tearDown();
@@ -138,7 +140,7 @@ class WebhookHandlerTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		payjp_tests_without_refunds( $order );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
-		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( true );
+		$this->answer_has_status( $order, 'pending' );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'payment_complete' )->once()->with( 'pflw_abc123' );
 		$order->shouldReceive( 'add_order_note' )->once();
@@ -187,10 +189,20 @@ class WebhookHandlerTest extends TestCase {
 	private function unpaid_order_in( string $status ) {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'is_paid' )->andReturn( false );
+		$this->answer_has_status( $order, $status );
+		return $order;
+	}
+
+	/**
+	 * Make has_status() answer as the real WC_Order does.
+	 *
+	 * @param Mockery\MockInterface&WC_Order $order  Order mock.
+	 * @param string                         $status Order status without the wc- prefix.
+	 */
+	private function answer_has_status( $order, string $status ): void {
 		$order->shouldReceive( 'has_status' )->atLeast()->once()->andReturnUsing(
 			static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true )
 		);
-		return $order;
 	}
 
 	#[Test]
@@ -287,6 +299,18 @@ class WebhookHandlerTest extends TestCase {
 		$this->add_payable_status( 'quote-accepted', false );
 
 		$order = $this->unpaid_order_in( 'quote-accepted' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
+		$order->shouldReceive( 'read_meta_data' );
+		$order->shouldReceive( 'get_data_store' )->andReturn(
+			new class() {
+				public function get_current_class_name(): string {
+					return static::class;
+				}
+			}
+		);
+		OrderUtil::$hpos = true;
+		Functions\when( 'clean_post_cache' )->justReturn( null );
+		Functions\when( 'wc_get_order' )->justReturn( $order );
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldNotReceive( 'payment_complete' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed_pflw_quote' )->andReturn( '' );
@@ -370,7 +394,7 @@ class WebhookHandlerTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
-		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( false );
+		$this->answer_has_status( $order, 'cancelled' );
 		$order->shouldNotReceive( 'payment_complete' );
 		// This order was already auto-refunded on cancellation, so the late-webhook
 		// alert path (Issue #23) also stays silent — see alert_succeeded_after_final().
@@ -394,7 +418,7 @@ class WebhookHandlerTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'is_paid' )->andReturn( false );
-		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( false );
+		$this->answer_has_status( $order, 'cancelled' );
 		$order->shouldNotReceive( 'payment_complete' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed_pflw_late' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed' )->andReturn( '' );
@@ -428,7 +452,7 @@ class WebhookHandlerTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
-		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( false );
+		$this->answer_has_status( $order, 'cancelled' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed_pflw_refunded' )->andReturn( '1' );
 		$order->shouldNotReceive( 'update_meta_data' );
 		$order->shouldNotReceive( 'save' );
@@ -453,7 +477,7 @@ class WebhookHandlerTest extends TestCase {
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
-		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'failed', 'on-hold' ] )->andReturn( false );
+		$this->answer_has_status( $order, 'cancelled' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed_pflw_already_alerted' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_cancel_refund_processed' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_succeeded_pflw_already_alerted' )->andReturn( '1' );
@@ -662,9 +686,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
-		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( false );
+		$this->answer_has_status( $order, 'processing' );
 		$order->shouldReceive( 'get_transaction_id' )->once()->andReturn( 'pflw_processed' );
-		$order->shouldReceive( 'has_status' )->once()->with( [ 'processing', 'completed' ] )->andReturn( true );
 		$order->shouldNotReceive( 'get_meta' );
 		$order->shouldNotReceive( 'update_meta_data' );
 		$order->shouldNotReceive( 'add_order_note' );
@@ -711,7 +734,8 @@ class WebhookHandlerTest extends TestCase {
 
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
-		$order->shouldReceive( 'has_status' )->once()->with( [ 'failed', 'cancelled' ] )->andReturn( false );
+		$this->answer_has_status( $order, 'pending' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'update_status' )->once()->with( 'failed', Mockery::type( 'string' ) );
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
 		$this->expect_monitor_clear( $order );

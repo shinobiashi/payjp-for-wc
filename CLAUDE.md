@@ -160,7 +160,7 @@ npm run lint:css     # CSS lint
    支払い済みの注文への `succeeded` は、取引 ID がこのフローのときだけ黙って終わり、違えば知らせる（返金はしない）。通知の前に読み直す。
    ストアが足した、支払い済みにも支払い待ちにも入らない状態（`shipped` など）も `is_paid()` では偽なので、通知・差し戻しの前に取引 ID を見る（#110）。
    HPOS が無効だと、WC は状態を取引 ID より先に書くので、確定の途中の注文が、取引 ID の無い（開き直した注文なら前の取引 ID のままの）支払い済みに見える（#94）。
-   取引 ID を見て返金や通知を決める経路は、先に `Payjp_Settings::wait_for_transaction()` を通す
+   戻り・ポーリング・`succeeded` の Webhook は、取引 ID を見て返金や通知を決める前に `Payjp_Settings::wait_for_transaction()` を通す（#112）
    通知済みの目印もフローごとのキー（`…_{flow_id}`）にする。注文は、作り直したフローでもう一度支払える（#77）
    Webhook の本文は作られた時点の状態で、再配信では古い。`amount_capturable_updated` は本文の `status` で注文を進めず、
    フローを取り直して `requires_capture` のときだけ進める（読めなければ 503 で再送させる）。注文のフローかどうかは

@@ -28,6 +28,7 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use WC_Gateway_Payjp_Card;
 use WC_Order;
+use WC_Subscription;
 use WP_REST_Request;
 
 /**
@@ -99,6 +100,13 @@ class StoreStatusOrderTest extends TestCase {
 	private int $released = 0;
 
 	/**
+	 * How often the polls of the order were unscheduled.
+	 *
+	 * @var int
+	 */
+	private int $unscheduled = 0;
+
+	/**
 	 * How often the flow was read from PAY.JP.
 	 *
 	 * @var int
@@ -137,7 +145,12 @@ class StoreStatusOrderTest extends TestCase {
 		Functions\when( 'wp_specialchars_decode' )->returnArg( 1 );
 		Functions\when( 'is_email' )->justReturn( true );
 		Functions\when( 'clean_post_cache' )->justReturn( null );
-		Functions\when( 'as_unschedule_action' )->justReturn( 0 );
+		Functions\when( 'as_unschedule_action' )->alias(
+			function (): int {
+				++$this->unscheduled;
+				return 0;
+			}
+		);
 		Functions\when( 'as_has_scheduled_action' )->justReturn( false );
 		Functions\when( 'as_schedule_single_action' )->justReturn( 1 );
 		Functions\when( 'wc_get_order_status_name' )->returnArg( 1 );
@@ -324,6 +337,24 @@ class StoreStatusOrderTest extends TestCase {
 		$this->assertSame( [ Payjp_Settings::ORDER_SAVE_WAIT ], $this->waits );
 		$this->assertSame( 0, $this->released );
 		$this->assert_reported_once();
+		// The poller stops watching the order (CLAUDE.md decision 8).
+		$this->assertSame( 'poll' === $path ? 1 : 0, $this->unscheduled );
+	}
+
+	/**
+	 * A flow that took nothing is no payment to report, and nothing to wait for.
+	 */
+	#[Test]
+	#[TestWith( [ 'canceled' ] )]
+	#[TestWith( [ 'payment_failed' ] )]
+	public function flow_that_took_nothing_is_not_reported( string $flow_status ): void {
+		$this->reads = [ [ 'pending', '' ], [ 'shipped', '' ] ];
+
+		$this->run_path( 'poll', $flow_status );
+
+		$this->assertSame( [], $this->waits );
+		$this->assertSame( 1, $this->unscheduled );
+		$this->assert_nothing_done();
 	}
 
 	/**
@@ -527,7 +558,23 @@ class StoreStatusOrderTest extends TestCase {
 
 	/**
 	 * A renewal can have a copy of the parent order's flow and nothing of its own (#104).
+	 * That flow does not tell how the renewal was paid.
 	 */
+	#[Test]
+	public function renewal_with_a_copied_flow_is_refused_without_a_wait(): void {
+		$this->meta['_subscription_renewal'] = '7';
+		$subscription                        = Mockery::mock( WC_Subscription::class );
+		$subscription->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( self::FLOW );
+		Functions\when( 'wcs_get_subscriptions_for_order' )->justReturn( [ $subscription ] );
+		Functions\when( 'wc_get_orders' )->justReturn( [] );
+		$this->reads = [ [ 'shipped', '' ] ];
+
+		$this->assertSame( self::CHECKOUT_URL, $this->run_path( 'return' ) );
+
+		$this->assertSame( [], $this->waits );
+		$this->assertSame( 0, $this->asked );
+	}
+
 	#[Test]
 	#[TestWith( [ '' ] )]
 	#[TestWith( [ 'other_1' ] )]

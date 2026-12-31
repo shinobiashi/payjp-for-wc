@@ -721,4 +721,36 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 
 		$this->assertSame( [ '/payment_flows', '/payment_refunds' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
 	}
+
+	/**
+	 * A renewal that was paid before, reopened and charged again, in a store that moves
+	 * paid orders to a status both payment filters list (#58). While the other call saves
+	 * the order, it still has the earlier transaction (#112).
+	 *
+	 * @param string $flow_id Flow on the order read again.
+	 * @param bool   $refunds Whether the charge is refunded.
+	 */
+	#[Test]
+	#[TestWith( [ 'pflw_r', false ] )]
+	#[TestWith( [ 'pflw_old', true ] )]
+	public function reopened_renewal_being_completed_into_a_payable_status_keeps_the_charge( string $flow_id, bool $refunds ): void {
+		Functions\when( 'wc_get_order_status_name' )->returnArg( 1 );
+		Functions\when( 'apply_filters' )->alias(
+			static fn( string $hook, mixed $value ): mixed => str_starts_with( $hook, 'woocommerce_valid_order_statuses_for_payment' )
+				? array_merge( $value, [ 'partial-payment' ] )
+				: $value
+		);
+		self::charge_succeeds();
+		Payjp_API::$post_responses['/payment_refunds'] = [ 'id' => 'pyre_1' ];
+		$order  = $this->renewal_order();
+		$stored = $this->renewal_order( 'partial-payment' );
+		$stored->shouldReceive( 'get_transaction_id' )->andReturn( 'pflw_old' );
+		$stored->shouldReceive( 'get_date_paid' )->andReturn( new \DateTimeImmutable() );
+		$this->meta['_payjp_payment_flow_id'] = $flow_id;
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( $refunds, in_array( '/payment_refunds', array_column( Payjp_API::$post_calls, 'endpoint' ), true ) );
+		$this->assertSame( ! $refunds, in_array( 'payment_complete:pflw_r', $this->events, true ) );
+	}
 }

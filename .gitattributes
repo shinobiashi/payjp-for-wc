@@ -56,6 +56,7 @@
 /messages.mo export-ignore
 /package.json export-ignore
 /package-lock.json export-ignore
+/patchwork.json export-ignore
 /phpcs.xml export-ignore
 /phpstan.neon export-ignore
 /phpstan-bootstrap.php export-ignore

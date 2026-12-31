@@ -330,9 +330,13 @@ class Payjp_Subscriptions {
 				return;
 			}
 
+			// In a status that both payment filters list, an order being completed with this
+			// flow can still have the transaction of an earlier payment. It is not paid
+			// with another one, so it is completed below, with the same flow (#112).
 			if ( null === $stored
 				|| ! Payjp_Settings::is_payable_status( $stored )
-				|| Payjp_Settings::is_completed_by_flow( $stored, (string) $stored->get_transaction_id() )
+				|| ( $flow_id !== (string) $stored->get_meta( '_payjp_payment_flow_id' )
+					&& Payjp_Settings::is_completed_by_flow( $stored, (string) $stored->get_transaction_id() ) )
 			) {
 				if ( null !== $stored ) {
 					self::advance_charge_attempt( $stored, $attempt );

@@ -310,15 +310,17 @@ class Payjp_Subscriptions {
 			$stored = Payjp_Settings::reload_order( $renewal_order );
 
 			// An overlapping call for this renewal sent the same key and got this flow
-			// too (#57). If it has completed the order with it, this is the payment on
-			// the order: refunding it would leave a renewal marked paid with its money
+			// too (#57). It may be completing the order with it right now: what follows
+			// looks at the order as it is after the wait (#112).
+			if ( null !== $stored && self::seems_completed_by_overlapping_call( $stored, $flow_id ) ) {
+				$stored = Payjp_Settings::wait_for_transaction( $stored, $flow_id );
+			}
+
+			// If the other call has completed the order, this is the payment on the
+			// order: refunding it would leave a renewal marked paid with its money
 			// returned. Checked first, as the return URL and the poller do (#56).
-			// It may be completing the order right now: posts storage writes the status
-			// before the transaction ID. That call stores this flow on the order just
-			// before it completes it, which nothing else does (#112).
 			if ( null !== $stored
-				&& ( Payjp_Settings::is_completed_by_flow( $stored, $flow_id )
-					|| ( $flow_id === (string) $stored->get_meta( '_payjp_payment_flow_id' ) && Payjp_Settings::is_past_payment( $stored ) ) )
+				&& ( Payjp_Settings::is_completed_by_flow( $stored, $flow_id ) || Payjp_Settings::is_advanced_by_flow( $stored, $flow_id ) )
 			) {
 				$stored->add_order_note(
 					sprintf(
@@ -330,13 +332,19 @@ class Payjp_Subscriptions {
 				return;
 			}
 
-			// In a status that both payment filters list, an order being completed with this
-			// flow can still have the transaction of an earlier payment. It is not paid
-			// with another one, so it is completed below, with the same flow (#112).
+			// Saving the order takes longer than the wait, or the other call stopped
+			// before it completed the order and the order was paid in another way. The
+			// store is told and decides, as on the return URL (#112): refunding could
+			// return a good payment, and completing could replace the other one.
+			if ( null !== $stored && self::seems_completed_by_overlapping_call( $stored, $flow_id ) ) {
+				self::advance_charge_attempt( $stored, $attempt );
+				Payjp_Webhook_Handler::alert_payment_not_applied( $stored, $flow_id, $flow );
+				return;
+			}
+
 			if ( null === $stored
 				|| ! Payjp_Settings::is_payable_status( $stored )
-				|| ( $flow_id !== (string) $stored->get_meta( '_payjp_payment_flow_id' )
-					&& Payjp_Settings::is_completed_by_flow( $stored, (string) $stored->get_transaction_id() ) )
+				|| Payjp_Settings::is_completed_by_flow( $stored, (string) $stored->get_transaction_id() )
 			) {
 				if ( null !== $stored ) {
 					self::advance_charge_attempt( $stored, $attempt );
@@ -371,6 +379,23 @@ class Payjp_Subscriptions {
 			$attempt,
 			__( 'PAY.JP: Renewal payment failed or requires additional authentication.', 'payjp-for-wc' )
 		);
+	}
+
+	/**
+	 * Whether an overlapping call for this renewal seems to have completed the order
+	 * with this charge, or to be doing so: the call stores the flow on the order just
+	 * before it completes it, and the order looks paid or moved on (#112).
+	 *
+	 * The transaction ID tells whether it did. Posts storage writes that after the
+	 * status, so until then the order has none, or the one of an earlier payment.
+	 *
+	 * @param WC_Order $order   Renewal order as stored now.
+	 * @param string   $flow_id PAY.JP Payment Flow ID of the charge.
+	 */
+	private static function seems_completed_by_overlapping_call( WC_Order $order, string $flow_id ): bool {
+		return $flow_id === (string) $order->get_meta( '_payjp_payment_flow_id' )
+			&& ( Payjp_Settings::is_past_payment( $order )
+				|| Payjp_Settings::is_completed_by_flow( $order, (string) $order->get_transaction_id() ) );
 	}
 
 	/**

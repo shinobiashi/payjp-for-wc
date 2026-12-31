@@ -4,9 +4,9 @@
 - タスク: #112 独自の状態へ確定する店で、戻り URL とポーリングが正しい入金を返金する（1.0.6）。auto-commit
 - 開始: 2026-12-31
 - PR: #113 https://github.com/shinobiashi/payjp-for-wc/pull/113
-- 現在のステップ: 6（G2 の依頼と待ち）
-- Copilot: 依頼 2 回 / 未収束
-- Codex: 依頼 2 回 / 未収束
+- 現在のステップ: 6（G3 の依頼と待ち）
+- Copilot: 依頼 3 回 / 未収束
+- Codex: 依頼 2 回 / 収束（G2 で新規指摘なし）
 
 ## ログ
 | 日時(JST) | ステップ | 内容 |
@@ -16,3 +16,4 @@
 | 2026-12-31 23:05 | 3 | review-loop: R1 は Medium 2・Low 2 を修正（c132858）、backlog 4 件。R2 で APPROVE（新規 Low 1 件は backlog へ） |
 | 2026-12-31 23:06 | 4 | push（a468440、T=2026-12-31T14:05:57Z）、PR #113 作成（マイルストーン 1.0.6） |
 | 2026-12-31 23:21 | 7 | G1: Codex 1 件・Copilot 1 件（同じ箇所、Medium）を修正（37ff753）。保留なし。CI green |
+| 2026-12-31 23:41 | 7 | G2: Copilot 2 件（Medium）を修正（3b70200）。Codex は指摘なしで収束。保留なし。CI green |

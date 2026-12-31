@@ -5,6 +5,8 @@
  * @package Payjp_For_WooCommerce
  */
 
+// Before the plugin classes, so that a test can replace sleep() in them (patchwork.json).
+require_once dirname( __DIR__ ) . '/vendor/antecedent/patchwork/Patchwork.php';
 require_once dirname( __DIR__ ) . '/vendor/autoload.php';
 
 // Plugin constants required by included classes.

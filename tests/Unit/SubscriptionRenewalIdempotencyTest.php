@@ -30,6 +30,7 @@ use Payjp_Settings;
 use Payjp_Subscriptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use WC_Order;
@@ -132,6 +133,7 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 		$order->shouldReceive( 'has_status' )->andReturnUsing(
 			static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true )
 		);
+		$order->shouldReceive( 'is_paid' )->andReturn( in_array( $status, [ 'processing', 'completed' ], true ) );
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( 7 );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' )->byDefault();
@@ -670,5 +672,53 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
 
 		$this->assertSame( [ '/payment_flows' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+	}
+
+	/**
+	 * The other call is completing the order right now. Posts storage stores the status
+	 * before the transaction ID, but the flow is on the order before both (#112).
+	 *
+	 * @param string $status Status of the order read again.
+	 */
+	#[Test]
+	#[TestWith( [ 'processing' ] )]
+	#[TestWith( [ 'completed' ] )]
+	#[TestWith( [ 'shipped' ] )]
+	public function flow_another_call_is_completing_the_order_with_is_not_refunded( string $status ): void {
+		self::charge_succeeds();
+		$order  = $this->renewal_order();
+		$stored = $this->renewal_order( $status );
+		$stored->shouldReceive( 'add_order_note' )->once()->with( Mockery::pattern( '/completed it with the same charge.*pflw_r/' ) );
+		$this->meta['_payjp_payment_flow_id'] = 'pflw_r';
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [ '/payment_flows' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+		$this->assertSame( [], $this->events );
+	}
+
+	/**
+	 * The order was closed before the other call completed it, or was paid with another
+	 * flow: the charge is still refunded (#56).
+	 *
+	 * @param string $status  Status of the order read again.
+	 * @param string $flow_id Flow on the order read again.
+	 */
+	#[Test]
+	#[TestWith( [ 'cancelled', 'pflw_r' ] )]
+	#[TestWith( [ 'refunded', 'pflw_r' ] )]
+	#[TestWith( [ 'processing', 'pflw_page' ] )]
+	#[TestWith( [ 'shipped', '' ] )]
+	public function charge_that_is_not_on_the_order_is_refunded( string $status, string $flow_id ): void {
+		Functions\when( 'wc_get_order_status_name' )->returnArg( 1 );
+		self::charge_succeeds();
+		Payjp_API::$post_responses['/payment_refunds'] = [ 'id' => 'pyre_1' ];
+		$order = $this->renewal_order();
+		$this->renewal_order( $status );
+		$this->meta['_payjp_payment_flow_id'] = $flow_id;
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [ '/payment_flows', '/payment_refunds' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
 	}
 }

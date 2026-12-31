@@ -101,6 +101,21 @@ class Payjp_Settings {
 	const NEVER_PAYABLE_STATUSES = array( 'cancelled', 'refunded', 'processing', 'completed', 'checkout-draft', 'trash' );
 
 	/**
+	 * Statuses of an order that is closed, or was never placed, without the wc-
+	 * prefix. No payment was meant to be applied to such an order (#22, #23).
+	 *
+	 * @var string[]
+	 */
+	const CLOSED_STATUSES = array( 'cancelled', 'refunded', 'checkout-draft', 'trash' );
+
+	/**
+	 * Seconds to wait for another request to finish saving an order in posts storage.
+	 *
+	 * @var int
+	 */
+	const ORDER_SAVE_WAIT = 2;
+
+	/**
 	 * Default of woocommerce_valid_order_statuses_for_payment_complete, as
 	 * WC_Order::payment_complete() passes it (OrderStatus::PAYMENT_COMPLETE_STATUSES).
 	 *
@@ -174,6 +189,51 @@ class Payjp_Settings {
 	 */
 	public static function is_payable_status( WC_Order $order ): bool {
 		return $order->has_status( self::get_payable_statuses( $order ) );
+	}
+
+	/**
+	 * Whether the order is in a status the store added that is neither paid, closed nor
+	 * payable, such as "shipped" (#110). A store can make payment_complete() move the
+	 * order there, or move it there by hand, so the status does not tell whether, or
+	 * how, the order was paid.
+	 *
+	 * @param WC_Order $order Order the payment is for.
+	 */
+	public static function is_in_store_status( WC_Order $order ): bool {
+		return ! $order->has_status( self::CLOSED_STATUSES )
+			&& ! self::is_payable_status( $order )
+			&& ! $order->is_paid();
+	}
+
+	/**
+	 * Whether the order is past awaiting payment and not closed: it is paid, or in a
+	 * status the store added (see is_in_store_status()).
+	 *
+	 * It does not tell whether, or how, the order was paid.
+	 *
+	 * @param WC_Order $order Order the payment is for.
+	 */
+	public static function is_past_payment( WC_Order $order ): bool {
+		return $order->is_paid()
+			|| ( ! $order->has_status( self::CLOSED_STATUSES ) && ! self::is_payable_status( $order ) );
+	}
+
+	/**
+	 * Whether this flow paid or authorized the order, and the order is neither closed
+	 * nor set back to pending, failed or on-hold.
+	 *
+	 * An event that reports an earlier state of the flow must not change such an
+	 * order. A status in both WooCommerce payment filters counts too: payment_complete()
+	 * can move an order there (#58). Unlike is_completed_by_flow(), no paid date is asked
+	 * for: an authorized order for downloads only has none (#110).
+	 *
+	 * @param WC_Order $order   Order the payment is for.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	public static function is_advanced_by_flow( WC_Order $order, string $flow_id ): bool {
+		return '' !== $flow_id
+			&& $flow_id === (string) $order->get_transaction_id()
+			&& ! $order->has_status( array_merge( self::ALWAYS_PAYABLE_STATUSES, self::CLOSED_STATUSES ) );
 	}
 
 	/**
@@ -366,6 +426,31 @@ class Payjp_Settings {
 		$stored->read_meta_data( true );
 
 		return $stored;
+	}
+
+	/**
+	 * Read an order again after a wait when another request may be completing it with
+	 * this flow right now.
+	 *
+	 * Posts storage writes the status first and the transaction ID after the save_post
+	 * hooks. In between, the order looks as if it had moved on without a transaction, or
+	 * with the earlier one when it was reopened (#94, #112). HPOS writes both at once, so
+	 * it needs no wait.
+	 *
+	 * Call it for an order past payment, as reload_order() returned it. A save that takes
+	 * longer than ORDER_SAVE_WAIT is still not seen: do not refund on the result.
+	 *
+	 * @param WC_Order $order   Order as stored a moment ago.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 * @return WC_Order|null The order to go on with, or null when it can no longer be read.
+	 */
+	public static function wait_for_transaction( WC_Order $order, string $flow_id ): ?WC_Order {
+		if ( $flow_id === (string) $order->get_transaction_id() || OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			return $order;
+		}
+
+		sleep( self::ORDER_SAVE_WAIT );
+		return self::reload_order( $order );
 	}
 
 	/**

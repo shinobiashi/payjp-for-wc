@@ -313,7 +313,13 @@ class Payjp_Subscriptions {
 			// too (#57). If it has completed the order with it, this is the payment on
 			// the order: refunding it would leave a renewal marked paid with its money
 			// returned. Checked first, as the return URL and the poller do (#56).
-			if ( null !== $stored && Payjp_Settings::is_completed_by_flow( $stored, $flow_id ) ) {
+			// It may be completing the order right now: posts storage writes the status
+			// before the transaction ID. That call stores this flow on the order just
+			// before it completes it, which nothing else does (#112).
+			if ( null !== $stored
+				&& ( Payjp_Settings::is_completed_by_flow( $stored, $flow_id )
+					|| ( $flow_id === (string) $stored->get_meta( '_payjp_payment_flow_id' ) && Payjp_Settings::is_past_payment( $stored ) ) )
+			) {
 				$stored->add_order_note(
 					sprintf(
 						/* translators: %s: PAY.JP Payment Flow ID. */

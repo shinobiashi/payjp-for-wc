@@ -55,7 +55,8 @@ class Payjp_Webhook_Handler {
 	/**
 	 * Statuses of an order that is closed, or was never placed, without the wc-
 	 * prefix. A payment on such an order is reported even when the order was paid
-	 * with it before (#22, #23).
+	 * with it before (#22, #23). The lookup does not find an order in the trash, so
+	 * that one matters only when the order is trashed while it is looked at.
 	 *
 	 * @var string[]
 	 */
@@ -273,10 +274,12 @@ class Payjp_Webhook_Handler {
 
 	/**
 	 * Whether this flow paid or authorized the order, and the order is neither closed
-	 * nor back to awaiting payment.
+	 * nor set back to pending, failed or on-hold.
 	 *
 	 * An event that reports an earlier state of the flow must not change such an
-	 * order. As in check_payment_of_order_past_payment(), no paid date is asked for.
+	 * order. A status in both WooCommerce payment filters counts too: payment_complete()
+	 * can move an order there (#58). As in check_payment_of_order_past_payment(), no
+	 * paid date is asked for.
 	 *
 	 * @param WC_Order $order   Order the webhook targets.
 	 * @param string   $flow_id Payment Flow ID.

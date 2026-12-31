@@ -307,6 +307,7 @@ class PaidOrderAlertTest extends TestCase {
 			'cannot be read'      => [ null ],
 			'set back to pending' => [ [ 'pending', '' ] ],
 			'cancelled'           => [ [ 'cancelled', '' ] ],
+			'trashed'             => [ [ 'trash', '' ] ],
 			// Paid with this flow and then cancelled: the next delivery reports it.
 			'paid and cancelled'  => [ [ 'cancelled', self::FLOW ] ],
 		];
@@ -357,7 +358,6 @@ class PaidOrderAlertTest extends TestCase {
 	#[Test]
 	#[TestWith( [ 'cancelled' ] )]
 	#[TestWith( [ 'refunded' ] )]
-	#[TestWith( [ 'trash' ] )]
 	#[TestWith( [ 'checkout-draft' ] )]
 	public function payment_of_a_closed_order_paid_with_it_is_reported( string $status ): void {
 		$this->reads = [ [ $status, self::FLOW ] ];
@@ -411,17 +411,54 @@ class PaidOrderAlertTest extends TestCase {
 		$this->assert_silent();
 	}
 
+	/**
+	 * payment_complete() can move the order to a status in both payment filters (#58).
+	 * It is payable by the filters, but this flow has moved the order already.
+	 *
+	 * @param string $type   Event type.
+	 * @param string $status Flow status in the event.
+	 */
+	#[Test]
+	#[TestWith( [ 'payment_flow.payment_failed', 'requires_payment_method' ] )]
+	#[TestWith( [ 'payment_flow.amount_capturable_updated', 'requires_capture' ] )]
+	public function earlier_event_leaves_an_order_the_flow_moved_to_a_payable_store_status( string $type, string $status ): void {
+		$this->make_payable( 'partial-payment' );
+		$this->reads = [ [ 'partial-payment', self::FLOW ] ];
+
+		$this->assertSame( 200, $this->deliver( $type, $status ) );
+
+		$this->assert_silent();
+	}
+
+	/**
+	 * An order that awaits payment. On hold, it can still have the flow of an earlier
+	 * authorization as its transaction ID.
+	 */
 	#[Test]
 	#[TestWith( [ 'pending', '' ] )]
 	#[TestWith( [ 'on-hold', self::FLOW ] )]
 	#[TestWith( [ 'quote-accepted', '' ] )]
-	public function failure_moves_an_order_the_flow_did_not_pay( string $status, string $transaction_id ): void {
+	public function failure_moves_an_order_awaiting_payment( string $status, string $transaction_id ): void {
 		Functions\when( 'as_unschedule_action' )->justReturn( 0 );
+		$this->make_payable( 'quote-accepted' );
 		$this->reads = [ [ $status, $transaction_id ] ];
 
 		$this->assertSame( 200, $this->deliver( 'payment_flow.payment_failed', 'requires_payment_method' ) );
 
 		$this->assertSame( [ 'failed' ], $this->moved );
+	}
+
+	/**
+	 * Add a status to both WooCommerce payment filters.
+	 *
+	 * @param string $status Order status without the wc- prefix.
+	 */
+	private function make_payable( string $status ): void {
+		Functions\when( 'apply_filters' )->alias(
+			static fn( string $hook, mixed $value ): mixed => str_starts_with( $hook, 'woocommerce_valid_order_statuses_for_payment' )
+				? array_merge( $value, [ $status ] )
+				: $value
+		);
 	}
 
 	/**

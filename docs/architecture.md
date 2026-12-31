@@ -479,7 +479,8 @@ wp-env（HPOS、WC 11.3.2、WCS 9.4.1、PAY.JP テストモード）で、同じ
   `woocommerce_payment_complete_order_status` で移した注文、支払いやオーソリの後に手で移した注文が当たる。`is_paid()` はこの状態を数えないので、
   1.0.5 までは正常な注文に「反映されていない」と通知し、店が正しい入金を返金しかねなかった。`is_past_payment()` が支払い済みとこの状態をまとめ、
   上の #94 と同じ比較と読み直しに渡す。取引 ID が違えば「終了した注文」の文面で知らせる
-  - `cancelled`・`refunded`・`trash`・`checkout-draft`（`CLOSED_STATUSES`）は、このフローで支払った注文でも今までどおり通知する（#22・#23）
+  - `cancelled`・`refunded`・`checkout-draft` は、このフローで支払った注文でも今までどおり通知する（#22・#23）。`CLOSED_STATUSES` には `trash` もあるが、
+    ゴミ箱の注文は検索で見つからず（`wc_get_orders()` の既定の状態に無い）、読み直しの間に捨てられたときだけ当たる（503 を返す）
   - オーソリの再配信（`alert_capturable_after_final()`）と、遅れて届いた `payment_failed` も同じ注文に届く。1.0.5 までは、前者は
     「手動で取り消して」と知らせ、後者は支払い済みの注文を `failed` に戻した（どちらも wp-env で再現）。`is_advanced_by_flow()` で止める。
     `pending`・`failed`・`on-hold` に戻した注文は、取引 ID がこのフローでも止めない

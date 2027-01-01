@@ -333,14 +333,15 @@ class Payjp_Webhook_Handler {
 
 	/**
 	 * Alert the store administrator about a payment that the return URL or the poller
-	 * found for an order the store moved to a status of its own (#112).
+	 * found for an order the store moved to a status of its own (#112), or about one of
+	 * a replaced flow that may have paid the order (#114).
 	 *
 	 * The webhook reports the same payment the same way, and each flow is reported once,
 	 * whichever of them comes first. Nothing is refunded or voided: the status does not
 	 * tell whether the order was paid, and the order may still be being completed with
 	 * this flow (see Payjp_Settings::wait_for_transaction()).
 	 *
-	 * @param WC_Order             $order   Order in such a status (see Payjp_Settings::is_in_store_status()).
+	 * @param WC_Order             $order   Order past payment (see Payjp_Settings::is_past_payment()).
 	 * @param string               $flow_id Payment Flow ID.
 	 * @param array<string, mixed> $flow    Payment Flow object from the API, 'succeeded' or 'requires_capture'.
 	 */
@@ -351,6 +352,16 @@ class Payjp_Webhook_Handler {
 		}
 
 		self::alert_succeeded_after_final( $order, $flow_id, $flow );
+	}
+
+	/**
+	 * Whether the store was already told that the flow's payment is not on the order.
+	 *
+	 * @param WC_Order $order   Order.
+	 * @param string   $flow_id Payment Flow ID.
+	 */
+	public static function is_payment_alerted( WC_Order $order, string $flow_id ): bool {
+		return (bool) $order->get_meta( '_payjp_alerted_late_succeeded_' . $flow_id );
 	}
 
 	/**
@@ -378,7 +389,7 @@ class Payjp_Webhook_Handler {
 		// manual redelivery from the dashboard; only alert once per flow. The flag
 		// kept for the whole order up to 1.0.3 is not read, so such an order is
 		// reported again (#77).
-		if ( $order->get_meta( '_payjp_alerted_late_succeeded_' . $flow_id ) ) {
+		if ( self::is_payment_alerted( $order, $flow_id ) ) {
 			return;
 		}
 
@@ -445,7 +456,8 @@ class Payjp_Webhook_Handler {
 	 *
 	 * @param array<string, mixed> $flow Payment Flow object from the webhook payload.
 	 * @return bool False when PAY.JP should deliver the event again, because the flow or
-	 *              the order could not be read. The order is left as it is.
+	 *              the order could not be read. Nothing is repeated on an order that
+	 *              already moved.
 	 */
 	private static function handle_payment_capturable_updated( array $flow ): bool {
 		$flow_id = isset( $flow['id'] ) && is_string( $flow['id'] ) ? $flow['id'] : '';
@@ -464,6 +476,11 @@ class Payjp_Webhook_Handler {
 		}
 
 		if ( ! $order->has_status( array( 'pending', 'on-hold' ) ) ) {
+			// Delivered again, or the return URL was first: the customer can have started
+			// over at the moment this authorization moved the order on (#114).
+			if ( Payjp_Settings::is_advanced_by_flow( $order, $flow_id ) && Payjp_Replaced_Flow::has_moved_on( $order, $flow_id ) ) {
+				return Payjp_Replaced_Flow::check_applied_authorization( $order, $flow_id, self::get_api_for_flow( $flow ) );
+			}
 			self::alert_capturable_after_final( $order, $flow_id, $flow );
 			return true;
 		}
@@ -564,7 +581,7 @@ class Payjp_Webhook_Handler {
 				'source'  => 'webhook',
 			)
 		);
-		return true;
+		return Payjp_Replaced_Flow::check_applied_authorization( $order, $flow_id, $api );
 	}
 
 	/**

@@ -335,6 +335,7 @@ class Payjp_Pending_Payment_Monitor {
 				)
 			);
 			self::clear( $order );
+			Payjp_Replaced_Flow::check_applied_authorization( $order, $flow_id, $api );
 			return;
 		}
 

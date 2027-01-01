@@ -9,6 +9,7 @@
 defined( 'ABSPATH' ) || exit;
 
 use ArtisanWorkshop\WCLogger\v1_0_0\JP4WC_Logger;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 
 if ( class_exists( 'Payjp_Replaced_Flow' ) ) {
 	return;
@@ -26,7 +27,8 @@ if ( class_exists( 'Payjp_Replaced_Flow' ) ) {
  * payment. An earlier flow that succeeds after all is refunded in full.
  *
  * A flow that already completed the order is left alone: the store received that
- * payment and decides about it, also when the order is paid again.
+ * payment and decides about it, also when the order is paid again. When it cannot be
+ * told whether it did, the store is asked instead of refunding (#114).
  */
 class Payjp_Replaced_Flow {
 
@@ -53,6 +55,16 @@ class Payjp_Replaced_Flow {
 	 * @var string
 	 */
 	const ALERTED_META_PREFIX = '_payjp_replaced_flow_alerted_';
+
+	/**
+	 * Prefix of the order meta key set once the store was told that the authorization
+	 * the order moved on with was cancelled. Apart from the one above: it can be
+	 * cancelled after the store was asked to look after it, and the goods must not be
+	 * shipped then (#114).
+	 *
+	 * @var string
+	 */
+	const VOIDED_META_PREFIX = '_payjp_replaced_flow_voided_';
 
 	/**
 	 * Seconds to wait for PAY.JP to cancel a flow. The customer waits too, and can have
@@ -103,7 +115,8 @@ class Payjp_Replaced_Flow {
 			$data,
 			static fn( $key ): bool => ! in_array( $key, array( '_payjp_payment_flow_id', '_payjp_client_secret', self::META_KEY ), true )
 				&& ! str_starts_with( (string) $key, self::REPORTED_META_PREFIX )
-				&& ! str_starts_with( (string) $key, self::ALERTED_META_PREFIX ),
+				&& ! str_starts_with( (string) $key, self::ALERTED_META_PREFIX )
+				&& ! str_starts_with( (string) $key, self::VOIDED_META_PREFIX ),
 			ARRAY_FILTER_USE_KEY
 		);
 	}
@@ -372,6 +385,73 @@ class Payjp_Replaced_Flow {
 	}
 
 	/**
+	 * Check an order that an authorization just moved on, and tell the store when the
+	 * authorization was cancelled at that moment (#114).
+	 *
+	 * The customer can start over between the last look at the order and its save. The
+	 * flow is then cancelled as replaced, and the order waits for a capture that cannot
+	 * be made. release() looks at the order after it cancelled the flow, but misses one
+	 * that is saved later; this finds that one. Having another flow is not enough: when
+	 * the order was saved first, cancel() kept the authorization.
+	 *
+	 * Choosing another payment method also clears the transaction ID. When that is saved
+	 * between the two saves of the caller (the transaction ID, then the status), the
+	 * order has moved on and names no payment, so an empty one counts here as well.
+	 *
+	 * Call it after the order was saved, wherever an authorization moves an order.
+	 *
+	 * @param WC_Order       $order   Order, moved on by the flow.
+	 * @param string         $flow_id PAY.JP Payment Flow ID.
+	 * @param Payjp_API|null $api     API client for the flow's environment, or null when its key is unknown.
+	 * @return bool False when the order or the flow could not be read and it should be tried again.
+	 */
+	public static function check_applied_authorization( WC_Order $order, string $flow_id, ?Payjp_API $api ): bool {
+		$stored = Payjp_Settings::reload_order( $order );
+		if ( null === $stored ) {
+			self::logger()->log_error( 'Authorized order could not be read again (flow_id=' . $flow_id . ')', $order->get_id(), null );
+			return false;
+		}
+
+		if ( ! self::has_moved_on( $stored, $flow_id )
+			|| ! self::is_moved_by_authorization( $stored, $flow_id )
+			|| self::is_marked( $stored, self::VOIDED_META_PREFIX, $flow_id )
+		) {
+			return true;
+		}
+
+		if ( null === $api ) {
+			self::logger()->log_error( 'Authorization of a replaced flow not checked: no API client (flow_id=' . $flow_id . ')', $order->get_id(), null );
+			return false;
+		}
+
+		try {
+			$flow = $api->get( '/payment_flows/' . rawurlencode( $flow_id ), $order->get_id(), self::CANCEL_TIMEOUT );
+		} catch ( RuntimeException $e ) {
+			self::logger()->log_error( 'Authorization of a replaced flow not checked (flow_id=' . $flow_id . ')', $order->get_id(), $e );
+			return false;
+		}
+
+		// Payjp_API gives an empty array for an answer without a JSON object.
+		if ( ! isset( $flow['status'] ) || ! is_string( $flow['status'] ) || '' === $flow['status'] ) {
+			self::logger()->log_error( 'Authorization of a replaced flow not checked: no status in the answer (flow_id=' . $flow_id . ')', $order->get_id(), null );
+			return false;
+		}
+
+		if ( 'canceled' !== $flow['status'] ) {
+			return true;
+		}
+
+		// The request that cancelled the flow can have reported it meanwhile, and the
+		// store can have closed the order.
+		$stored = Payjp_Settings::reload_order( $stored ) ?? $stored;
+		if ( self::is_moved_by_authorization( $stored, $flow_id ) ) {
+			self::report_voided_authorization( $stored, $flow_id );
+		}
+
+		return true;
+	}
+
+	/**
 	 * Override the API factory used by cancel().
 	 *
 	 * @internal Unit tests only.
@@ -493,14 +573,73 @@ class Payjp_Replaced_Flow {
 	 *
 	 * Payjp_Settings::is_completed_by_flow() needs a paid date. WooCommerce sets none
 	 * when an authorization moves an order without anything to process, such as one for
-	 * downloads only, to processing.
+	 * downloads only, to processing. The store can have moved such an order to a status
+	 * of its own, which is_paid() does not count either (#114).
 	 *
 	 * @param WC_Order $order   Order.
 	 * @param string   $flow_id PAY.JP Payment Flow ID.
 	 */
 	private static function pays_order( WC_Order $order, string $flow_id ): bool {
 		return Payjp_Settings::is_completed_by_flow( $order, $flow_id )
+			|| Payjp_Settings::is_advanced_by_flow( $order, $flow_id )
 			|| ( $flow_id === (string) $order->get_transaction_id() && $order->is_paid() );
+	}
+
+	/**
+	 * Whether an order that an authorization just moved on still stands on it: no other
+	 * payment is on the order, and it was neither closed nor set back.
+	 *
+	 * Only for the request that moved the order. Elsewhere an empty transaction ID can
+	 * also be an order paid in a way that sets none.
+	 *
+	 * @param WC_Order $order   Order as stored now.
+	 * @param string   $flow_id PAY.JP Payment Flow ID of the authorization.
+	 */
+	private static function is_moved_by_authorization( WC_Order $order, string $flow_id ): bool {
+		return Payjp_Settings::is_advanced_by_flow( $order, $flow_id )
+			|| ( '' === (string) $order->get_transaction_id() && Payjp_Settings::is_past_payment( $order ) );
+	}
+
+	/**
+	 * Whether the order is past payment, but nothing on it tells whether this flow or
+	 * another payment moved it on (#114).
+	 *
+	 * Posts storage writes the status before the transaction ID. In between, an order
+	 * that this flow completes has none, or the one of an earlier payment when it was
+	 * reopened. An order paid in a way that sets no transaction ID looks the same. With
+	 * the flow it uses now as the transaction ID, the order was paid by that one. HPOS
+	 * writes both at once, so a missing ID means there that this flow did not pay.
+	 *
+	 * @param WC_Order $order   Order as stored now.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	private static function is_payment_unclear( WC_Order $order, string $flow_id ): bool {
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() || ! Payjp_Settings::is_past_payment( $order ) ) {
+			return false;
+		}
+
+		$transaction_id = (string) $order->get_transaction_id();
+
+		// Without a flow on the order, an empty transaction ID would match it.
+		return '' === $transaction_id
+			|| ! in_array( $transaction_id, array( $flow_id, (string) $order->get_meta( '_payjp_payment_flow_id' ) ), true );
+	}
+
+	/**
+	 * Whether the store has to decide about a payment that is_payment_unclear() still
+	 * says so of after the wait.
+	 *
+	 * Another gateway's transaction ID means that the order was paid there, and this
+	 * payment is the second one. On an order that uses PAY.JP, it can be the ID of an
+	 * earlier payment, left while the order is completed with this flow.
+	 *
+	 * @param WC_Order $order   Order as stored after the wait.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	private static function is_left_to_store( WC_Order $order, string $flow_id ): bool {
+		return self::is_payment_unclear( $order, $flow_id )
+			&& ( '' === (string) $order->get_transaction_id()
+				|| in_array( $order->get_payment_method(), array( 'payjp_card', 'payjp_paypay' ), true ) );
 	}
 
 	/**
@@ -524,7 +663,11 @@ class Payjp_Replaced_Flow {
 				'',
 				self::CANCEL_TIMEOUT
 			);
-			if ( $authorized ) {
+			// The authorization can have moved the order on after the order was read (#114).
+			$stored = Payjp_Settings::reload_order( $order ) ?? $order;
+			if ( Payjp_Settings::is_advanced_by_flow( $stored, $flow_id ) ) {
+				self::report_voided_authorization( $stored, $flow_id );
+			} elseif ( $authorized ) {
 				$order->add_order_note(
 					sprintf(
 						/* translators: %s: PAY.JP Payment Flow ID. */
@@ -541,8 +684,10 @@ class Payjp_Replaced_Flow {
 
 		// No answer at all (see Payjp_API::parse_response()): do not make the customer wait
 		// for a second one. If the flow succeeds, the webhook refunds it. An authorization
-		// is looked at all the same: the store has to hear of it.
-		if ( 0 === $cancel_error->getCode() && ! $authorized ) {
+		// is looked at all the same: the store has to hear of it. So is one that moved the
+		// order on meanwhile (#114).
+		$stored = Payjp_Settings::reload_order( $order ) ?? $order;
+		if ( 0 === $cancel_error->getCode() && ! $authorized && ! Payjp_Settings::is_advanced_by_flow( $stored, $flow_id ) ) {
 			self::logger()->log_error( 'Replaced flow not cancelled: no answer (flow_id=' . $flow_id . ')', $order_id, $cancel_error );
 			return false;
 		}
@@ -560,11 +705,23 @@ class Payjp_Replaced_Flow {
 			return self::refund( $order, $flow_id, $flow, $api );
 		}
 
+		$stored      = Payjp_Settings::reload_order( $order ) ?? $order;
+		$is_advanced = Payjp_Settings::is_advanced_by_flow( $stored, $flow_id );
+
 		if ( in_array( $status, array( 'canceled', 'payment_failed' ), true ) ) {
+			// PAY.JP cancelled the flow, and only the answer was lost.
+			if ( 'canceled' === $status && $is_advanced ) {
+				self::report_voided_authorization( $stored, $flow_id );
+			}
 			return true;
 		}
 
 		if ( 'requires_capture' === $status ) {
+			// The order stands on this authorization: the store must not cancel it.
+			if ( $is_advanced ) {
+				self::report_detached_payment( $stored, $flow_id );
+				return true;
+			}
 			self::report_authorization( $order, $flow_id, $cancel_error );
 			return true;
 		}
@@ -581,6 +738,10 @@ class Payjp_Replaced_Flow {
 	 * here for one flow, at the same time too. They send the same Idempotency-Key, so
 	 * PAY.JP makes one refund, and the first to finish reports it.
 	 *
+	 * Another request can be completing the order with this flow right now. With posts
+	 * storage that is not seen at once, so the order is read again after a wait. When it
+	 * is still unclear, the store is told and nothing is refunded (#114).
+	 *
 	 * @param WC_Order             $order   Order.
 	 * @param string               $flow_id PAY.JP Payment Flow ID.
 	 * @param array<string, mixed> $flow    Payment Flow object, status 'succeeded'.
@@ -596,6 +757,19 @@ class Payjp_Replaced_Flow {
 			return false;
 		}
 
+		// Not again once the store was told: it does not become clearer.
+		if ( self::is_replaced( $stored, $flow_id )
+			&& self::is_payment_unclear( $stored, $flow_id )
+			&& ! self::is_reported( $stored, $flow_id )
+			&& ! Payjp_Webhook_Handler::is_payment_alerted( $stored, $flow_id )
+		) {
+			$stored = Payjp_Settings::wait_for_transaction( $stored, $flow_id );
+			if ( null === $stored ) {
+				self::logger()->log_error( 'Replaced flow succeeded, but the order could not be read after the wait (flow_id=' . $flow_id . ')', $order_id, null );
+				return false;
+			}
+		}
+
 		// The payment completed the order while PAY.JP was asked to cancel the flow.
 		if ( self::has_moved_on( $stored, $flow_id ) && self::pays_order( $stored, $flow_id ) ) {
 			self::report_detached_payment( $stored, $flow_id );
@@ -607,6 +781,11 @@ class Payjp_Replaced_Flow {
 			|| Payjp_Settings::is_flow_fully_refunded( $stored, $flow_id, $flow )
 		) {
 			self::logger()->log_event( 'replaced_flow_ignored', $order_id, array( 'flow_id' => $flow_id ) );
+			return true;
+		}
+
+		if ( self::is_left_to_store( $stored, $flow_id ) ) {
+			Payjp_Webhook_Handler::alert_payment_not_applied( $stored, $flow_id, $flow );
 			return true;
 		}
 
@@ -763,20 +942,64 @@ class Payjp_Replaced_Flow {
 	}
 
 	/**
-	 * Note on the order that the store is asked to look after the flow.
+	 * Report an authorization that moved the order on and was cancelled at that moment.
+	 *
+	 * The order keeps its status: it can have been paid in another way, and the store
+	 * decides (#114).
+	 *
+	 * @param WC_Order $order   Order, moved on by the authorization.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	private static function report_voided_authorization( WC_Order $order, string $flow_id ): void {
+		if ( ! self::mark_alerted( $order, $flow_id, self::VOIDED_META_PREFIX ) ) {
+			return;
+		}
+
+		$order->add_order_note(
+			sprintf(
+				/* translators: %s: PAY.JP Payment Flow ID. */
+				__( 'PAY.JP: This order moved on with an authorization that was cancelled automatically, because the customer chose a new payment or another payment method at the same moment. The authorization can no longer be captured. Do not ship the goods unless the order was paid in another way. To let the customer pay again, set the order back to pending payment. (Payment Flow ID: %s)', 'payjp-for-wc' ),
+				esc_html( $flow_id )
+			)
+		);
+		self::alert(
+			$order,
+			$flow_id,
+			array(),
+			__( 'PAY.JP authorization was cancelled for an order in progress — action required', 'payjp-for-wc' ),
+			__( 'This order moved on with an authorization that was cancelled automatically, because the customer chose a new payment or another payment method at the same moment. The authorization can no longer be captured. Do not ship the goods unless the order was paid in another way. To let the customer pay again, set the order back to pending payment.', 'payjp-for-wc' )
+		);
+		self::logger()->log_error( 'Order moved on with an authorization that was cancelled (flow_id=' . $flow_id . ')', $order->get_id(), null );
+	}
+
+	/**
+	 * Note on the order that the store is asked to look after the flow, or told that its
+	 * authorization was cancelled.
 	 *
 	 * @param WC_Order $order   Order.
 	 * @param string   $flow_id PAY.JP Payment Flow ID.
-	 * @return bool False when it was asked before.
+	 * @param string   $prefix  ALERTED_META_PREFIX or VOIDED_META_PREFIX.
+	 * @return bool False when it was noted before.
 	 */
-	private static function mark_alerted( WC_Order $order, string $flow_id ): bool {
-		if ( '1' === (string) $order->get_meta( self::ALERTED_META_PREFIX . $flow_id ) ) {
+	private static function mark_alerted( WC_Order $order, string $flow_id, string $prefix = self::ALERTED_META_PREFIX ): bool {
+		if ( self::is_marked( $order, $prefix, $flow_id ) ) {
 			return false;
 		}
 
-		$order->update_meta_data( self::ALERTED_META_PREFIX . $flow_id, '1' );
+		$order->update_meta_data( $prefix . $flow_id, '1' );
 		$order->save();
 		return true;
+	}
+
+	/**
+	 * Whether a marker of the flow is on the order.
+	 *
+	 * @param WC_Order $order   Order.
+	 * @param string   $prefix  One of the *_META_PREFIX constants.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	private static function is_marked( WC_Order $order, string $prefix, string $flow_id ): bool {
+		return '1' === (string) $order->get_meta( $prefix . $flow_id );
 	}
 
 	/**
@@ -786,7 +1009,7 @@ class Payjp_Replaced_Flow {
 	 * @param string   $flow_id PAY.JP Payment Flow ID.
 	 */
 	private static function is_reported( WC_Order $order, string $flow_id ): bool {
-		return '1' === (string) $order->get_meta( self::REPORTED_META_PREFIX . $flow_id );
+		return self::is_marked( $order, self::REPORTED_META_PREFIX, $flow_id );
 	}
 
 	/**

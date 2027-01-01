@@ -1546,6 +1546,151 @@ class ReplacedFlowTest extends TestCase {
 		$this->assertSame( [], $this->notes );
 	}
 
+	/**
+	 * Choosing another method clears the transaction ID. Saved between the two saves of
+	 * the request that moves the order, it leaves the order without any.
+	 */
+	#[Test]
+	#[DataProvider( 'authorizing_requests' )]
+	public function an_order_moved_on_after_a_switch_to_another_gateway_is_reported( string $request ): void {
+		$this->flows['pfw_1'] = 'requires_capture';
+		$this->before_status  = function (): void {
+			$order = $this->switch_to( 'cod' );
+			$order->save();
+			Payjp_Replaced_Flow::cancel_after_save( $order );
+		};
+
+		$this->find_payment( $request, 'requires_capture' );
+
+		$this->assertSame( [ 'cod', '' ], [ $this->stored['method'], $this->stored['transaction'] ] );
+		$this->assertSame( 'canceled', $this->flows['pfw_1'] );
+		array_shift( $this->notes );
+		$this->assert_voided_reported();
+	}
+
+	/**
+	 * The other payment is on the order: nothing has to be done about the authorization.
+	 */
+	#[Test]
+	public function an_order_paid_in_another_way_meanwhile_is_not_reported_as_cancelled(): void {
+		$this->flows['pfw_1'] = 'requires_capture';
+		$this->before_status  = function (): void {
+			$this->move_on( 'processing', 'stripe', '', 'ch_1' );
+			$this->flows['pfw_1'] = 'canceled';
+		};
+
+		$this->find_payment( 'webhook', 'requires_capture' );
+
+		$this->assertSame( 'ch_1', $this->stored['transaction'] );
+		$this->assertSame( [], $this->mails );
+	}
+
+	/**
+	 * @return array<string, array{int, string, string, string}>
+	 */
+	public static function failed_cancellations(): array {
+		return [
+			'cancelled, error answered' => [ 502, 'canceled', self::VOIDED_MAIL, 'can no longer be captured' ],
+			'cancelled, no answer'      => [ 0, 'canceled', self::VOIDED_MAIL, 'can no longer be captured' ],
+			'not cancelled, error'      => [ 502, 'requires_capture', self::DASHBOARD_MAIL, 'The payment was kept' ],
+			'not cancelled, no answer'  => [ 0, 'requires_capture', self::DASHBOARD_MAIL, 'The payment was kept' ],
+		];
+	}
+
+	/**
+	 * The cancellation fails, and the order moved on with the authorization meanwhile.
+	 *
+	 * @param int    $code   HTTP status of the answer; 0 for none.
+	 * @param string $status Status the flow has after it.
+	 * @param string $mail   Email expected.
+	 * @param string $note   Part of the note expected.
+	 */
+	#[Test]
+	#[DataProvider( 'failed_cancellations' )]
+	public function an_order_moved_on_during_a_failed_cancellation_is_reported( int $code, string $status, string $mail, string $note ): void {
+		$this->flows['pfw_1'] = 'requires_capture';
+		$this->on_request     = function ( string $request ) use ( $code, $status ): void {
+			if ( str_ends_with( $request, '/cancel' ) ) {
+				$this->flows['pfw_1'] = $status;
+				$this->complete_stored( 'pfw_1' );
+				throw new RuntimeException( 'No usable answer', $code );
+			}
+		};
+
+		$this->pay( WC_Gateway_Payjp_Paypay::class );
+
+		$this->assertSame( [ $mail ], $this->mails );
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( $note, $this->notes[0] );
+	}
+
+	#[Test]
+	public function the_webhook_asks_for_another_delivery_when_the_moved_order_cannot_be_read(): void {
+		$this->move_on( 'processing', 'payjp_paypay', 'pfw_2', 'pfw_1' );
+		$order          = $this->copy();
+		$this->readable = false;
+
+		$this->assertFalse( Payjp_Replaced_Flow::check_applied_authorization( $order, 'pfw_1', $this->api() ) );
+		$this->assertSame( [], $this->requests );
+	}
+
+	/**
+	 * The customer waits for it on the return URL.
+	 */
+	#[Test]
+	public function the_check_of_an_authorization_does_not_take_long(): void {
+		$this->move_on( 'processing', 'payjp_paypay', 'pfw_2', 'pfw_1' );
+		$this->flows['pfw_1'] = 'requires_capture';
+
+		$this->assertTrue( Payjp_Replaced_Flow::check_applied_authorization( $this->copy(), 'pfw_1', $this->api() ) );
+
+		$this->assertSame( [ 10 ], $this->timeouts );
+	}
+
+	// ── A payment that is kept (#114) ────────────────────────────────────
+
+	/**
+	 * The payment was not refunded, so the customer must not be asked to pay again.
+	 */
+	#[Test]
+	public function the_customer_sees_the_order_when_the_payment_is_kept_in_a_store_status(): void {
+		OrderUtil::$hpos      = false;
+		$this->flows['pfw_1'] = 'succeeded';
+		$this->replace_during( 'GET /payment_flows/pfw_1', 'shipped' );
+
+		$this->assertSame( self::RECEIVED_URL, $this->open_return_url() );
+
+		$this->assertSame( [ 'GET /payment_flows/pfw_1' ], $this->requests );
+		$this->assertSame( [ '[Test Store] PAY.JP payment confirmed for a closed order — action required' ], $this->mails );
+	}
+
+	/**
+	 * An authorization sets no paid date on an order for downloads only, and the store
+	 * can move that order to a status of its own before the capture.
+	 */
+	#[Test]
+	public function a_payment_on_an_order_in_a_store_status_without_a_paid_date_is_kept(): void {
+		$this->move_on( 'shipped', 'payjp_paypay', 'pfw_2', 'pfw_1' );
+		$this->stored['paid'] = false;
+
+		$this->webhook( 'payment_flow.succeeded', 'pfw_1' );
+
+		$this->assertSame( [], $this->requests );
+		$this->assertSame( [ self::DASHBOARD_MAIL ], $this->mails );
+	}
+
+	#[Test]
+	public function a_refund_that_was_reported_is_not_waited_for_again(): void {
+		OrderUtil::$hpos = false;
+		$this->move_on( 'processing', 'stripe', '', 'txn_other' );
+
+		$this->webhook( 'payment_flow.succeeded', 'pfw_1' );
+		$this->webhook( 'payment_flow.succeeded', 'pfw_1' );
+
+		$this->assertSame( [ 2 ], $this->waits );
+		$this->assert_refund_reported();
+	}
+
 	// ── Helpers ──────────────────────────────────────────────────────────────
 
 	/**

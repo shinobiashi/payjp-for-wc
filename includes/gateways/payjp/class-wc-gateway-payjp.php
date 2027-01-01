@@ -565,7 +565,10 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			// is paid by now, this is a second payment (#78).
 			if ( ! $completed_by_flow && $flow_id !== (string) $order->get_meta( '_payjp_payment_flow_id' ) ) {
 				Payjp_Replaced_Flow::settle( $order, $flow_id, $flow, $this->get_api() );
-				if ( $order->is_paid() ) {
+
+				// The payment can have been kept, also for an order in a status the store
+				// adds (#114). Do not ask for another one.
+				if ( Payjp_Settings::is_past_payment( Payjp_Settings::reload_order( $order ) ?? $order ) ) {
 					wp_safe_redirect( $order->get_checkout_order_received_url() );
 					exit;
 				}

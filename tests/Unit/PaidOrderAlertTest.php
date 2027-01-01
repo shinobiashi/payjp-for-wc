@@ -74,6 +74,13 @@ class PaidOrderAlertTest extends TestCase {
 	private array $moved = [];
 
 	/**
+	 * Seconds of each wait. The tests do not wait.
+	 *
+	 * @var int[]
+	 */
+	private array $waits = [];
+
+	/**
 	 * Statuses that is_paid() counts.
 	 *
 	 * @var string[]
@@ -95,6 +102,12 @@ class PaidOrderAlertTest extends TestCase {
 		Functions\when( 'wp_specialchars_decode' )->returnArg( 1 );
 		Functions\when( 'is_email' )->justReturn( true );
 		Functions\when( 'clean_post_cache' )->justReturn( null );
+		Functions\when( 'sleep' )->alias(
+			function ( int $seconds ): int {
+				$this->waits[] = $seconds;
+				return 0;
+			}
+		);
 		Functions\when( 'get_option' )->justReturn(
 			[
 				'webhook_secret'  => 'secret',
@@ -260,12 +273,10 @@ class PaidOrderAlertTest extends TestCase {
 		OrderUtil::$hpos = $hpos;
 		$this->reads     = [ [ 'processing', $transaction_id ] ];
 
-		$started = microtime( true );
 		$this->assertSame( 200, $this->deliver() );
-		$elapsed = microtime( true ) - $started;
 
 		$this->assertCount( 1, $this->mails );
-		$this->assertSame( $waits, $elapsed >= Payjp_Webhook_Handler::ORDER_SAVE_WAIT );
+		$this->assertSame( $waits ? [ Payjp_Settings::ORDER_SAVE_WAIT ] : [], $this->waits );
 	}
 
 	/**

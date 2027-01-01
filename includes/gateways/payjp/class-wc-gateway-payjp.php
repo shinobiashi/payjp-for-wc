@@ -471,6 +471,17 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			return;
 		}
 
+		// The webhook can have completed the order with this flow, into a status the
+		// store added that is neither paid nor payable, or be doing so right now (#112).
+		$own_flow_id = Payjp_Replaced_Flow::get_own_flow_id( $order );
+		if ( '' !== $own_flow_id && Payjp_Settings::is_in_store_status( $order ) ) {
+			$order = Payjp_Settings::wait_for_transaction( $order, $own_flow_id ) ?? $order;
+			if ( Payjp_Settings::is_in_store_status( $order ) && Payjp_Settings::is_advanced_by_flow( $order, $own_flow_id ) ) {
+				wp_safe_redirect( $order->get_checkout_order_received_url() );
+				exit;
+			}
+		}
+
 		if ( $order->is_paid() ) {
 			wp_safe_redirect( $order->get_checkout_order_received_url() );
 			exit;
@@ -525,6 +536,12 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			// have been cancelled, and completing the copy loaded above would undo
 			// that (#56): read it again and check it the same way.
 			$stored = Payjp_Settings::reload_order( $order );
+
+			// The webhook may be completing it right now (#112). What follows looks at
+			// the order as it is after the wait.
+			if ( null !== $stored && Payjp_Settings::is_in_store_status( $stored ) ) {
+				$stored = Payjp_Settings::wait_for_transaction( $stored, $flow_id );
+			}
 			if ( null === $stored ) {
 				$logger->log_error( 'handle_return: the order could not be read again (flow_id=' . $flow_id . ')', $order_id, null );
 				wc_add_notice( __( 'This order can no longer be paid.', 'payjp-for-wc' ), 'error' );
@@ -536,9 +553,12 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			// The webhook completed the order while PAY.JP was asked. Unlike the
 			// checks above, completion by this flow is looked at before the
 			// payable statuses: payment_complete() can move the order to a status
-			// the store adds that is neither paid nor payable, and releasing the
-			// flow of such an order would refund a payment it took.
-			$completed_by_flow = Payjp_Settings::is_completed_by_flow( $order, $flow_id );
+			// the store adds that is neither paid nor payable. In such a status the
+			// transaction ID is enough: an authorized order for downloads only has no
+			// paid date.
+			$in_store_status   = Payjp_Settings::is_in_store_status( $order );
+			$completed_by_flow = Payjp_Settings::is_completed_by_flow( $order, $flow_id )
+				|| ( $in_store_status && Payjp_Settings::is_advanced_by_flow( $order, $flow_id ) );
 
 			// The customer started over or chose another payment method meanwhile, in
 			// another tab. The order must not be completed with this flow, and when it
@@ -555,6 +575,15 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			}
 
 			if ( $completed_by_flow || $order->is_paid() ) {
+				wp_safe_redirect( $order->get_checkout_order_received_url() );
+				exit;
+			}
+
+			// The store moved the order on, and this payment is not on it. That is not a
+			// reason to refund (#112): the store is told and decides. The customer has
+			// paid, so do not ask for another payment.
+			if ( $in_store_status ) {
+				Payjp_Webhook_Handler::alert_payment_not_applied( $order, $flow_id, $flow );
 				wp_safe_redirect( $order->get_checkout_order_received_url() );
 				exit;
 			}
@@ -657,15 +686,16 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 
 	/**
 	 * Leave an order that stopped awaiting payment while PAY.JP was asked about
-	 * its payment, and keep that payment from staying taken (#56).
+	 * its payment, and keep that payment from staying taken (#56). Not for an order in a
+	 * status the store added: see Payjp_Webhook_Handler::alert_payment_not_applied() (#112).
 	 *
 	 * Called by the return URL and the poller when PAY.JP reports the order's
-	 * flow as succeeded or authorised but the order, read again, is neither paid
-	 * nor payable. The order is not completed. A cancelled order is left to its
-	 * cancellation: cancel_order() ran on woocommerce_order_status_cancelled and
-	 * tried to cancel or refund this flow (#24), and running it again here could
-	 * send a second refund while that one is in progress. Any other status
-	 * (refunded or trashed by hand, or a status the store adds) has no such hook,
+	 * flow as succeeded or authorised but the order, read again, is closed (see
+	 * Payjp_Settings::CLOSED_STATUSES). The order is not completed. A cancelled
+	 * order is left to its cancellation: cancel_order() ran on
+	 * woocommerce_order_status_cancelled and tried to cancel or refund this flow
+	 * (#24), and running it again here could send a second refund while that one is
+	 * in progress. Any other status (refunded or trashed by hand) has no such hook,
 	 * so the same cancellation or refund runs here. The note does not state the
 	 * result: the cancellation can end without cancelling or refunding (CLAUDE.md
 	 * decision 7).

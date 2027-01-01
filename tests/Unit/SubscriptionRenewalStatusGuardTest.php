@@ -403,6 +403,8 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 		// The charge is refunded by its flow ID and not saved to the order. Only the
 		// attempt moves on, so that a later charge gets a new Idempotency-Key (#57).
 		$stored->shouldReceive( 'get_meta' )->with( '_payjp_renewal_attempt' )->andReturn( '' );
+		// The flow of an earlier attempt on the payment page, not of this charge (#112).
+		$stored->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_page' );
 		$stored->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_renewal_attempt', '1' );
 		$stored->shouldReceive( 'save' )->once();
 		Functions\when( 'wc_get_order' )->justReturn( $stored );

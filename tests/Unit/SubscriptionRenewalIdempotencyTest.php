@@ -21,6 +21,7 @@
 
 namespace Payjp\Tests\Unit;
 
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use Brain\Monkey;
 use Brain\Monkey\Functions;
 use Mockery;
@@ -30,6 +31,7 @@ use Payjp_Settings;
 use Payjp_Subscriptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use WC_Order;
@@ -69,6 +71,20 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 	private array $events = array();
 
 	/**
+	 * Notes added to the order read again.
+	 *
+	 * @var string[]
+	 */
+	private array $notes = [];
+
+	/**
+	 * Subjects of the emails sent.
+	 *
+	 * @var string[]
+	 */
+	private array $mails = [];
+
+	/**
 	 * Subscription of the renewal order.
 	 *
 	 * @var WC_Subscription&\Mockery\MockInterface
@@ -87,6 +103,7 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 				'test_public_key' => 'pk_test_x',
 				'test_secret_key' => 'sk_test_x',
 				'enabled_methods' => [ 'card', 'paypay' ],
+				'alert_email'     => 'ops@example.com',
 			]
 		);
 		Functions\when( 'get_user_meta' )->justReturn( 'cus_1' );
@@ -112,6 +129,7 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		OrderUtil::reset();
 		Payjp_Settings::flush_cache();
 		Monkey\tearDown();
 		parent::tearDown();
@@ -132,10 +150,18 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 		$order->shouldReceive( 'has_status' )->andReturnUsing(
 			static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true )
 		);
+		$order->shouldReceive( 'is_paid' )->andReturn( in_array( $status, [ 'processing', 'completed' ], true ) );
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( 7 );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'read_meta_data' );
+		$order->shouldReceive( 'get_data_store' )->andReturn(
+			new class() {
+				public function get_current_class_name(): string {
+					return static::class;
+				}
+			}
+		);
 		$order->shouldReceive( 'get_meta' )->andReturnUsing( fn( string $key ): mixed => $this->meta[ $key ] ?? '' )->byDefault();
 		$order->shouldReceive( 'update_meta_data' )->andReturnUsing(
 			function ( string $key, mixed $value ): void {
@@ -656,6 +682,8 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 		$stored->shouldReceive( 'has_status' )->andReturnUsing(
 			static fn( string|array $statuses ): bool => in_array( $status, (array) $statuses, true )
 		);
+		$stored->shouldReceive( 'is_paid' )->andReturn( 'cancelled' !== $status );
+		$stored->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_r' );
 		$stored->shouldReceive( 'get_transaction_id' )->andReturn( 'pflw_r' );
 		$stored->shouldReceive( 'get_date_paid' )->andReturn( new \DateTimeImmutable() );
 		$stored->shouldReceive( 'add_order_note' )->once()->with(
@@ -670,5 +698,233 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
 
 		$this->assertSame( [ '/payment_flows' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+	}
+
+	/**
+	 * What the order can look like while the other call saves it: posts storage stores
+	 * the status before the transaction ID, but the flow is on the order before both
+	 * (#112). A renewal that was paid before and reopened still has the earlier
+	 * transaction; the store can move paid orders to a status both payment filters list
+	 * (#58), "partial-payment" here.
+	 *
+	 * @return array<string, array{0: string, 1: string}>
+	 */
+	public static function being_completed_provider(): array {
+		return [
+			'processing'                => [ 'processing', '' ],
+			'completed'                 => [ 'completed', '' ],
+			'store status'              => [ 'shipped', '' ],
+			'reopened'                  => [ 'processing', 'pflw_old' ],
+			'reopened, payable status'  => [ 'partial-payment', 'pflw_old' ],
+		];
+	}
+
+	/**
+	 * The transaction ID is there after the wait: the charge is the payment on the order.
+	 *
+	 * @param string $status         Status of the order read again.
+	 * @param string $transaction_id Transaction ID during the save.
+	 */
+	#[Test]
+	#[DataProvider( 'being_completed_provider' )]
+	public function charge_another_call_is_completing_the_order_with_is_kept( string $status, string $transaction_id ): void {
+		$waits = $this->arrange_overlap( $status, [ $transaction_id, 'pflw_r' ] );
+
+		$this->assertSame( [ '/payment_flows' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+		$this->assertSame( [ Payjp_Settings::ORDER_SAVE_WAIT ], $waits );
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( 'completed it with the same charge', $this->notes[0] );
+		$this->assertSame( [], $this->mails );
+		$this->assertSame( [], $this->events );
+	}
+
+	/**
+	 * The transaction ID does not come: the save takes longer, or the other call stopped
+	 * and the order was paid in another way. The store is told; the charge is not
+	 * refunded and does not replace the other payment.
+	 *
+	 * @param string $status         Status of the order read again.
+	 * @param string $transaction_id Transaction ID of the order.
+	 */
+	#[Test]
+	#[DataProvider( 'being_completed_provider' )]
+	public function charge_that_may_not_be_on_the_order_is_reported( string $status, string $transaction_id ): void {
+		foreach ( [ false, true ] as $hpos ) {
+			OrderUtil::$hpos       = $hpos;
+			Payjp_API::$post_calls = [];
+			$this->notes           = [];
+			$this->mails           = [];
+			$this->meta            = [];
+			$this->events          = [];
+
+			$waits = $this->arrange_overlap( $status, [ $transaction_id ] );
+
+			$this->assertSame( [ '/payment_flows' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+			$this->assertSame( $hpos ? [] : [ Payjp_Settings::ORDER_SAVE_WAIT ], $waits );
+			$this->assertCount( 1, $this->notes );
+			$this->assertStringContainsString( 'NOT reflected on this order', $this->notes[0] );
+			$this->assertCount( 1, $this->mails );
+			$this->assertNotContains( 'payment_complete:pflw_r', $this->events );
+			// A later charge must not get this flow back.
+			$this->assertSame( '1', $this->meta[ self::ATTEMPT_META ] );
+		}
+	}
+
+	/**
+	 * The same for a renewal that was not paid before, in a store that moves paid orders
+	 * to a status both payment filters list: the order is not completed a second time.
+	 */
+	#[Test]
+	public function charge_being_completed_into_a_payable_status_is_waited_for(): void {
+		$waits = $this->arrange_overlap( 'partial-payment', [ '', 'pflw_r' ] );
+
+		$this->assertSame( [ Payjp_Settings::ORDER_SAVE_WAIT ], $waits );
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( 'completed it with the same charge', $this->notes[0] );
+		$this->assertSame( [], $this->events );
+	}
+
+	/**
+	 * The other call stopped before it completed the order, which still awaits payment
+	 * in such a status: this call completes it.
+	 */
+	#[Test]
+	public function charge_of_an_order_still_awaiting_payment_completes_it(): void {
+		$this->arrange_overlap( 'partial-payment', [ '' ] );
+
+		$this->assertSame( [ '/payment_flows' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+		$this->assertContains( 'payment_complete:pflw_r', $this->events );
+		$this->assertSame( [], $this->mails );
+	}
+
+	/**
+	 * The same for an order that is still pending: there is nothing to wait for.
+	 */
+	#[Test]
+	public function charge_of_a_pending_order_with_the_flow_completes_it_without_a_wait(): void {
+		$waits = $this->arrange_overlap( 'pending', [ '' ] );
+
+		$this->assertSame( [], $waits );
+		$this->assertContains( 'payment_complete:pflw_r', $this->events );
+	}
+
+	/**
+	 * A renewal that was paid before and reopened keeps that transaction and its paid
+	 * date. Closed during the charge, it does not take the charge.
+	 *
+	 * @param string $status Status of the order read again.
+	 */
+	#[Test]
+	#[TestWith( [ 'cancelled' ] )]
+	#[TestWith( [ 'refunded' ] )]
+	public function charge_of_a_reopened_order_closed_meanwhile_is_refunded( string $status ): void {
+		$waits = $this->arrange_overlap( $status, [ 'pflw_old' ] );
+
+		$this->assertSame( [ '/payment_flows', '/payment_refunds' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+		$this->assertSame( [], $waits );
+		$this->assertSame( [], $this->mails );
+	}
+
+	/**
+	 * The order was cancelled during the wait, and has no payment.
+	 */
+	#[Test]
+	public function charge_of_an_order_cancelled_during_the_wait_is_refunded(): void {
+		$this->arrange_overlap( 'shipped', [ '' ], 'cancelled' );
+
+		$this->assertSame( [ '/payment_flows', '/payment_refunds' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
+		$this->assertSame( [], $this->mails );
+	}
+
+	/**
+	 * Charge a renewal while another call stores the flow on the order.
+	 *
+	 * @param string       $status          Status of the order read again.
+	 * @param list<string> $transaction_ids Transaction ID at each read; the last one stays.
+	 * @param string       $later_status    Status from the second read on; empty for the same.
+	 * @return list<int> Seconds of each wait.
+	 */
+	private function arrange_overlap( string $status, array $transaction_ids, string $later_status = '' ): array {
+		$waits = [];
+		Functions\when( 'sleep' )->alias(
+			static function ( int $seconds ) use ( &$waits ): int {
+				$waits[] = $seconds;
+				return 0;
+			}
+		);
+		Functions\when( 'wc_get_order_status_name' )->returnArg( 1 );
+		Functions\when( 'get_bloginfo' )->justReturn( 'Shop' );
+		Functions\when( 'wp_specialchars_decode' )->returnArg( 1 );
+		Functions\when( 'is_email' )->justReturn( true );
+		Functions\when( 'wp_mail' )->alias(
+			function ( string $to, string $subject ): bool {
+				$this->mails[] = $subject;
+				return true;
+			}
+		);
+		Functions\when( 'apply_filters' )->alias(
+			static fn( string $hook, mixed $value ): mixed => str_starts_with( $hook, 'woocommerce_valid_order_statuses_for_payment' )
+				? array_merge( $value, [ 'partial-payment' ] )
+				: $value
+		);
+		self::charge_succeeds();
+		Payjp_API::$post_responses['/payment_refunds'] = [ 'id' => 'pyre_1' ];
+
+		$order = $this->renewal_order();
+		$reads = 0;
+		$build = function () use ( $status, $later_status, $transaction_ids, &$reads ): WC_Order {
+			$transaction_id = $transaction_ids[ min( $reads, count( $transaction_ids ) - 1 ) ];
+			$stored         = $this->renewal_order( 0 < $reads && '' !== $later_status ? $later_status : $status );
+			++$reads;
+			$stored->shouldReceive( 'get_transaction_id' )->andReturn( $transaction_id );
+			// Posts storage stores the paid date after the transaction ID, so it can still be missing.
+			$stored->shouldReceive( 'get_date_paid' )->andReturn( 'pflw_old' === $transaction_id ? new \DateTimeImmutable() : null );
+			$stored->shouldReceive( 'get_order_number' )->andReturn( '5' );
+			$stored->shouldReceive( 'get_edit_order_url' )->andReturn( 'https://example.com/order/5' );
+			$stored->shouldReceive( 'get_meta_data' )->andReturn( [] );
+			$stored->shouldReceive( 'add_order_note' )->andReturnUsing(
+				function ( string $note ): void {
+					$this->notes[] = $note;
+				}
+			);
+			return $stored;
+		};
+		// Built before the call: renewal_order() replaces wc_get_order().
+		$stored = [ $build(), $build() ];
+		Functions\when( 'wc_get_order' )->alias(
+			static function () use ( &$stored ): WC_Order {
+				return 1 < count( $stored ) ? array_shift( $stored ) : $stored[0];
+			}
+		);
+		$this->meta['_payjp_payment_flow_id'] = 'pflw_r';
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		return $waits;
+	}
+
+	/**
+	 * The order was closed before the other call completed it, or was paid with another
+	 * flow: the charge is still refunded (#56).
+	 *
+	 * @param string $status  Status of the order read again.
+	 * @param string $flow_id Flow on the order read again.
+	 */
+	#[Test]
+	#[TestWith( [ 'cancelled', 'pflw_r' ] )]
+	#[TestWith( [ 'refunded', 'pflw_r' ] )]
+	#[TestWith( [ 'processing', 'pflw_page' ] )]
+	#[TestWith( [ 'shipped', '' ] )]
+	public function charge_that_is_not_on_the_order_is_refunded( string $status, string $flow_id ): void {
+		Functions\when( 'wc_get_order_status_name' )->returnArg( 1 );
+		self::charge_succeeds();
+		Payjp_API::$post_responses['/payment_refunds'] = [ 'id' => 'pyre_1' ];
+		$order = $this->renewal_order();
+		$this->renewal_order( $status );
+		$this->meta['_payjp_payment_flow_id'] = $flow_id;
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $order );
+
+		$this->assertSame( [ '/payment_flows', '/payment_refunds' ], array_column( Payjp_API::$post_calls, 'endpoint' ) );
 	}
 }

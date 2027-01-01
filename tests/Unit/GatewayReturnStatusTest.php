@@ -70,6 +70,7 @@ class GatewayReturnStatusTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [] );
 		Functions\when( 'as_unschedule_action' )->justReturn( 0 );
 		Functions\when( 'clean_post_cache' )->justReturn();
+		Functions\when( 'sleep' )->justReturn( 0 );
 		Functions\when( 'wc_get_checkout_url' )->justReturn( self::CHECKOUT_URL );
 		Functions\when( 'wp_safe_redirect' )->alias(
 			static function ( string $url ): void {
@@ -188,6 +189,7 @@ class GatewayReturnStatusTest extends TestCase {
 	public function order_in_a_status_only_the_payment_filter_lists_is_refused(): void {
 		$this->add_payable_status( 'quote-accepted', false );
 		$order = $this->order_in( 'quote-accepted' );
+		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldNotReceive( 'payment_complete' );
 		$this->api->shouldNotReceive( 'get' );
 		Functions\expect( 'wc_add_notice' )->once()->with( 'This order can no longer be paid.', 'error' );

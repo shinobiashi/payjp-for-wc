@@ -220,7 +220,14 @@ class Payjp_Pending_Payment_Monitor {
 			// asked, and completing the copy loaded above would undo a cancellation
 			// (#56). Read it again and check it the same way. Also for a flow that did
 			// not complete: starting a new payment cancels the earlier flow (#78).
-			$stored = Payjp_Settings::reload_order( $order );
+			$stored       = Payjp_Settings::reload_order( $order );
+			$is_confirmed = in_array( $status, array( 'succeeded', 'requires_capture' ), true );
+
+			// The webhook or the return URL may be completing it right now (#112). What
+			// follows looks at the order as it is after the wait.
+			if ( null !== $stored && $is_confirmed && Payjp_Settings::is_in_store_status( $stored ) ) {
+				$stored = Payjp_Settings::wait_for_transaction( $stored, $flow_id );
+			}
 			if ( null === $stored ) {
 				self::logger()->log_error( 'poll_flow: the order could not be read again (flow_id=' . $flow_id . ')', $order_id, null );
 				return;
@@ -230,8 +237,11 @@ class Payjp_Pending_Payment_Monitor {
 			// Completed meanwhile, by the webhook or the return URL. Completion by
 			// this flow is looked at before the payable statuses, as in
 			// handle_return(): a status the store adds after payment can be neither
-			// paid nor payable, and releasing the flow would refund the payment.
-			if ( Payjp_Settings::is_completed_by_flow( $order, $flow_id ) ) {
+			// paid nor payable.
+			$in_store_status = Payjp_Settings::is_in_store_status( $order );
+			if ( Payjp_Settings::is_completed_by_flow( $order, $flow_id )
+				|| ( $in_store_status && Payjp_Settings::is_advanced_by_flow( $order, $flow_id ) )
+			) {
 				self::clear( $order );
 				return;
 			}
@@ -255,9 +265,16 @@ class Payjp_Pending_Payment_Monitor {
 				return;
 			}
 
+			// As in handle_return(): the store is told, and nothing is refunded (#112).
+			if ( $is_confirmed && $in_store_status ) {
+				Payjp_Webhook_Handler::alert_payment_not_applied( $order, $flow_id, $flow );
+				self::clear( $order );
+				return;
+			}
+
 			// Nothing was taken by a flow that did not complete, so there is nothing to
 			// release. Below, it fails the order only while that is still unpaid.
-			if ( ! Payjp_Settings::is_payable_status( $order ) && in_array( $status, array( 'succeeded', 'requires_capture' ), true ) ) {
+			if ( $is_confirmed && ! Payjp_Settings::is_payable_status( $order ) ) {
 				$gateway = self::get_gateway( $order );
 				if ( null === $gateway ) {
 					self::logger()->log_error( 'poll_flow: no PAY.JP gateway to release the flow of a closed order (flow_id=' . $flow_id . ')', $order_id, null );

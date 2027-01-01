@@ -1418,6 +1418,7 @@ class ReplacedFlowTest extends TestCase {
 		};
 
 		$this->pay( WC_Gateway_Payjp_Paypay::class );
+		$this->assertSame( [ self::VOIDED_MAIL ], $this->mails );
 		$this->assertSame( 200, $this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' ) );
 
 		$this->assertSame( 'canceled', $this->flows['pfw_1'] );

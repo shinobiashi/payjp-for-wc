@@ -57,6 +57,16 @@ class Payjp_Replaced_Flow {
 	const ALERTED_META_PREFIX = '_payjp_replaced_flow_alerted_';
 
 	/**
+	 * Prefix of the order meta key set once the store was told that the authorization
+	 * the order moved on with was cancelled. Apart from the one above: it can be
+	 * cancelled after the store was asked to look after it, and the goods must not be
+	 * shipped then (#114).
+	 *
+	 * @var string
+	 */
+	const VOIDED_META_PREFIX = '_payjp_replaced_flow_voided_';
+
+	/**
 	 * Seconds to wait for PAY.JP to cancel a flow. The customer waits too, and can have
 	 * switched to another gateway because PAY.JP does not answer.
 	 *
@@ -105,7 +115,8 @@ class Payjp_Replaced_Flow {
 			$data,
 			static fn( $key ): bool => ! in_array( $key, array( '_payjp_payment_flow_id', '_payjp_client_secret', self::META_KEY ), true )
 				&& ! str_starts_with( (string) $key, self::REPORTED_META_PREFIX )
-				&& ! str_starts_with( (string) $key, self::ALERTED_META_PREFIX ),
+				&& ! str_starts_with( (string) $key, self::ALERTED_META_PREFIX )
+				&& ! str_starts_with( (string) $key, self::VOIDED_META_PREFIX ),
 			ARRAY_FILTER_USE_KEY
 		);
 	}
@@ -403,7 +414,7 @@ class Payjp_Replaced_Flow {
 
 		if ( ! self::has_moved_on( $stored, $flow_id )
 			|| ! self::is_moved_by_authorization( $stored, $flow_id )
-			|| self::is_alerted( $stored, $flow_id )
+			|| self::is_marked( $stored, self::VOIDED_META_PREFIX, $flow_id )
 		) {
 			return true;
 		}
@@ -420,7 +431,13 @@ class Payjp_Replaced_Flow {
 			return false;
 		}
 
-		if ( ! isset( $flow['status'] ) || 'canceled' !== $flow['status'] ) {
+		// Payjp_API gives an empty array for an answer without a JSON object.
+		if ( ! isset( $flow['status'] ) || ! is_string( $flow['status'] ) || '' === $flow['status'] ) {
+			self::logger()->log_error( 'Authorization of a replaced flow not checked: no status in the answer (flow_id=' . $flow_id . ')', $order->get_id(), null );
+			return false;
+		}
+
+		if ( 'canceled' !== $flow['status'] ) {
 			return true;
 		}
 
@@ -934,7 +951,7 @@ class Payjp_Replaced_Flow {
 	 * @param string   $flow_id PAY.JP Payment Flow ID.
 	 */
 	private static function report_voided_authorization( WC_Order $order, string $flow_id ): void {
-		if ( ! self::mark_alerted( $order, $flow_id ) ) {
+		if ( ! self::mark_alerted( $order, $flow_id, self::VOIDED_META_PREFIX ) ) {
 			return;
 		}
 
@@ -956,30 +973,33 @@ class Payjp_Replaced_Flow {
 	}
 
 	/**
-	 * Note on the order that the store is asked to look after the flow.
+	 * Note on the order that the store is asked to look after the flow, or told that its
+	 * authorization was cancelled.
 	 *
 	 * @param WC_Order $order   Order.
 	 * @param string   $flow_id PAY.JP Payment Flow ID.
-	 * @return bool False when it was asked before.
+	 * @param string   $prefix  ALERTED_META_PREFIX or VOIDED_META_PREFIX.
+	 * @return bool False when it was noted before.
 	 */
-	private static function mark_alerted( WC_Order $order, string $flow_id ): bool {
-		if ( self::is_alerted( $order, $flow_id ) ) {
+	private static function mark_alerted( WC_Order $order, string $flow_id, string $prefix = self::ALERTED_META_PREFIX ): bool {
+		if ( self::is_marked( $order, $prefix, $flow_id ) ) {
 			return false;
 		}
 
-		$order->update_meta_data( self::ALERTED_META_PREFIX . $flow_id, '1' );
+		$order->update_meta_data( $prefix . $flow_id, '1' );
 		$order->save();
 		return true;
 	}
 
 	/**
-	 * Whether the store was already asked to look after the flow.
+	 * Whether a marker of the flow is on the order.
 	 *
 	 * @param WC_Order $order   Order.
+	 * @param string   $prefix  One of the *_META_PREFIX constants.
 	 * @param string   $flow_id PAY.JP Payment Flow ID.
 	 */
-	private static function is_alerted( WC_Order $order, string $flow_id ): bool {
-		return '1' === (string) $order->get_meta( self::ALERTED_META_PREFIX . $flow_id );
+	private static function is_marked( WC_Order $order, string $prefix, string $flow_id ): bool {
+		return '1' === (string) $order->get_meta( $prefix . $flow_id );
 	}
 
 	/**
@@ -989,7 +1009,7 @@ class Payjp_Replaced_Flow {
 	 * @param string   $flow_id PAY.JP Payment Flow ID.
 	 */
 	private static function is_reported( WC_Order $order, string $flow_id ): bool {
-		return '1' === (string) $order->get_meta( self::REPORTED_META_PREFIX . $flow_id );
+		return self::is_marked( $order, self::REPORTED_META_PREFIX, $flow_id );
 	}
 
 	/**

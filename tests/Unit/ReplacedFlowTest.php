@@ -734,6 +734,7 @@ class ReplacedFlowTest extends TestCase {
 					'_payjp_replaced_flow_id'             => 'pfw_1',
 					'_payjp_replaced_flow_reported_pfw_1' => '1',
 					'_payjp_replaced_flow_alerted_pfw_1'  => '1',
+					'_payjp_replaced_flow_voided_pfw_1'   => '1',
 				]
 			)
 		);
@@ -1633,6 +1634,37 @@ class ReplacedFlowTest extends TestCase {
 
 		$this->assertFalse( Payjp_Replaced_Flow::check_applied_authorization( $order, 'pfw_1', $this->api() ) );
 		$this->assertSame( [], $this->requests );
+	}
+
+	/**
+	 * PAY.JP answered without a status: that does not mean that the authorization stands.
+	 */
+	#[Test]
+	public function the_webhook_asks_for_another_delivery_when_the_answer_has_no_status(): void {
+		$this->move_on( 'processing', 'payjp_paypay', 'pfw_2', 'pfw_1' );
+
+		foreach ( [ [], [ 'status' => '' ], [ 'status' => [ 'canceled' ] ] ] as $answer ) {
+			$api = Mockery::mock( Payjp_API::class );
+			$api->shouldReceive( 'get' )->once()->andReturn( $answer );
+			$this->assertFalse( Payjp_Replaced_Flow::check_applied_authorization( $this->copy(), 'pfw_1', $api ) );
+		}
+		$this->assertSame( [], $this->mails );
+	}
+
+	/**
+	 * The store was asked to look after the authorization first. That it is gone by now
+	 * is another message: the goods must not be shipped.
+	 */
+	#[Test]
+	public function an_authorization_cancelled_after_another_alert_is_reported_too(): void {
+		$this->move_on( 'processing', 'payjp_paypay', 'pfw_2', 'pfw_1' );
+		$this->stored['meta'][] = [ '_payjp_replaced_flow_alerted_pfw_1', '1' ];
+		$this->flows['pfw_1']   = 'canceled';
+
+		$this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' );
+		$this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' );
+
+		$this->assert_voided_reported();
 	}
 
 	/**

@@ -626,6 +626,7 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 			Payjp_Pending_Payment_Monitor::clear( $order );
 			$logger->log_event( 'authorized', $order_id, array( 'flow_id' => $flow_id ) );
 			$this->after_payment_complete( $order, $flow );
+			Payjp_Replaced_Flow::check_applied_authorization( $order, $flow_id, $this->get_api() );
 			wp_safe_redirect( $order->get_checkout_order_received_url() );
 			exit;
 		}

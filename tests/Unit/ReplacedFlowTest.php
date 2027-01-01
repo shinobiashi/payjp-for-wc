@@ -9,7 +9,8 @@
  * another flow while PAY.JP was asked.
  *
  * Orders here are copies of one stored order, as separate requests read them: a copy
- * keeps what it read, and only save() changes the stored order.
+ * keeps what it read, and only save() changes the stored order. HPOS is on unless a
+ * test turns it off: only posts storage shows an order in the middle of a save (#114).
  *
  * @package Payjp_For_WooCommerce
  */
@@ -17,6 +18,7 @@
 namespace Payjp\Tests\Unit;
 
 use ArtisanWorkshop\WCLogger\v1_0_0\JP4WC_Logger;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use Brain\Monkey;
 use Brain\Monkey\Functions;
 use Mockery;
@@ -52,6 +54,10 @@ class ReplacedFlowTest extends TestCase {
 	private const RECEIVED_URL = 'https://example.com/order-received/1';
 	private const CHECKOUT_URL = 'https://example.com/checkout';
 	private const PAY_URL      = 'https://example.com/order-pay/1';
+
+	private const DASHBOARD_MAIL = '[Test Store] PAY.JP payment must be managed on the dashboard — action required';
+	private const UNCLEAR_MAIL   = '[Test Store] PAY.JP payment succeeded for an order already marked as paid — action required';
+	private const VOIDED_MAIL    = '[Test Store] PAY.JP authorization was cancelled for an order in progress — action required';
 
 	/**
 	 * The stored order.
@@ -136,6 +142,28 @@ class ReplacedFlowTest extends TestCase {
 	private $on_request = null;
 
 	/**
+	 * Called before an authorization moves the order, once. Another request can change
+	 * the stored order here.
+	 *
+	 * @var callable(): void|null
+	 */
+	private $before_status = null;
+
+	/**
+	 * Called during the wait for another request to finish saving the order.
+	 *
+	 * @var callable(): void|null
+	 */
+	private $on_wait = null;
+
+	/**
+	 * Seconds waited.
+	 *
+	 * @var int[]
+	 */
+	private array $waits = [];
+
+	/**
 	 * Settings of the plugin.
 	 *
 	 * @var array<string, mixed>
@@ -156,6 +184,7 @@ class ReplacedFlowTest extends TestCase {
 		Payjp_API::reset();
 		WC_Payment_Tokens::reset();
 		JP4WC_Logger::$errors = [];
+		OrderUtil::$hpos      = true;
 		$this->stored         = [
 			'status'      => 'pending',
 			'method'      => 'payjp_paypay',
@@ -205,6 +234,15 @@ class ReplacedFlowTest extends TestCase {
 				return true;
 			}
 		);
+		Functions\when( 'sleep' )->alias(
+			function ( int $seconds ): int {
+				$this->waits[] = $seconds;
+				if ( null !== $this->on_wait ) {
+					( $this->on_wait )();
+				}
+				return 0;
+			}
+		);
 		Functions\when( 'wc_get_order' )->alias( fn(): WC_Order|false => $this->readable ? $this->copy() : false );
 		Functions\when( 'wc_get_orders' )->alias(
 			function ( array $args ): array {
@@ -228,6 +266,7 @@ class ReplacedFlowTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		OrderUtil::reset();
 		Payjp_Webhook_Handler::set_api_factory( null );
 		Payjp_Pending_Payment_Monitor::set_api_factory( null );
 		Payjp_Replaced_Flow::set_api_factory( null );
@@ -1194,7 +1233,376 @@ class ReplacedFlowTest extends TestCase {
 		$this->assertSame( [ 'GET /payment_flows/pfw_1' ], $this->requests );
 	}
 
+	// ── Posts storage: the order is being completed right now (#114) ─────
+
+	/**
+	 * The requests that find out about the payment of pfw_1, and what the order refers
+	 * to by then.
+	 *
+	 * @return array<string, array{string, string, string}>
+	 */
+	public static function overlapping_requests(): array {
+		return [
+			'the customer starts over'    => [ 'pay', 'payjp_paypay', 'pfw_2' ],
+			'the customer comes back'     => [ 'return', 'payjp_paypay', 'pfw_2' ],
+			'the poller'                  => [ 'poller', 'payjp_paypay', 'pfw_2' ],
+			'the webhook'                 => [ 'webhook', 'payjp_paypay', 'pfw_2' ],
+			'webhook, no flow on the order' => [ 'webhook', 'cod', '' ],
+			'return, no flow on the order'  => [ 'return', 'cod', '' ],
+		];
+	}
+
+	/**
+	 * Posts storage shows the new status before the transaction ID. The payment is on
+	 * the order once the save is done.
+	 */
+	#[Test]
+	#[DataProvider( 'overlapping_requests' )]
+	public function a_payment_that_is_completing_the_order_is_not_refunded( string $request, string $method, string $flow_id ): void {
+		$this->on_wait = fn() => $this->complete_stored( 'pfw_1' );
+
+		$this->find_payment_during_save( $request, $method, $flow_id );
+
+		$this->assertSame( [ 2 ], $this->waits );
+		$this->assertNotContains( 'POST /payment_refunds pfw_1', $this->requests );
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( 'The payment was kept', $this->notes[0] );
+		$this->assertSame( [ self::DASHBOARD_MAIL ], $this->mails );
+	}
+
+	/**
+	 * An order that was paid, reopened and is paid again shows the earlier transaction.
+	 */
+	#[Test]
+	public function a_payment_that_is_completing_a_reopened_order_is_not_refunded(): void {
+		$this->on_wait = fn() => $this->complete_stored( 'pfw_1' );
+
+		$this->find_payment_during_save( 'webhook', 'payjp_paypay', 'pfw_2', 'pfw_0' );
+
+		$this->assertSame( [ 2 ], $this->waits );
+		$this->assertSame( [], $this->requests );
+		$this->assertSame( [ self::DASHBOARD_MAIL ], $this->mails );
+	}
+
+	/**
+	 * The save takes longer than the wait, or the order was paid in a way that sets no
+	 * transaction ID. The store decides, and is asked once.
+	 */
+	#[Test]
+	#[DataProvider( 'overlapping_requests' )]
+	public function a_payment_that_stays_unclear_is_reported_and_kept( string $request, string $method, string $flow_id ): void {
+		$this->find_payment_during_save( $request, $method, $flow_id );
+		$this->assertSame( 200, $this->webhook( 'payment_flow.succeeded', 'pfw_1' ) );
+
+		$this->assertSame( [ 2 ], $this->waits, 'The second request does not wait.' );
+		$this->assertNotContains( 'POST /payment_refunds pfw_1', $this->requests );
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( 'was not refunded automatically', $this->notes[0] );
+		$this->assertStringContainsString( 'pfw_1', $this->notes[0] );
+		$this->assertSame( [ self::UNCLEAR_MAIL ], $this->mails );
+		$this->assertSame( 'processing', $this->stored['status'] );
+	}
+
+	/**
+	 * A status that the store added says no more than a paid one.
+	 */
+	#[Test]
+	public function a_payment_for_an_order_in_a_store_status_is_kept_too(): void {
+		OrderUtil::$hpos = false;
+		$this->move_on( 'shipped', 'payjp_paypay', 'pfw_2' );
+
+		$this->webhook( 'payment_flow.succeeded', 'pfw_1' );
+
+		$this->assertSame( [ 2 ], $this->waits );
+		$this->assertSame( [], $this->requests );
+		$this->assertCount( 1, $this->mails );
+	}
+
+	/**
+	 * @return array<string, array{string, string[], string}>
+	 */
+	public static function orders_with_another_transaction(): array {
+		$refund = [ 'POST /payment_refunds pfw_1' ];
+		return [
+			// Possibly the earlier payment of a reopened order that pfw_1 completes.
+			'PayPay' => [ 'payjp_paypay', [], self::UNCLEAR_MAIL ],
+			'card'   => [ 'payjp_card', [], self::UNCLEAR_MAIL ],
+			'Stripe' => [ 'stripe', $refund, '[Test Store] PAY.JP earlier payment refunded automatically' ],
+		];
+	}
+
+	/**
+	 * @param string   $method   Payment method of the order.
+	 * @param string[] $requests Requests expected.
+	 * @param string   $mail     Email expected.
+	 */
+	#[Test]
+	#[DataProvider( 'orders_with_another_transaction' )]
+	public function another_transaction_pays_the_order_only_with_another_gateway( string $method, array $requests, string $mail ): void {
+		OrderUtil::$hpos = false;
+		$this->move_on( 'processing', $method, 'stripe' === $method ? '' : 'pfw_2', 'txn_other' );
+
+		$this->webhook( 'payment_flow.succeeded', 'pfw_1' );
+
+		$this->assertSame( [ 2 ], $this->waits );
+		$this->assertSame( $requests, $this->requests );
+		$this->assertSame( [ $mail ], $this->mails );
+	}
+
+	/**
+	 * @return array<string, array{string, string, string}>
+	 */
+	public static function clear_orders(): array {
+		return [
+			'paid twice'      => [ 'processing', 'pfw_2', 'pfw_2' ],
+			'awaits payment'  => [ 'pending', 'pfw_2', '' ],
+			'cancelled'       => [ 'cancelled', 'pfw_2', '' ],
+		];
+	}
+
+	/**
+	 * The customer can be waiting in the checkout.
+	 */
+	#[Test]
+	#[DataProvider( 'clear_orders' )]
+	public function an_order_that_pfw_1_did_not_pay_is_refunded_without_a_wait( string $status, string $flow_id, string $transaction ): void {
+		OrderUtil::$hpos = false;
+		$this->move_on( $status, 'payjp_paypay', $flow_id, $transaction );
+
+		$this->webhook( 'payment_flow.succeeded', 'pfw_1' );
+
+		$this->assertSame( [], $this->waits );
+		$this->assert_refund_reported();
+	}
+
+	#[Test]
+	public function with_hpos_nothing_is_waited_for(): void {
+		$this->move_on( 'processing', 'cod', '' );
+
+		$this->webhook( 'payment_flow.succeeded', 'pfw_1' );
+
+		$this->assertSame( [], $this->waits );
+		$this->assert_refund_reported();
+	}
+
+	#[Test]
+	public function an_order_that_cannot_be_read_after_the_wait_is_left_alone(): void {
+		OrderUtil::$hpos = false;
+		$this->move_on( 'processing' );
+		$this->on_wait = function (): void {
+			$this->readable = false;
+		};
+
+		$this->assertSame( 503, $this->webhook( 'payment_flow.succeeded', 'pfw_1' ) );
+
+		$this->assertSame( [], $this->requests );
+		$this->assertSame( [], $this->notes );
+	}
+
+	// ── An authorization is cancelled while it moves the order (#114) ───
+
+	/**
+	 * The webhook saves the order before PAY.JP answers the cancellation.
+	 *
+	 * @param bool $paid Whether the order has a paid date.
+	 */
+	#[Test]
+	#[DataProvider( 'paid_dates' )]
+	public function an_order_moved_on_during_the_cancellation_is_reported_once( bool $paid ): void {
+		$this->flows['pfw_1'] = 'requires_capture';
+		$this->on_request     = function ( string $request ) use ( $paid ): void {
+			if ( str_ends_with( $request, '/cancel' ) ) {
+				$this->complete_stored( 'pfw_1' );
+				$this->stored['paid'] = $paid;
+			}
+		};
+
+		$this->pay( WC_Gateway_Payjp_Paypay::class );
+		$this->assertSame( 200, $this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' ) );
+
+		$this->assertSame( 'canceled', $this->flows['pfw_1'] );
+		$this->assert_voided_reported();
+	}
+
+	/**
+	 * As above, when the webhook or the poller cancels the authorization.
+	 */
+	#[Test]
+	public function an_order_moved_on_while_its_authorization_is_settled_is_reported(): void {
+		$this->move_on();
+		$this->flows['pfw_1'] = 'requires_capture';
+		$this->on_request     = fn() => $this->complete_stored( 'pfw_1' );
+
+		$this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' );
+
+		$this->assert_voided_reported();
+	}
+
+	/**
+	 * @return array<string, array{string}>
+	 */
+	public static function authorizing_requests(): array {
+		return [
+			'the webhook'    => [ 'webhook' ],
+			'the return URL' => [ 'return' ],
+			'the poller'     => [ 'poller' ],
+		];
+	}
+
+	/**
+	 * The customer starts over after the last look at the order, and the order is saved
+	 * only after the flow was cancelled.
+	 */
+	#[Test]
+	#[DataProvider( 'authorizing_requests' )]
+	public function an_order_moved_on_after_the_cancellation_is_reported_once( string $request ): void {
+		$this->flows['pfw_1'] = 'requires_capture';
+		$this->before_status  = fn() => $this->pay( WC_Gateway_Payjp_Card::class );
+
+		$this->find_payment( $request, 'requires_capture' );
+		$this->assertSame( 200, $this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' ) );
+
+		$this->assertSame( 'canceled', $this->flows['pfw_1'] );
+		$this->assertSame( 'pfw_2', $this->meta( '_payjp_payment_flow_id' ) );
+		$this->assertStringContainsString( 'authorised', array_shift( $this->notes ) );
+		$this->assert_voided_reported();
+	}
+
+	/**
+	 * Another flow on the order does not mean that the authorization is gone.
+	 */
+	#[Test]
+	#[DataProvider( 'authorizing_requests' )]
+	public function a_standing_authorization_is_not_reported_as_cancelled( string $request ): void {
+		$this->flows['pfw_1'] = 'requires_capture';
+		$this->before_status  = function (): void {
+			$this->stored['meta'][] = [ '_payjp_replaced_flow_id', 'pfw_1' ];
+			$this->set_meta( '_payjp_payment_flow_id', 'pfw_2' );
+		};
+
+		$this->find_payment( $request, 'requires_capture' );
+
+		$this->assertSame( 'processing', $this->stored['status'] );
+		$this->assertCount( 1, $this->notes );
+		$this->assertSame( [], $this->mails );
+	}
+
+	#[Test]
+	#[DataProvider( 'authorizing_requests' )]
+	public function an_authorized_order_that_kept_its_flow_asks_nothing_more( string $request ): void {
+		$this->flows['pfw_1'] = 'requires_capture';
+
+		$this->find_payment( $request, 'requires_capture' );
+
+		$this->assertSame( [ 'GET /payment_flows/pfw_1' ], $this->requests );
+		$this->assertSame( 'processing', $this->stored['status'] );
+		$this->assertSame( [], $this->mails );
+	}
+
+	/**
+	 * The webhook could not ask PAY.JP whether the authorization was cancelled.
+	 */
+	#[Test]
+	public function an_authorization_that_could_not_be_checked_is_checked_on_the_next_delivery(): void {
+		$this->flows['pfw_1'] = 'requires_capture';
+		$this->before_status  = function (): void {
+			$this->pay( WC_Gateway_Payjp_Card::class );
+			$this->on_request = static fn() => throw new RuntimeException( 'cURL error 28' );
+		};
+
+		$this->assertSame( 503, $this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' ) );
+		$this->assertSame( [], $this->mails );
+
+		$this->on_request = null;
+		$this->assertSame( 200, $this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' ) );
+
+		array_shift( $this->notes );
+		$this->assert_voided_reported();
+	}
+
+	#[Test]
+	public function an_authorization_without_a_secret_key_is_checked_on_a_later_delivery(): void {
+		$this->move_on( 'processing', 'payjp_paypay', 'pfw_2', 'pfw_1' );
+		$this->flows['pfw_1']              = 'canceled';
+		$this->settings['test_secret_key'] = '';
+
+		$this->assertSame( 503, $this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' ) );
+		$this->assertSame( [], $this->notes );
+	}
+
+	/**
+	 * The store closed the order while PAY.JP was asked, so nothing will be shipped.
+	 */
+	#[Test]
+	public function a_closed_order_is_not_reported(): void {
+		$this->move_on( 'processing', 'payjp_paypay', 'pfw_2', 'pfw_1' );
+		$this->flows['pfw_1'] = 'canceled';
+		$this->on_request     = function (): void {
+			$this->stored['status'] = 'cancelled';
+		};
+
+		$this->assertSame( 200, $this->webhook( 'payment_flow.amount_capturable_updated', 'pfw_1', 'requires_capture' ) );
+
+		$this->assertSame( [], $this->notes );
+	}
+
 	// ── Helpers ──────────────────────────────────────────────────────────────
+
+	/**
+	 * Have a request find the payment of pfw_1 while another one saves the order as
+	 * completed in posts storage: the status is new, the transaction ID is not.
+	 *
+	 * @param string $request     See find_payment(); or 'pay' for starting over.
+	 * @param string $method      Payment method of the order by then.
+	 * @param string $flow_id     Its current flow.
+	 * @param string $transaction Transaction ID it still has.
+	 */
+	private function find_payment_during_save( string $request, string $method, string $flow_id, string $transaction = '' ): void {
+		OrderUtil::$hpos = false;
+		if ( 'pay' === $request ) {
+			$this->on_request = function ( string $sent ): void {
+				if ( str_ends_with( $sent, '/cancel' ) ) {
+					$this->flows['pfw_1']   = 'succeeded';
+					$this->stored['status'] = 'processing';
+				}
+			};
+			$this->pay( WC_Gateway_Payjp_Paypay::class );
+			return;
+		}
+
+		$this->flows['pfw_1'] = 'succeeded';
+		if ( 'webhook' === $request ) {
+			$this->move_on( 'processing', $method, $flow_id, $transaction );
+		} else {
+			$this->replace_during( 'GET /payment_flows/pfw_1', 'processing', $method, $flow_id, $transaction );
+		}
+		$this->find_payment( $request );
+	}
+
+	/**
+	 * Have a request look at pfw_1.
+	 *
+	 * @param string $request 'webhook', 'return' or 'poller'.
+	 * @param string $status  Status in the event of the webhook.
+	 */
+	private function find_payment( string $request, string $status = 'succeeded' ): void {
+		if ( 'webhook' === $request ) {
+			$type = 'succeeded' === $status ? 'payment_flow.succeeded' : 'payment_flow.amount_capturable_updated';
+			$this->assertSame( 200, $this->webhook( $type, 'pfw_1', $status ) );
+		} elseif ( 'return' === $request ) {
+			$this->assertSame( self::RECEIVED_URL, $this->open_return_url() );
+		} else {
+			Payjp_Pending_Payment_Monitor::poll_flow( 1 );
+		}
+	}
+
+	private function assert_voided_reported(): void {
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( 'can no longer be captured', $this->notes[0] );
+		$this->assertStringContainsString( 'pfw_1', $this->notes[0] );
+		$this->assertSame( [ self::VOIDED_MAIL ], $this->mails );
+		$this->assertSame( 'processing', $this->stored['status'] );
+	}
 
 	/**
 	 * Replace pfw_1 on the stored order, as another request does.
@@ -1360,6 +1768,13 @@ class ReplacedFlowTest extends TestCase {
 
 		$order = Mockery::mock( WC_Order::class );
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
+		$order->shouldReceive( 'get_data_store' )->andReturn(
+			new class() {
+				public function get_current_class_name(): string {
+					return \stdClass::class;
+				}
+			}
+		);
 		$order->shouldReceive( 'get_order_key' )->andReturn( 'wc_order_key' );
 		$order->shouldReceive( 'get_order_number' )->andReturn( '100' );
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
@@ -1399,6 +1814,11 @@ class ReplacedFlowTest extends TestCase {
 		);
 		$order->shouldReceive( 'update_status' )->andReturnUsing(
 			function ( string $status, string $note = '' ) use ( $set, $save ): void {
+				if ( null !== $this->before_status ) {
+					$before              = $this->before_status;
+					$this->before_status = null;
+					$before();
+				}
 				$set( 'status', $status );
 				$save();
 				$this->notes[] = $note;

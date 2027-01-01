@@ -727,6 +727,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		$order->shouldReceive( 'has_status' )->andReturn( true );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_card' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_method' )->andReturn( 'card' );
 		$order->shouldReceive( 'set_transaction_id' )->once()->with( 'pflw_card' );
 		$order->shouldReceive( 'update_status' )->once()->with( 'processing', Mockery::type( 'string' ) );
 		$order->shouldNotReceive( 'payment_complete' );
@@ -785,6 +786,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		];
 
 		$order = $this->polled_card_order();
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_method' )->andReturn( 'card' );
 		$order->shouldReceive( 'set_transaction_id' )->once()->with( 'pflw_poll' );
 		$order->shouldReceive( 'update_status' )->once()->with( 'processing', Mockery::type( 'string' ) );
 		$order->shouldNotReceive( 'payment_complete' );

@@ -306,6 +306,9 @@ class Payjp_Loader {
 	 * flow completed the order. An integration can change the payment method of an order started
 	 * with PAY.JP and complete it itself, e.g. with set_paid in the REST API (#92).
 	 *
+	 * An authorization does not complete the payment, so this hook does not run for it:
+	 * see restore_payment_method().
+	 *
 	 * @param int $order_id WooCommerce order ID.
 	 */
 	public static function fix_payment_method_after_complete( int $order_id ): void {
@@ -314,6 +317,31 @@ class Payjp_Loader {
 			return;
 		}
 
+		$flow_id = (string) $order->get_meta( '_payjp_payment_flow_id' );
+		if ( '' === $flow_id || $flow_id !== (string) $order->get_transaction_id() ) {
+			return;
+		}
+
+		if ( self::restore_payment_method( $order ) ) {
+			$order->save();
+		}
+	}
+
+	/**
+	 * Put the payment method of an order back to the PAY.JP gateway its flow was
+	 * started with, without saving the order.
+	 *
+	 * The store can change the payment method while the customer still finishes the
+	 * PAY.JP payment. Call it before an authorization moves the order on (#95): the
+	 * capture on completion and the void on cancellation run only for an order with a
+	 * PAY.JP payment method, and so does saving the card. Save it together with the
+	 * transaction ID, before the status changes, so that the emails sent then name the
+	 * payment method that was used.
+	 *
+	 * @param \WC_Order $order Order that its current PAY.JP flow pays.
+	 * @return bool Whether the payment method was changed.
+	 */
+	public static function restore_payment_method( \WC_Order $order ): bool {
 		$payjp_method = (string) $order->get_meta( '_payjp_payment_method' );
 
 		$gateway_map = array(
@@ -322,18 +350,13 @@ class Payjp_Loader {
 		);
 
 		if ( ! isset( $gateway_map[ $payjp_method ] ) ) {
-			return;
+			return false;
 		}
 
 		$correct_gateway = $gateway_map[ $payjp_method ];
 
 		if ( $correct_gateway === $order->get_payment_method() ) {
-			return;
-		}
-
-		$flow_id = (string) $order->get_meta( '_payjp_payment_flow_id' );
-		if ( '' === $flow_id || $flow_id !== (string) $order->get_transaction_id() ) {
-			return;
+			return false;
 		}
 
 		// Look up the gateway instance to also fix payment_method_title. Passing only a
@@ -345,6 +368,7 @@ class Payjp_Loader {
 		if ( $gateway instanceof WC_Payment_Gateway ) {
 			$order->set_payment_method_title( $gateway->get_title() );
 		}
-		$order->save();
+
+		return true;
 	}
 }

@@ -618,6 +618,8 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 		}
 
 		if ( 'requires_capture' === $status ) {
+			// The store can have changed the payment method while PAY.JP was asked (#95).
+			Payjp_Loader::restore_payment_method( $order );
 			// Persist the flow ID as the transaction ID so the order retains
 			// a reference to the PAY.JP Payment Flow for later capture or refund.
 			$order->set_transaction_id( $flow_id );
@@ -687,6 +689,134 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	 * @param int $order_id WooCommerce order ID.
 	 */
 	abstract public function cancel_order( int $order_id ): void;
+
+	/**
+	 * Tell the store, when it completes an order, that an authorization of this gateway
+	 * is left uncaptured on it because the order has another payment method now (#95).
+	 *
+	 * Nothing is captured: the store can have received the money in the other way. Up to
+	 * 1.0.5 an authorization could also move an order on without putting the payment
+	 * method back, and nothing on the order tells the two cases apart.
+	 *
+	 * @param WC_Order $order      Completed order with a payment method other than this gateway.
+	 * @param string   $note_label Gateway-specific label for the order note, e.g. "PAY.JP".
+	 */
+	protected function report_left_over_authorization( WC_Order $order, string $note_label ): void {
+		$flow_id = $this->get_left_over_authorization( $order, $note_label );
+		if ( '' === $flow_id ) {
+			return;
+		}
+
+		$order->add_order_note(
+			sprintf(
+				/* translators: 1: Gateway label (e.g. "PAY.JP"), 2: PAY.JP Payment Flow ID. */
+				__( '%1$s: This order has an authorization that was NOT captured, because the payment method of the order is no longer PAY.JP. If the order was not paid in another way, capture the payment on the PAY.JP dashboard before the authorization expires. If it was, cancel the authorization there. (Payment Flow ID: %2$s)', 'payjp-for-wc' ),
+				esc_html( $note_label ),
+				esc_html( $flow_id )
+			)
+		);
+		Payjp_Admin_Notifier::send_alert(
+			$order,
+			__( 'PAY.JP authorization was not captured for a completed order — action required', 'payjp-for-wc' ),
+			array(
+				sprintf(
+					/* translators: %s: WooCommerce order number. */
+					__( 'Order: #%s', 'payjp-for-wc' ),
+					$order->get_order_number()
+				),
+				sprintf(
+					/* translators: %s: WooCommerce order status (e.g. "cancelled"). */
+					__( 'Current order status: %s', 'payjp-for-wc' ),
+					$order->get_status()
+				),
+				sprintf(
+					/* translators: %s: PAY.JP Payment Flow ID. */
+					__( 'Payment Flow ID: %s', 'payjp-for-wc' ),
+					$flow_id
+				),
+				__( 'This order has an authorization that was not captured, because the payment method of the order is no longer PAY.JP. If the order was not paid in another way, capture the payment on the PAY.JP dashboard before the authorization expires. If it was, cancel the authorization there.', 'payjp-for-wc' ),
+			)
+		);
+		$this->get_logger()->log_error( 'Order completed with an authorization that was not captured (flow_id=' . $flow_id . ')', $order->get_id(), null );
+	}
+
+	/**
+	 * Void an authorization of this gateway that is left on a cancelled order with
+	 * another payment method (#95). That only releases the customer's funds. A payment
+	 * that was captured is not refunded: the order was moved to another payment method.
+	 *
+	 * @param WC_Order $order      Cancelled order with a payment method other than this gateway.
+	 * @param string   $note_label Gateway-specific label for order notes, e.g. "PAY.JP".
+	 */
+	protected function void_left_over_authorization( WC_Order $order, string $note_label ): void {
+		$flow_id = $this->get_left_over_authorization( $order, $note_label );
+		if ( '' === $flow_id ) {
+			return;
+		}
+
+		$result = $this->cancel_flow( $order, $flow_id, $note_label );
+		if ( is_wp_error( $result ) ) {
+			$order->add_order_note(
+				sprintf(
+					/* translators: 1: Gateway label (e.g. "PAY.JP"), 2: API error message. */
+					__( '%1$s: Payment cancellation failed — %2$s', 'payjp-for-wc' ),
+					esc_html( $note_label ),
+					esc_html( $result->get_error_message() )
+				)
+			);
+			$this->get_logger()->log_error( 'Left-over authorization could not be voided (flow_id=' . $flow_id . ')', $order->get_id(), new RuntimeException( $result->get_error_message() ) );
+		}
+	}
+
+	/**
+	 * Get the flow of an authorization that moved the order on, when it was started with
+	 * this gateway, the order has a payment method other than PAY.JP now, and PAY.JP
+	 * says that it is still uncaptured.
+	 *
+	 * The gateway is told by _payjp_payment_method, so only one of the two acts. An order
+	 * paid in another way that sets a transaction ID does not get here.
+	 *
+	 * @param WC_Order $order      Order with a payment method other than this gateway.
+	 * @param string   $note_label Gateway-specific label for the order note, e.g. "PAY.JP".
+	 * @return string PAY.JP Payment Flow ID, or empty when there is no such authorization.
+	 */
+	private function get_left_over_authorization( WC_Order $order, string $note_label ): string {
+		if ( in_array( $order->get_payment_method(), array( 'payjp_card', 'payjp_paypay' ), true )
+			|| $this->payjp_method !== (string) $order->get_meta( '_payjp_payment_method' )
+			|| 'manual' !== (string) $order->get_meta( '_payjp_capture_method' )
+		) {
+			return '';
+		}
+
+		$flow_id = Payjp_Replaced_Flow::get_own_flow_id( $order );
+		if ( '' === $flow_id || $flow_id !== (string) $order->get_transaction_id() ) {
+			return '';
+		}
+
+		$error  = null;
+		$status = '';
+		try {
+			$flow   = $this->get_api()->get( '/payment_flows/' . rawurlencode( $flow_id ), $order->get_id() );
+			$status = isset( $flow['status'] ) && is_string( $flow['status'] ) ? $flow['status'] : '';
+		} catch ( RuntimeException $e ) {
+			$error = $e;
+		}
+
+		if ( '' === $status ) {
+			$order->add_order_note(
+				sprintf(
+					/* translators: 1: Gateway label (e.g. "PAY.JP"), 2: PAY.JP Payment Flow ID. */
+					__( '%1$s: An authorization of this order may still be uncaptured, but its status could not be retrieved. Check the payment on the PAY.JP dashboard. (Payment Flow ID: %2$s)', 'payjp-for-wc' ),
+					esc_html( $note_label ),
+					esc_html( $flow_id )
+				)
+			);
+			$this->get_logger()->log_error( 'Left-over authorization not checked (flow_id=' . $flow_id . ')', $order->get_id(), $error );
+			return '';
+		}
+
+		return 'requires_capture' === $status ? $flow_id : '';
+	}
 
 	/**
 	 * Leave an order that stopped awaiting payment while PAY.JP was asked about

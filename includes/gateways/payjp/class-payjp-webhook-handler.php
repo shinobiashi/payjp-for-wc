@@ -559,6 +559,8 @@ class Payjp_Webhook_Handler {
 			return true;
 		}
 
+		// The store can have changed the payment method since the payment was started (#95).
+		Payjp_Loader::restore_payment_method( $order );
 		$order->set_transaction_id( $flow_id );
 		$order->save();
 		$order->update_status(

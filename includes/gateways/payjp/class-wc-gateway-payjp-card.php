@@ -542,6 +542,8 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 	 *
 	 * Fires on woocommerce_order_status_completed. Skips silently for orders that were
 	 * charged immediately (capture_method = automatic) or already captured.
+	 * An order with another payment method is not captured: the store is told when an
+	 * authorization is left on it (#95).
 	 *
 	 * @param int $order_id WooCommerce order ID.
 	 */
@@ -552,6 +554,7 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 		}
 
 		if ( 'payjp_card' !== $order->get_payment_method() ) {
+			$this->report_left_over_authorization( $order, 'PAY.JP' );
 			return;
 		}
 
@@ -589,16 +592,23 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 	/**
 	 * Cancel the PAY.JP Payment Flow when the WooCommerce order is cancelled.
 	 *
-	 * Fires on woocommerce_order_status_cancelled. Skips orders that do not
-	 * belong to this gateway. Delegates to cancel_payment_flow() in the base class.
+	 * Fires on woocommerce_order_status_cancelled. Delegates to cancel_payment_flow() in
+	 * the base class. For an order with another payment method, only an authorization
+	 * left on it is voided (#95).
 	 *
 	 * @param int $order_id WooCommerce order ID.
 	 */
 	public function cancel_order( int $order_id ): void {
 		$order = wc_get_order( $order_id );
-		if ( ! $order || $this->id !== $order->get_payment_method() ) {
+		if ( ! $order ) {
 			return;
 		}
+
+		if ( $this->id !== $order->get_payment_method() ) {
+			$this->void_left_over_authorization( $order, 'PAY.JP' );
+			return;
+		}
+
 		$this->cancel_payment_flow( $order, 'PAY.JP' );
 	}
 

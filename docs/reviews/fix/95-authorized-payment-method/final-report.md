@@ -13,7 +13,7 @@
 | 6171dc8 | fix: Keep a later change of the payment method in the poller and the return URL too (#95) |
 | db15a12 | docs: record dev-cycle gate round 1 |
 
-### 計画に無かった動き（要判断）
+### 計画に無かった動き（2027-01-02 に合意済み）
 レビューの指摘への対応で足したもので、計画の承認には含まれていない。`docs/architecture.md` にも書いた。
 1. **取引 ID が空の注文も「残ったオーソリ」の対象にした**（6b93de3）。計画では「取引 ID とフロー ID が一致する注文」だけだった。承認の前に開いた編集画面から保存すると、
    WooCommerce が取引 ID を空に書き戻し、通知も取り消しも漏れるため。代わりに、手動売上で始めて別の決済に変えた注文は、完了・キャンセルのときに PAY.JP への問い合わせが 1 回増える
@@ -59,6 +59,5 @@
 変更なし。External Services の「When called」は、注文の完了時・キャンセル時をすでに挙げている。マニュアル 7-7 の通知メールの説明も、今回の通知に当てはまる。changelog は 1.0.6 の bump PR で書く
 
 ## 次にできること（人間の判断）
-- 「計画に無かった動き」2 件でよいかの確認
 - backlog の 8 件（計画 3 件、R1 4 件、G1-2）の issue 化: `/backlog-issue`
 - マージ（GitHub 上で人間が行う）→ マージ後は `/post-merge`

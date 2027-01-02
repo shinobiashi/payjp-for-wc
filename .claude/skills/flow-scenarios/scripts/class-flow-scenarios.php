@@ -25,6 +25,11 @@ class Flow_Scenarios {
 	const EMAIL = 'flow-scenarios@example.com';
 
 	/**
+	 * Log message that marks the scheduled actions a run created, so that cleanup() takes no other.
+	 */
+	const ACTION_LOG = 'created by flow-scenarios';
+
+	/**
 	 * ID of this run, unique among runs at the same time.
 	 *
 	 * @var string
@@ -560,10 +565,18 @@ class Flow_Scenarios {
 		if ( $left ) {
 			$this->failures[] = 'left on the site: ' . implode( ', ', $left );
 		}
-		// A query that failed (a deadlock, for example) makes WooCommerce go on with wrong data.
-		foreach ( array_slice( $GLOBALS['EZSQL_ERROR'] ?? array(), $this->database_errors ) as $error ) {
-			$this->failures[] = 'database error: ' . $error['error_str'];
+		// The actions that are kept belong to the site.
+		foreach ( $this->action_ids as $action_id ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Action Scheduler cannot delete one line of a log.
+			$GLOBALS['wpdb']->delete(
+				$GLOBALS['wpdb']->prefix . 'actionscheduler_logs',
+				array(
+					'action_id' => $action_id,
+					'message'   => self::ACTION_LOG,
+				)
+			);
 		}
+		$this->failures = array_merge( $this->failures, self::database_errors_since( $this->database_errors ) );
 		WP_CLI::line( '== created and deleted: ' . count( $this->order_ids ) . ' orders, ' . count( $this->product_ids ) . ' products' );
 		WP_CLI::line( $this->failures ? 'RESULT failed: ' . implode( ' / ', $this->failures ) : 'RESULT ok' );
 	}
@@ -577,6 +590,7 @@ class Flow_Scenarios {
 		add_filter( 'pre_http_request', static fn() => new WP_Error( 'blocked', 'Blocked by flow-scenarios.' ), PHP_INT_MAX );
 		add_filter( 'pre_wp_mail', '__return_true', PHP_INT_MAX );
 		self::leave_reports_alone();
+		$errors = count( $GLOBALS['EZSQL_ERROR'] ?? array() );
 
 		$hpos = Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled();
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery
@@ -584,20 +598,15 @@ class Flow_Scenarios {
 			? $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT order_id FROM %i WHERE meta_key = %s', $wpdb->prefix . 'wc_orders_meta', self::META ) )
 			: $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT post_id FROM %i m JOIN %i p ON p.ID = m.post_id WHERE m.meta_key = %s AND p.post_type LIKE %s', $wpdb->postmeta, $wpdb->posts, self::META, 'shop_%' ) );
 		$products = $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT post_id FROM %i m JOIN %i p ON p.ID = m.post_id WHERE m.meta_key = %s AND p.post_type = %s', $wpdb->postmeta, $wpdb->posts, self::META, 'product' ) );
+		$actions  = $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT action_id FROM %i WHERE message = %s', $wpdb->prefix . 'actionscheduler_logs', self::ACTION_LOG ) );
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery
-		$orders   = array_map( 'intval', $orders );
-		$products = array_map( 'intval', $products );
 
-		$actions = array();
-		foreach ( array_merge( $orders, $products ) as $id ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Action Scheduler cannot search for one of several arguments.
-			$found   = $wpdb->get_col( $wpdb->prepare( 'SELECT action_id FROM %i WHERE status = %s AND args LIKE %s', $wpdb->prefix . 'actionscheduler_actions', 'pending', '%' . $id . '%' ) );
-			$actions = array_merge( $actions, $found );
-		}
-		$actions = array_unique( $actions );
-		$left    = self::delete( $orders, $products, array_map( 'intval', $actions ) );
+		$left     = self::delete( array_map( 'intval', $orders ), array_map( 'intval', $products ), array_map( 'intval', $actions ) );
+		$failures = $left ? array( 'left on the site: ' . implode( ', ', $left ) ) : array();
+		// A search that failed looks like one that found nothing.
+		$failures = array_merge( $failures, self::database_errors_since( $errors ) );
 		WP_CLI::line( '== deleted: ' . count( $orders ) . ' orders, ' . count( $products ) . ' products' );
-		WP_CLI::line( $left ? 'RESULT failed: left on the site: ' . implode( ', ', $left ) : 'RESULT ok' );
+		WP_CLI::line( $failures ? 'RESULT failed: ' . implode( ' / ', $failures ) : 'RESULT ok' );
 	}
 
 	// ── Hooks ─────────────────────────────────────────────────────────────────
@@ -723,12 +732,13 @@ class Flow_Scenarios {
 	}
 
 	/**
-	 * Remember a scheduled action.
+	 * Remember a scheduled action, and mark it in its log for cleanup().
 	 *
 	 * @param int $action_id Action ID.
 	 */
 	public function remember_action( $action_id ): void {
 		$this->action_ids[] = (int) $action_id;
+		ActionScheduler::logger()->log( (string) $action_id, self::ACTION_LOG );
 	}
 
 	// ── Internals ─────────────────────────────────────────────────────────────
@@ -965,12 +975,27 @@ class Flow_Scenarios {
 	}
 
 	/**
+	 * The database errors after the first ones. After a query that failed (a deadlock, for example)
+	 * WooCommerce goes on with wrong data.
+	 *
+	 * @param int $known How many to skip.
+	 * @return string[]
+	 */
+	private static function database_errors_since( int $known ): array {
+		return array_map(
+			static fn( $error ) => 'database error: ' . $error['error_str'],
+			array_slice( $GLOBALS['EZSQL_ERROR'] ?? array(), $known )
+		);
+	}
+
+	/**
 	 * Delete orders, products and the scheduled actions about them.
 	 *
 	 * @param int[] $order_ids   Orders, subscriptions and refunds.
 	 * @param int[] $product_ids Products.
-	 * @param int[] $action_ids  Scheduled actions. Those about none of the above are kept: loading WooCommerce
-	 *                           can schedule actions the site needs.
+	 * @param int[] $action_ids  Scheduled actions the run created. Those about none of the above are kept: loading
+	 *                           WooCommerce can schedule actions the site needs, and cleanup() passes those of
+	 *                           the other order storage too.
 	 * @return string[] What is still there.
 	 */
 	private static function delete( array $order_ids, array $product_ids, array $action_ids ): array {
@@ -994,11 +1019,8 @@ class Flow_Scenarios {
 			}
 		}
 
-		$ids  = array_merge( $order_ids, $product_ids );
-		$left = array();
-		if ( ! $ids ) {
-			return $left;
-		}
+		$ids   = array_merge( $order_ids, $product_ids );
+		$left  = array();
 		$store = ActionScheduler::store();
 		foreach ( $action_ids as $action_id ) {
 			$args = $store->fetch_action( (string) $action_id )->get_args();
@@ -1012,6 +1034,9 @@ class Flow_Scenarios {
 			if ( $own ) {
 				$store->delete_action( (string) $action_id );
 			}
+		}
+		if ( ! $ids ) {
+			return $left;
 		}
 
 		$tables = array(

@@ -17,15 +17,14 @@ defined( 'WP_CLI' ) || exit;
 
 if ( '' !== (string) getenv( 'FS_PLUGIN_DIR' ) ) {
 	define( 'PAYJP_FOR_WC_DIR', rtrim( (string) getenv( 'FS_PLUGIN_DIR' ), '/' ) . '/' );
-
-	$flow_scenarios_language_file = static function ( $file, $domain ) {
-		return 'payjp-for-wc' === $domain && is_string( $file ) && str_contains( $file, '/plugins/payjp-for-wc/languages/' )
-			? PAYJP_FOR_WC_DIR . 'languages/' . basename( $file )
-			: $file;
-	};
-	WP_CLI::add_wp_hook( 'load_textdomain_mofile', $flow_scenarios_language_file, 10, 2 );
-	WP_CLI::add_wp_hook( 'load_translation_file', $flow_scenarios_language_file, 10, 2 );
 }
+
+// Always the translations of the version that runs. WordPress prefers a language pack in wp-content/languages/.
+$flow_scenarios_language_file = static function ( $file, $domain ) {
+	return 'payjp-for-wc' === $domain && is_string( $file ) ? PAYJP_FOR_WC_DIR . 'languages/' . basename( $file ) : $file;
+};
+WP_CLI::add_wp_hook( 'load_textdomain_mofile', $flow_scenarios_language_file, PHP_INT_MAX, 2 );
+WP_CLI::add_wp_hook( 'load_translation_file', $flow_scenarios_language_file, PHP_INT_MAX, 2 );
 
 $flow_scenarios_options = array(
 	'woocommerce_custom_orders_table_enabled'           => 'posts' === getenv( 'FS_STORAGE' ) ? 'no' : 'yes',

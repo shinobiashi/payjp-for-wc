@@ -100,7 +100,8 @@ $fs->scenario(
 - PAY.JP 以外への通信も止める。メールは送らず、WP Mail Logging も読み込まないので記録にも残らない。WooCommerce のログにも書かない
 - 作った注文・定期購入・返金・商品は、途中で失敗しても最後に消し、残っていないかを数える
 - 注文の ID は進む。fatal error を起こすと `debug.log` に残る
-- 強制終了（`kill -9`・Docker の停止）したときだけデータが残る。次で、このスキルの目印（`_flow_scenarios_run`）が付いたものだけを消す:
+- 強制終了（`kill -9`・Docker の停止）したときだけデータが残る。次で、このスキルの目印（注文と商品はメタ `_flow_scenarios_run`、
+  予約はそのログの `created by flow-scenarios`）が付いたものだけを消す:
 
 ```bash
 bash .claude/skills/flow-scenarios/scripts/run.sh cleanup
@@ -108,6 +109,7 @@ bash .claude/skills/flow-scenarios/scripts/run.sh cleanup
 
 ## 制限
 
+- 翻訳は、流す版の `languages/` のものを使う。サイトに WP.org の言語パックがあっても使わない
 - `--base` で差し替わるのは `includes/` と `languages/`。`payjp-for-wc.php` は両方とも作業ツリーのものを使う（違いがあれば `note:` が出る）
 - `--base` の版に無いメソッドやクラスを、場面から直接呼ばない。入口（Webhook・状態の変更など）から動かす
 

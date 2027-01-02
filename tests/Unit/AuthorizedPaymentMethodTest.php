@@ -441,7 +441,6 @@ class AuthorizedPaymentMethodTest extends TestCase {
 	public static function orders_without_an_authorization(): array {
 		return [
 			'paid in another way'        => [ [ 'transaction' => 'ch_other' ], [] ],
-			'never authorized'           => [ [ 'transaction' => '' ], [] ],
 			'captured at once'           => [ [], [ '_payjp_capture_method' => 'automatic' ] ],
 			'not started with PAY.JP'    => [ [], [ '_payjp_payment_method' => '' ] ],
 			// An older order was paid with the flow (see wc_get_orders() in setUp()).
@@ -466,6 +465,93 @@ class AuthorizedPaymentMethodTest extends TestCase {
 		$this->assertSame( [], $this->requests );
 		$this->assertSame( [], $this->notes );
 		$this->assertSame( [], $this->mails );
+	}
+
+	/**
+	 * An edit screen opened before the authorization saves the values it was opened with:
+	 * the other payment method and no transaction ID.
+	 */
+	#[Test]
+	public function an_authorization_is_found_without_the_transaction_id(): void {
+		$this->leave_over( 'card' );
+		$this->stored['transaction'] = '';
+
+		$this->move_to( 'completed' );
+
+		$this->assertSame( [ 'GET /payment_flows/pfw_1' ], $this->requests );
+		$this->assertCount( 1, $this->mails );
+
+		$this->requests = [];
+		$this->move_to( 'cancelled' );
+
+		$this->assertSame( [ 'GET /payment_flows/pfw_1', 'POST /payment_flows/pfw_1/cancel' ], $this->requests );
+	}
+
+	#[Test]
+	public function an_order_never_authorized_is_left_alone(): void {
+		$this->leave_over( 'card' );
+		$this->stored['transaction'] = '';
+		$this->flow_status           = 'requires_payment_method';
+
+		$this->move_to( 'completed' );
+		$this->move_to( 'cancelled' );
+
+		$this->assertSame( [ 'GET /payment_flows/pfw_1', 'GET /payment_flows/pfw_1' ], $this->requests );
+		$this->assertSame( [], $this->notes );
+		$this->assertSame( [], $this->mails );
+	}
+
+	/**
+	 * The store changed the order from one PAY.JP gateway to the other. That gateway
+	 * captures or voids, and nothing is reported as left over.
+	 *
+	 * @param string $method PAY.JP payment method of the flow.
+	 */
+	#[Test]
+	#[DataProvider( 'gateways_of_the_flow' )]
+	public function the_other_payjp_gateway_acts_alone( string $method ): void {
+		$this->leave_over( $method );
+		$this->stored['method'] = 'card' === $method ? 'payjp_paypay' : 'payjp_card';
+
+		$this->move_to( 'completed' );
+
+		$this->assertSame( [ 'POST /payment_flows/pfw_1/capture' ], $this->requests );
+		$this->assertCount( 1, $this->notes );
+		$this->assertSame( [], $this->mails );
+
+		$this->requests = [];
+		$this->move_to( 'cancelled' );
+
+		$this->assertSame( [ 'GET /payment_flows/pfw_1', 'POST /payment_flows/pfw_1/cancel' ], $this->requests );
+	}
+
+	/**
+	 * The store changed the order after the authorization moved it on, and the event
+	 * arrives late or again.
+	 */
+	#[Test]
+	public function a_late_event_does_not_take_the_change_of_the_store_back(): void {
+		$this->stored['transaction'] = self::FLOW;
+		$before                      = $this->stored;
+
+		$this->authorize( 'webhook' );
+
+		$this->assertSame( $before, $this->stored );
+		$this->assertSame( [ 'GET /payment_flows/pfw_1' ], $this->requests );
+		$this->assertSame( [], $this->notes );
+	}
+
+	/**
+	 * Set back to pending with its PAY.JP payment method, the order is moved on again.
+	 */
+	#[Test]
+	public function a_repeated_event_moves_an_order_with_a_payjp_method(): void {
+		$this->stored['transaction'] = self::FLOW;
+		$this->stored['method']      = 'payjp_card';
+
+		$this->authorize( 'webhook' );
+
+		$this->assertSame( 'processing', $this->stored['status'] );
 	}
 
 	// ── Helpers ──────────────────────────────────────────────────────────────

@@ -698,6 +698,9 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	 * 1.0.5 an authorization could also move an order on without putting the payment
 	 * method back, and nothing on the order tells the two cases apart.
 	 *
+	 * The store is told again each time it completes the order: the authorization is
+	 * still there.
+	 *
 	 * @param WC_Order $order      Completed order with a payment method other than this gateway.
 	 * @param string   $note_label Gateway-specific label for the order note, e.g. "PAY.JP".
 	 */
@@ -769,12 +772,14 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	}
 
 	/**
-	 * Get the flow of an authorization that moved the order on, when it was started with
-	 * this gateway, the order has a payment method other than PAY.JP now, and PAY.JP
-	 * says that it is still uncaptured.
+	 * Get the flow of an authorization of the order, when it was started with this
+	 * gateway, the order has a payment method other than PAY.JP now, and PAY.JP says
+	 * that it is still uncaptured.
 	 *
 	 * The gateway is told by _payjp_payment_method, so only one of the two acts. An order
-	 * paid in another way that sets a transaction ID does not get here.
+	 * with the transaction ID of another payment is left alone. An empty one is not: the
+	 * edit screen saves the values it was opened with, so a screen opened before the
+	 * authorization removes the transaction ID and puts the other payment method back.
 	 *
 	 * @param WC_Order $order      Order with a payment method other than this gateway.
 	 * @param string   $note_label Gateway-specific label for the order note, e.g. "PAY.JP".
@@ -789,7 +794,7 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 		}
 
 		$flow_id = Payjp_Replaced_Flow::get_own_flow_id( $order );
-		if ( '' === $flow_id || $flow_id !== (string) $order->get_transaction_id() ) {
+		if ( '' === $flow_id || ! in_array( (string) $order->get_transaction_id(), array( '', $flow_id ), true ) ) {
 			return '';
 		}
 

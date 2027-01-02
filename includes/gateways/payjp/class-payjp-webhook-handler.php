@@ -559,6 +559,24 @@ class Payjp_Webhook_Handler {
 			return true;
 		}
 
+		// This authorization moved the order on before, and the store has changed the
+		// payment method and the status since. A late or repeated event must not take
+		// that back: the customer can be paying in the other way. The store is told when
+		// it completes the order, and cancelling it voids the authorization (#95).
+		if ( $flow_id === (string) $order->get_transaction_id()
+			&& ! in_array( $order->get_payment_method(), array( 'payjp_card', 'payjp_paypay' ), true )
+		) {
+			self::logger()->log_event(
+				'authorization_of_changed_order_ignored',
+				$order_id,
+				array(
+					'flow_id' => $flow_id,
+					'source'  => 'webhook',
+				)
+			);
+			return true;
+		}
+
 		// The store can have changed the payment method since the payment was started (#95).
 		Payjp_Loader::restore_payment_method( $order );
 		$order->set_transaction_id( $flow_id );

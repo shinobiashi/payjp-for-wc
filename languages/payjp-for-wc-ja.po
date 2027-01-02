@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PAY.JP for WooCommerce 1.0.5\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/payjp-for-wc\n"
-"POT-Creation-Date: 2027-01-01T23:57:28+00:00\n"
+"POT-Creation-Date: 2027-01-02T00:09:46+00:00\n"
 "PO-Revision-Date: 2026-09-11 00:00+0000\n"
 "Last-Translator: PAY, Inc. <payjp-woocommerce@binc.jp>\n"
 "Language-Team: Japanese <ja@li.org>\n"
@@ -361,8 +361,8 @@ msgstr ""
 "自動でキャンセルしました。（Payment Flow ID: %s）"
 
 #: includes/gateways/payjp/class-payjp-replaced-flow.php:807
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:934
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1082
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:939
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1087
 msgid "PAY.JP returned an incomplete refund response."
 msgstr "PAY.JP から不完全な返金レスポンスが返されました。"
 
@@ -521,9 +521,9 @@ msgstr ""
 #. translators: %s: WooCommerce order number.
 #: includes/gateways/payjp/class-payjp-replaced-flow.php:1028
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:416
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:682
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:724
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:957
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:700
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:727
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:962
 #, php-format
 msgid "Order: #%s"
 msgstr "注文: #%s"
@@ -531,9 +531,9 @@ msgstr "注文: #%s"
 #. translators: %s: WooCommerce order status (e.g. "cancelled").
 #: includes/gateways/payjp/class-payjp-replaced-flow.php:1033
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:421
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:687
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:729
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:962
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:705
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:732
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:967
 #, php-format
 msgid "Current order status: %s"
 msgstr "現在の注文ステータス: %s"
@@ -541,9 +541,9 @@ msgstr "現在の注文ステータス: %s"
 #. translators: %s: PAY.JP Payment Flow ID.
 #: includes/gateways/payjp/class-payjp-replaced-flow.php:1038
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:426
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:692
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:734
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:967
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:710
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:737
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:972
 #, php-format
 msgid "Payment Flow ID: %s"
 msgstr "Payment Flow ID: %s"
@@ -825,7 +825,7 @@ msgstr ""
 "ください。"
 
 #. translators: PAY.JP order note shown in WooCommerce admin for manual-capture orders confirmed via webhook.
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:569
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:587
 msgid ""
 "PAY.JP authorised via webhook. Payment will be captured when the order is "
 "marked Completed."
@@ -834,7 +834,7 @@ msgstr ""
 "チャが実行されます。"
 
 #. translators: 1: WooCommerce order status the order already had (e.g. "cancelled"), 2: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:646
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:664
 #, php-format
 msgid ""
 "PAY.JP: A PayPay authorization completed for this order after it was already "
@@ -845,7 +845,7 @@ msgstr ""
 "オーソリは自動的に取り消されました。（Payment Flow ID: %2$s）"
 
 #. translators: 1: WooCommerce order status the order already had (e.g. "cancelled"), 2: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:655
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:673
 #, php-format
 msgid ""
 "PAY.JP: A PayPay authorization completed for this order after it was already "
@@ -857,7 +857,7 @@ msgstr ""
 "ボードで決済を取り消してください。（Payment Flow ID: %2$s）"
 
 #. translators: 1: WooCommerce order status the order already had (e.g. "cancelled"), 2: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:664
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:682
 #, php-format
 msgid ""
 "PAY.JP: A PayPay authorization completed for this order after it was already "
@@ -868,11 +868,11 @@ msgstr ""
 "動取り消しは実行されませんでした — 必要に応じて PAY.JP ダッシュボードで決済を"
 "手動で取り消してください。（Payment Flow ID: %2$s）"
 
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:672
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:690
 msgid "The uncaptured authorization has been automatically voided."
 msgstr "未キャプチャのオーソリは自動的に取り消されました。"
 
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:674
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:692
 msgid ""
 "Automatic void FAILED — the customer's funds remain reserved. Cancel the "
 "payment on the PAY.JP dashboard."
@@ -880,7 +880,7 @@ msgstr ""
 "自動取り消しに失敗しました — 顧客の与信枠は確保されたままです。PAY.JP ダッ"
 "シュボードで決済を取り消してください。"
 
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:676
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:694
 msgid ""
 "Automatic void was not attempted for this order. Cancel the payment manually "
 "on the PAY.JP dashboard if needed."
@@ -888,17 +888,17 @@ msgstr ""
 "この注文では自動取り消しは実行されませんでした。必要に応じて PAY.JP ダッシュ"
 "ボードで決済を手動で取り消してください。"
 
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:700
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:718
 msgid "PAY.JP authorization received for a closed order"
 msgstr "PAY.JP: 確定済み注文へのオーソリ受信"
 
 #. translators: PAY.JP failed payment note shown in WooCommerce admin
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:855
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:873
 msgid "PAY.JP payment failed (webhook)."
 msgstr "PAY.JP 決済が失敗しました（Webhook）。"
 
 #. translators: 1: PAY.JP refund ID, 2: refund amount in JPY
-#: includes/gateways/payjp/class-payjp-webhook-handler.php:924
+#: includes/gateways/payjp/class-payjp-webhook-handler.php:942
 #, php-format
 msgid "PAY.JP refund created (webhook). Refund ID: %1$s. Amount: ¥%2$s."
 msgstr "PAY.JP 返金が作成されました（Webhook）。返金 ID: %1$s。金額: ¥%2$s。"
@@ -1141,7 +1141,7 @@ msgid ""
 msgstr "PAY.JP の決済確認待ちです。Webhook により自動的に注文が更新されます。"
 
 #. translators: 1: Gateway label (e.g. "PAY.JP"), 2: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:713
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:716
 #, php-format
 msgid ""
 "%1$s: This order has an authorization that was NOT captured, because the "
@@ -1156,13 +1156,13 @@ msgstr ""
 "PAY.JP ダッシュボードで売上確定してください。受け取っている場合は、ダッシュ"
 "ボードでオーソリを取り消してください。（Payment Flow ID: %2$s）"
 
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:720
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:723
 msgid ""
 "PAY.JP authorization was not captured for a completed order — action required"
 msgstr ""
 "PAY.JP: 完了した注文のオーソリが売上確定されていません — 対応が必要です"
 
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:737
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:740
 msgid ""
 "This order has an authorization that was not captured, because the payment "
 "method of the order is no longer PAY.JP. If the order was not paid in "
@@ -1176,14 +1176,14 @@ msgstr ""
 "ソリを取り消してください。"
 
 #. translators: 1: Gateway label (e.g. "PAY.JP"), 2: API error message.
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:762
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1293
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:765
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1298
 #, php-format
 msgid "%1$s: Payment cancellation failed — %2$s"
 msgstr "%1$s: 決済のキャンセルに失敗しました — %2$s"
 
 #. translators: 1: Gateway label (e.g. "PAY.JP"), 2: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:809
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:814
 #, php-format
 msgid ""
 "%1$s: An authorization of this order may still be uncaptured, but its status "
@@ -1195,7 +1195,7 @@ msgstr ""
 "ださい。（Payment Flow ID: %2$s）"
 
 #. translators: %s: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:847
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:852
 #, php-format
 msgid ""
 "PAY.JP: The payment was confirmed after the order was cancelled, so the "
@@ -1210,7 +1210,7 @@ msgstr ""
 "してください。（Payment Flow ID: %s）"
 
 #. translators: 1: Current status of the order, e.g. Refunded. 2: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:852
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:857
 #, php-format
 msgid ""
 "PAY.JP: The payment was confirmed after the order status changed to %1$s, so "
@@ -1225,7 +1225,7 @@ msgstr ""
 "ドで返金してください。（Payment Flow ID: %2$s）"
 
 #. translators: %s: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:893
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:898
 #, php-format
 msgid ""
 "PAY.JP: This payment was already refunded in full, so the order was not "
@@ -1236,7 +1236,7 @@ msgstr ""
 "注文を確定するには、新しい支払いが必要です。（Payment Flow ID: %s）"
 
 #. translators: 1: Gateway label, e.g. "PAY.JP". 2: Current status of the order, e.g. Cancelled. 3: Error message. 4: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:944
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:949
 #, php-format
 msgid ""
 "%1$s: The order was changed while this payment was being made (order status: "
@@ -1248,12 +1248,12 @@ msgstr ""
 "注文に反映していません。自動返金に失敗しました — %3$s。PAY.JP ダッシュボード"
 "で返金してください。（Payment Flow ID: %4$s）"
 
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:953
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:958
 msgid ""
 "PAY.JP payment for a closed order could not be refunded — action required"
 msgstr "PAY.JP: 確定済み注文への決済の返金に失敗 — 対応が必要です"
 
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:970
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:975
 msgid ""
 "The order was changed while this payment was being made, so the payment was "
 "not applied to the order, and the automatic refund failed. Refund the "
@@ -1263,7 +1263,7 @@ msgstr ""
 "にも失敗しました。PAY.JP ダッシュボードで返金してください。"
 
 #. translators: 1: Gateway label, e.g. "PAY.JP". 2: Current status of the order, e.g. Cancelled. 3: PAY.JP Payment Flow ID. 4: PAY.JP refund ID.
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:980
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:985
 #, php-format
 msgid ""
 "%1$s: The order was changed while this payment was being made (order status: "
@@ -1273,15 +1273,15 @@ msgstr ""
 "%1$s: 決済の処理中に注文が変更されたため（注文ステータス: %2$s）、この決済は"
 "注文に反映せず、自動で返金しました。（Payment Flow ID: %3$s、返金 ID: %4$s）"
 
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1019
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1024
 msgid "Order not found."
 msgstr "注文が見つかりません。"
 
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1028
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1033
 msgid "No PAY.JP Payment Flow ID found for this order."
 msgstr "この注文に PAY.JP Payment Flow ID が見つかりません。"
 
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1038
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1043
 msgid ""
 "A refund through PAY.JP must be at least ¥1. Nothing was sent to PAY.JP. To "
 "restock items without returning money, use the manual refund button instead."
@@ -1289,7 +1289,7 @@ msgstr ""
 "PAY.JP 経由の返金は 1 円以上で指定してください。PAY.JP には何も送信していませ"
 "ん。返金せずに在庫だけを戻すときは、「手動で…を返金」ボタンを使ってください。"
 
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1058
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1063
 msgid ""
 "Partial refunds are not available for uncaptured payments. Complete the "
 "order first to capture the payment, then issue a partial refund."
@@ -1298,26 +1298,26 @@ msgstr ""
 "プチャを実行してから、部分返金を行ってください。"
 
 #. translators: 1: Gateway label (e.g. "PAY.JP" or "PAY.JP PayPay"), 2: PAY.JP refund ID.
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1103
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1108
 #, php-format
 msgid "%1$s refund processed. Refund ID: %2$s."
 msgstr "%1$s の返金処理が完了しました。返金 ID: %2$s。"
 
 #. translators: %s: Gateway label (e.g. "PAY.JP").
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1138
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1143
 #, php-format
 msgid "%s payment authorization voided (payment was not yet captured)."
 msgstr "%s の決済オーソリを取り消しました（決済は未キャプチャでした）。"
 
 #. translators: 1: Gateway label (e.g. "PAY.JP"), 2: API error message.
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1182
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1187
 #, php-format
 msgid ""
 "%1$s: Could not retrieve payment status during order cancellation — %2$s"
 msgstr "%1$s: 注文キャンセル時に決済ステータスを取得できませんでした — %2$s"
 
 #. translators: %s: Gateway label (e.g. "PAY.JP").
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1197
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1202
 #, php-format
 msgid ""
 "%s: Could not determine payment status during order cancellation. Please "
@@ -1327,13 +1327,13 @@ msgstr ""
 "ボードをご確認ください。"
 
 #. translators: %s: Gateway label (e.g. "PAY.JP").
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1231
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1236
 #, php-format
 msgid "%s payment cancelled successfully."
 msgstr "%s の決済を正常にキャンセルしました。"
 
 #. translators: %s: Gateway label (e.g. "PAY.JP").
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1268
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1273
 #, php-format
 msgid ""
 "%s: Payment completed while the order was being cancelled; an automatic "
@@ -1343,7 +1343,7 @@ msgstr ""
 "す。"
 
 #. translators: %s: Gateway label (e.g. "PAY.JP").
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1276
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1281
 #, php-format
 msgid ""
 "%s: Payment completed while the order was being cancelled; issuing an "
@@ -1353,7 +1353,7 @@ msgstr ""
 "す。"
 
 #. translators: 1: Gateway label (e.g. "PAY.JP"), 2: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1335
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1340
 #, php-format
 msgid ""
 "%1$s: No automatic refund was issued. An earlier cancellation of this order "
@@ -1367,7 +1367,7 @@ msgstr ""
 "Flow ID: %2$s）"
 
 #. translators: 1: Gateway label (e.g. "PAY.JP"), 2: error message.
-#: includes/gateways/payjp/class-wc-gateway-payjp.php:1351
+#: includes/gateways/payjp/class-wc-gateway-payjp.php:1356
 #, php-format
 msgid "%1$s: Automatic refund on cancellation failed — %2$s"
 msgstr "%1$s: キャンセル時の自動返金に失敗しました — %2$s"

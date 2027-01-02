@@ -52,7 +52,8 @@ bash "$R" <scratchpad>/74.php --out <scratchpad>/74 --base main    # main との
 - `HPOS and posts storage` は、ふつう `the same`。違えばどちらかの保存方式だけの不具合を疑う
 - `before and after` の差が、直したかった場面だけに出ているか。ほかの場面に出ていれば、意図しない変更
 - 注文・フロー・返金の ID は `{order 1}` のように置き換えてあるので、そのまま比べられる
-- `log: PHP message …` は、その手順で出た PHP の警告・通知
+- `log: PHP message …` は、その手順で出た PHP の警告・通知。その回は `valid` のままなので（警告を直す変更の前後も比べられるように）、
+  `valid` の行の下に出る `PHP messages in the scenarios` の一覧も読む
 
 ## 場面の書き方
 

@@ -44,5 +44,6 @@ $flow_scenarios_options = array(
 foreach ( $flow_scenarios_options as $flow_scenarios_name => $flow_scenarios_value ) {
 	WP_CLI::add_wp_hook( 'pre_option_' . $flow_scenarios_name, static fn() => $flow_scenarios_value );
 	// The plugin saves its settings by merging into what it reads: these values would replace the real ones.
-	WP_CLI::add_wp_hook( 'pre_update_option_' . $flow_scenarios_name, static fn() => $flow_scenarios_value, PHP_INT_MAX );
+	// The old value is what get_option() returned, also when a scenario filters it: the same value is never written.
+	WP_CLI::add_wp_hook( 'pre_update_option_' . $flow_scenarios_name, static fn( $value, $old_value ) => $old_value, PHP_INT_MAX, 2 );
 }

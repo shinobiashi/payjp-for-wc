@@ -52,8 +52,11 @@ start() {
 		eval-file "$SCRIPTS_IN_CONTAINER/run-scenario.php" >"$4" 2>&1
 }
 
-# A run that stopped early has no RESULT line. PHP notices make the output unusable for a comparison.
+# A run that stopped early has no RESULT line. PHP messages from before the scenarios start carry paths and
+# line numbers, so the output cannot be compared. Those of a scenario are in the output as "log: PHP message",
+# without them: the run stays valid, so that a change that fixes one can be compared, and they are listed here.
 check() {
+	local messages
 	if [ "$(tail -n 1 "$1")" != "RESULT ok" ]; then
 		echo "NOT VALID  $1"
 		grep -E 'FAILED|RESULT failed|Fatal error|Error:' "$1" | head -n 20 | sed 's/^/    /' || true
@@ -66,6 +69,11 @@ check() {
 		return 1
 	fi
 	echo "valid      $1 ($(grep -c '^## ' "$1") scenarios)"
+	messages="$(grep -oE 'PHP message in .*' "$1" | sort | uniq -c || true)"
+	if [ -n "$messages" ]; then
+		echo "           PHP messages in the scenarios (see the \"log:\" lines):"
+		head -n 10 <<<"$messages"
+	fi
 }
 
 # compare <title> <old> <new>

@@ -125,7 +125,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.succeeded',
-			'data' => [ 'id' => 'pflw_unknown', 'status' => 'succeeded' ],
+			'data' => [ 'id' => 'pflw_unknown', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'succeeded' ],
 		];
 		$request  = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		$response = Payjp_Webhook_Handler::handle_request( $request );
@@ -138,6 +138,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		payjp_tests_without_refunds( $order );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
 		$this->answer_has_status( $order, 'pending' );
@@ -151,7 +153,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.succeeded',
-			'data' => [ 'id' => 'pflw_abc123', 'status' => 'succeeded' ],
+			'data' => [ 'id' => 'pflw_abc123', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'succeeded' ],
 		];
 		$request  = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		$response = Payjp_Webhook_Handler::handle_request( $request );
@@ -188,6 +190,8 @@ class WebhookHandlerTest extends TestCase {
 	 */
 	private function unpaid_order_in( string $status ) {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'is_paid' )->andReturn( false );
 		$this->answer_has_status( $order, $status );
 		return $order;
@@ -222,7 +226,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.succeeded',
-			'data' => [ 'id' => 'pflw_quote', 'status' => 'succeeded' ],
+			'data' => [ 'id' => 'pflw_quote', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'succeeded' ],
 		];
 		$request  = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		$response = Payjp_Webhook_Handler::handle_request( $request );
@@ -252,7 +256,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.succeeded',
-			'data' => [ 'id' => 'pflw_done', 'status' => 'succeeded' ],
+			'data' => [ 'id' => 'pflw_done', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'succeeded' ],
 		];
 		$request = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		Payjp_Webhook_Handler::handle_request( $request );
@@ -280,7 +284,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.succeeded',
-			'data' => [ 'id' => 'pflw_held', 'status' => 'succeeded' ],
+			'data' => [ 'id' => 'pflw_held', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'succeeded' ],
 		];
 		$request  = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		$response = Payjp_Webhook_Handler::handle_request( $request );
@@ -352,7 +356,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.succeeded',
-			'data' => [ 'id' => 'pflw_draft', 'status' => 'succeeded' ],
+			'data' => [ 'id' => 'pflw_draft', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'succeeded' ],
 		];
 		$request = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		Payjp_Webhook_Handler::handle_request( $request );
@@ -365,6 +369,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( true );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( 'pflw_paid' );
@@ -374,7 +380,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.succeeded',
-			'data' => [ 'id' => 'pflw_paid', 'status' => 'succeeded' ],
+			'data' => [ 'id' => 'pflw_paid', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'succeeded' ],
 		];
 		$request = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		Payjp_Webhook_Handler::handle_request( $request );
@@ -392,6 +398,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
 		$this->answer_has_status( $order, 'cancelled' );
@@ -403,7 +411,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.succeeded',
-			'data' => [ 'id' => 'pflw_cancelled', 'status' => 'succeeded' ],
+			'data' => [ 'id' => 'pflw_cancelled', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'succeeded' ],
 		];
 		$request = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		Payjp_Webhook_Handler::handle_request( $request );
@@ -416,6 +424,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret', 'alert_email' => 'ops@example.com' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'is_paid' )->andReturn( false );
 		$this->answer_has_status( $order, 'cancelled' );
@@ -450,6 +460,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
 		$this->answer_has_status( $order, 'cancelled' );
@@ -462,7 +474,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.succeeded',
-			'data' => [ 'id' => 'pflw_refunded', 'status' => 'succeeded' ],
+			'data' => [ 'id' => 'pflw_refunded', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'succeeded' ],
 		];
 		$request = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		Payjp_Webhook_Handler::handle_request( $request );
@@ -475,6 +487,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
 		$this->answer_has_status( $order, 'cancelled' );
@@ -489,7 +503,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.succeeded',
-			'data' => [ 'id' => 'pflw_already_alerted', 'status' => 'succeeded' ],
+			'data' => [ 'id' => 'pflw_already_alerted', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'succeeded' ],
 		];
 		$request = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		Payjp_Webhook_Handler::handle_request( $request );
@@ -511,6 +525,8 @@ class WebhookHandlerTest extends TestCase {
 		Payjp_Webhook_Handler::set_api_factory( static fn( string $key ) => $api );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( false );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap' )->andReturn( '' );
@@ -527,7 +543,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.amount_capturable_updated',
-			'data' => [ 'id' => 'pflw_cap', 'status' => 'requires_capture', 'livemode' => false ],
+			'data' => [ 'id' => 'pflw_cap', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture', 'livemode' => false ],
 		];
 		$request  = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		$response = Payjp_Webhook_Handler::handle_request( $request );
@@ -543,10 +559,12 @@ class WebhookHandlerTest extends TestCase {
 
 		$api = Mockery::mock( \Payjp_API::class );
 		$api->shouldReceive( 'post' )->once()->andThrow( new \RuntimeException( 'invalid_status' ) );
-		$api->shouldReceive( 'get' )->once()->with( '/payment_flows/pflw_cap_fail', 1 )->andReturn( [ 'status' => 'requires_capture' ] );
+		$api->shouldReceive( 'get' )->once()->with( '/payment_flows/pflw_cap_fail', 1 )->andReturn( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ] );
 		Payjp_Webhook_Handler::set_api_factory( static fn( string $key ) => $api );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( false );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap_fail' )->andReturn( '' );
@@ -563,7 +581,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.amount_capturable_updated',
-			'data' => [ 'id' => 'pflw_cap_fail', 'status' => 'requires_capture', 'livemode' => false ],
+			'data' => [ 'id' => 'pflw_cap_fail', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture', 'livemode' => false ],
 		];
 		$request  = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		$response = Payjp_Webhook_Handler::handle_request( $request );
@@ -576,6 +594,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret', 'alert_email' => 'ops@example.com' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( false );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap_nokey' )->andReturn( '' );
@@ -597,7 +617,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.amount_capturable_updated',
-			'data' => [ 'id' => 'pflw_cap_nokey', 'status' => 'requires_capture', 'livemode' => false ],
+			'data' => [ 'id' => 'pflw_cap_nokey', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture', 'livemode' => false ],
 		];
 		$request  = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		$response = Payjp_Webhook_Handler::handle_request( $request );
@@ -615,6 +635,8 @@ class WebhookHandlerTest extends TestCase {
 		);
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( false );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap_no_livemode' )->andReturn( '' );
@@ -635,7 +657,7 @@ class WebhookHandlerTest extends TestCase {
 		$payload = [
 			'type' => 'payment_flow.amount_capturable_updated',
 			// livemode intentionally omitted.
-			'data' => [ 'id' => 'pflw_cap_no_livemode', 'status' => 'requires_capture' ],
+			'data' => [ 'id' => 'pflw_cap_no_livemode', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ],
 		];
 		$request  = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		$response = Payjp_Webhook_Handler::handle_request( $request );
@@ -652,6 +674,8 @@ class WebhookHandlerTest extends TestCase {
 		);
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( false );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap_string_livemode' )->andReturn( '' );
@@ -671,7 +695,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.amount_capturable_updated',
-			'data' => [ 'id' => 'pflw_cap_string_livemode', 'status' => 'requires_capture', 'livemode' => 'false' ],
+			'data' => [ 'id' => 'pflw_cap_string_livemode', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture', 'livemode' => 'false' ],
 		];
 		$request  = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		$response = Payjp_Webhook_Handler::handle_request( $request );
@@ -686,6 +710,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$this->answer_has_status( $order, 'processing' );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( 'pflw_processed' );
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
@@ -697,7 +723,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.amount_capturable_updated',
-			'data' => [ 'id' => 'pflw_processed', 'status' => 'requires_capture' ],
+			'data' => [ 'id' => 'pflw_processed', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ],
 		];
 		$request = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		Payjp_Webhook_Handler::handle_request( $request );
@@ -710,6 +736,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( false );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_alerted_late_capturable_pflw_cap_already' )->andReturn( '1' );
@@ -721,7 +749,7 @@ class WebhookHandlerTest extends TestCase {
 
 		$payload = [
 			'type' => 'payment_flow.amount_capturable_updated',
-			'data' => [ 'id' => 'pflw_cap_already', 'status' => 'requires_capture' ],
+			'data' => [ 'id' => 'pflw_cap_already', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ],
 		];
 		$request = new WP_REST_Request( [ 'x-payjp-webhook-token' => 'secret', 'content-type' => 'application/json' ], $payload );
 		Payjp_Webhook_Handler::handle_request( $request );
@@ -734,6 +762,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
 		$this->answer_has_status( $order, 'pending' );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
@@ -759,6 +789,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'failed', 'cancelled' ] )->andReturn( true );
 		$order->shouldNotReceive( 'update_status' );
@@ -782,6 +814,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( true );
 		$order->shouldNotReceive( 'update_status' );
 		Functions\when( 'wc_get_orders' )->justReturn( [ $order ] );
@@ -801,6 +835,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_refund_processed_ref_abc' )->andReturn( '' );
 		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_refund_processed_ref_abc', '1' );
 		$order->shouldReceive( 'update_meta_data' )->once()->with( '_payjp_flow_refund_pflw_xyz_ref_abc', '1000' );
@@ -815,6 +851,7 @@ class WebhookHandlerTest extends TestCase {
 				'id'           => 'ref_abc',
 				'payment_flow' => 'pflw_xyz',
 				'amount'       => 1000,
+				'currency'     => 'jpy',
 				'status'       => 'succeeded',
 			],
 		];
@@ -831,6 +868,8 @@ class WebhookHandlerTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'webhook_secret' => 'secret' ] );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_refund_processed_ref_abc' )->andReturn( '1' );
 		$order->shouldNotReceive( 'update_meta_data' );
 		$order->shouldNotReceive( 'save' );
@@ -843,6 +882,7 @@ class WebhookHandlerTest extends TestCase {
 				'id'           => 'ref_abc',
 				'payment_flow' => 'pflw_xyz',
 				'amount'       => 1000,
+				'currency'     => 'jpy',
 				'status'       => 'succeeded',
 			],
 		];
@@ -859,6 +899,7 @@ class WebhookHandlerTest extends TestCase {
 			'data' => [
 				'id'     => 'ref_abc',
 				'amount' => 1000,
+				'currency' => 'jpy',
 				'status' => 'succeeded',
 				// payment_flow intentionally missing
 			],

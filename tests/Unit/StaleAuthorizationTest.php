@@ -46,7 +46,7 @@ class StaleAuthorizationTest extends TestCase {
 	 *
 	 * @var array<string, mixed>
 	 */
-	private array $meta = [ '_payjp_payment_flow_id' => 'pfw_1' ];
+	private array $meta = [ '_payjp_payment_flow_id' => 'pfw_1', '_payjp_client_secret' => 'cs_1' ];
 
 	/**
 	 * Notes added to the order.
@@ -157,7 +157,7 @@ class StaleAuthorizationTest extends TestCase {
 		$this->order();
 		$this->status                          = $status;
 		$this->meta['_payjp_awaiting_webhook'] = '1767000000';
-		$this->payjp( [ 'status' => 'requires_capture' ] );
+		$this->payjp( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ] );
 
 		$this->assertSame( 200, $this->deliver() );
 
@@ -177,7 +177,7 @@ class StaleAuthorizationTest extends TestCase {
 		$this->order();
 		$this->transaction                    = 'pfw_1';
 		$this->meta['_payjp_payment_flow_id'] = 'pfw_2';
-		$this->payjp( [ 'status' => 'requires_capture' ] );
+		$this->payjp( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ] );
 
 		$this->assertSame( 200, $this->deliver( [ 'id' => 'pfw_2' ] ) );
 
@@ -194,7 +194,7 @@ class StaleAuthorizationTest extends TestCase {
 	#[DataProvider( 'modes' )]
 	public function the_flow_is_read_with_the_key_of_its_mode( bool $livemode, string $key ): void {
 		$this->order();
-		$this->payjp( [ 'status' => 'requires_capture' ] );
+		$this->payjp( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ] );
 
 		$this->deliver( [ 'livemode' => $livemode ] );
 
@@ -226,7 +226,7 @@ class StaleAuthorizationTest extends TestCase {
 		$this->assert_one_error_logged();
 
 		// The event delivered again finds PAY.JP working.
-		$this->payjp( [ 'status' => 'requires_capture' ] );
+		$this->payjp( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ] );
 		$this->assertSame( 200, $this->deliver() );
 		$this->assertSame( 'processing', $this->status );
 	}
@@ -249,7 +249,7 @@ class StaleAuthorizationTest extends TestCase {
 	public function without_a_key_for_the_flow_the_order_does_not_move( array $flow, array $settings ): void {
 		$this->order();
 		$this->settings = array_merge( $this->settings, $settings );
-		$this->payjp( [ 'status' => 'requires_capture' ] );
+		$this->payjp( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ] );
 
 		$this->assertSame( 503, $this->deliver( $flow ) );
 		$this->assertSame( 'pending', $this->status );
@@ -267,7 +267,7 @@ class StaleAuthorizationTest extends TestCase {
 	#[Test]
 	public function an_order_that_cannot_be_read_again_is_not_moved(): void {
 		$this->order();
-		$this->payjp( [ 'status' => 'requires_capture' ], static fn() => Functions\when( 'wc_get_order' )->justReturn( false ) );
+		$this->payjp( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ], static fn() => Functions\when( 'wc_get_order' )->justReturn( false ) );
 
 		$this->assertSame( 503, $this->deliver() );
 		$this->assertSame( 'pending', $this->status );
@@ -279,7 +279,7 @@ class StaleAuthorizationTest extends TestCase {
 	#[Test]
 	public function an_order_cancelled_meanwhile_is_voided_not_moved(): void {
 		$this->order();
-		$this->payjp( [ 'status' => 'requires_capture' ], fn() => $this->store( 'cancelled', '' ) );
+		$this->payjp( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ], fn() => $this->store( 'cancelled', '' ) );
 
 		$this->assertSame( 200, $this->deliver() );
 
@@ -293,7 +293,7 @@ class StaleAuthorizationTest extends TestCase {
 	#[Test]
 	public function an_order_moved_by_the_return_url_meanwhile_is_left_alone(): void {
 		$this->order();
-		$this->payjp( [ 'status' => 'requires_capture' ], fn() => $this->store( 'processing', 'pfw_1' ) );
+		$this->payjp( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ], fn() => $this->store( 'processing', 'pfw_1' ) );
 
 		$this->assertSame( 200, $this->deliver() );
 
@@ -315,7 +315,7 @@ class StaleAuthorizationTest extends TestCase {
 	public function an_order_that_left_the_flow_meanwhile_is_not_moved( array $meta, string $status ): void {
 		$this->order();
 		$this->payjp(
-			[ 'status' => 'requires_capture' ],
+			[ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ],
 			function () use ( $meta, $status ): void {
 				$this->meta   = $meta;
 				$this->status = $status;
@@ -347,7 +347,7 @@ class StaleAuthorizationTest extends TestCase {
 		$this->order();
 		$this->transaction                    = 'pfw_1';
 		$this->meta['_payjp_payment_flow_id'] = 'pfw_2';
-		$this->payjp( [ 'status' => 'requires_capture' ] );
+		$this->payjp( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ] );
 
 		$this->assertSame( 200, $this->deliver() );
 
@@ -361,7 +361,7 @@ class StaleAuthorizationTest extends TestCase {
 		$this->order();
 		$this->transaction = 'pfw_1';
 		$this->meta        = [];
-		$this->payjp( [ 'status' => 'requires_capture' ] );
+		$this->payjp( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ] );
 
 		$this->assertSame( 200, $this->deliver() );
 
@@ -377,7 +377,7 @@ class StaleAuthorizationTest extends TestCase {
 	#[DataProvider( 'events_for_no_order' )]
 	public function an_event_that_moves_no_order_asks_nothing( array $flow ): void {
 		$this->order();
-		$this->payjp( [ 'status' => 'requires_capture' ] );
+		$this->payjp( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ] );
 
 		$this->assertSame( 200, $this->deliver( $flow ) );
 
@@ -397,7 +397,7 @@ class StaleAuthorizationTest extends TestCase {
 	public function an_event_for_an_order_already_moved_asks_nothing(): void {
 		$this->order();
 		$this->store( 'processing', 'pfw_1' );
-		$this->payjp( [ 'status' => 'requires_capture' ] );
+		$this->payjp( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ] );
 
 		$this->assertSame( 200, $this->deliver() );
 		$this->assertSame( [], $this->requests );
@@ -442,6 +442,8 @@ class StaleAuthorizationTest extends TestCase {
 		$transaction = $this->transaction;
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		// No flow is recorded as replaced; ReplacedFlowTest covers those (#78).
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [] );
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
@@ -547,7 +549,7 @@ class StaleAuthorizationTest extends TestCase {
 	private function deliver( array $flow = [] ): int {
 		$event = [
 			'type' => 'payment_flow.amount_capturable_updated',
-			'data' => array_merge( [ 'id' => 'pfw_1', 'status' => 'requires_capture', 'livemode' => false ], $flow ),
+			'data' => array_merge( [ 'id' => 'pfw_1', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture', 'livemode' => false ], $flow ),
 		];
 
 		return Payjp_Webhook_Handler::handle_request(

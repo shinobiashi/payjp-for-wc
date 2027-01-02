@@ -104,12 +104,13 @@ class WC_Gateway_Payjp_Paypay extends WC_Gateway_Payjp {
 	/**
 	 * Returns i18n strings passed to the PayPay payment widget JS.
 	 *
-	 * @return array{payNow: string, processing: string}
+	 * @return array{payNow: string, processing: string, expired: string}
 	 */
 	protected function get_script_i18n(): array {
 		return array(
 			'payNow'     => __( 'Pay with PayPay', 'payjp-for-wc' ),
 			'processing' => __( 'Processing…', 'payjp-for-wc' ),
+			'expired'    => __( 'This payment page can no longer be used. Please reload the page and check your order.', 'payjp-for-wc' ),
 		);
 	}
 
@@ -169,7 +170,7 @@ class WC_Gateway_Payjp_Paypay extends WC_Gateway_Payjp {
 			return array( 'result' => 'failure' );
 		}
 
-		$amount         = (int) round( $order->get_total() );
+		$amount         = Payjp_Flow_Amount::get_charge_amount( $order );
 		$capture_method = $this->get_capture_method();
 
 		try {
@@ -313,7 +314,7 @@ class WC_Gateway_Payjp_Paypay extends WC_Gateway_Payjp {
 			printf(
 				'<p class="woocommerce-error">%s <a href="%s">%s</a></p>',
 				esc_html__( 'Payment session expired.', 'payjp-for-wc' ),
-				esc_url( wc_get_checkout_url() ),
+				esc_url( self::get_pay_again_url( $order ) ),
 				esc_html__( 'Return to checkout', 'payjp-for-wc' )
 			);
 			return;

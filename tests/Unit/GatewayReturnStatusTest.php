@@ -130,6 +130,8 @@ class GatewayReturnStatusTest extends TestCase {
 	 */
 	private function order_in( string $status ): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		payjp_tests_without_refunds( $order );
 		$order->shouldReceive( 'get_id' )->andReturn( 10 );
@@ -173,6 +175,8 @@ class GatewayReturnStatusTest extends TestCase {
 		$this->api->shouldReceive( 'get' )->once()->with( '/payment_flows/pflw_r', 10 )->andReturn(
 			[
 				'id'     => 'pflw_r',
+				'amount' => 1000,
+				'currency' => 'jpy',
 				'status' => 'succeeded',
 			]
 		);
@@ -240,6 +244,8 @@ class GatewayReturnStatusTest extends TestCase {
 	 */
 	private function stored_as( string $status, bool $paid = false ): WC_Order {
 		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$stored->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$stored->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$stored->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_r' )->byDefault();
 		payjp_tests_without_refunds( $stored );
@@ -304,6 +310,8 @@ class GatewayReturnStatusTest extends TestCase {
 		$this->api->shouldReceive( 'get' )->once()->andReturn(
 			[
 				'id'     => 'pflw_r',
+				'amount' => 1000,
+				'currency' => 'jpy',
 				'status' => $flow_status,
 			]
 		);
@@ -333,6 +341,8 @@ class GatewayReturnStatusTest extends TestCase {
 		$this->api->shouldReceive( 'get' )->once()->andReturn(
 			[
 				'id'     => 'pflw_r',
+				'amount' => 1000,
+				'currency' => 'jpy',
 				'status' => $flow_status,
 			]
 		);
@@ -360,6 +370,8 @@ class GatewayReturnStatusTest extends TestCase {
 		$this->api->shouldReceive( 'get' )->once()->andReturn(
 			[
 				'id'     => 'pflw_r',
+				'amount' => 1000,
+				'currency' => 'jpy',
 				'status' => $flow_status,
 			]
 		);
@@ -387,6 +399,8 @@ class GatewayReturnStatusTest extends TestCase {
 		$this->api->shouldReceive( 'get' )->once()->andReturn(
 			[
 				'id'     => 'pflw_r',
+				'amount' => 1000,
+				'currency' => 'jpy',
 				'status' => 'succeeded',
 			]
 		);
@@ -407,6 +421,8 @@ class GatewayReturnStatusTest extends TestCase {
 		$this->api->shouldReceive( 'get' )->once()->andReturn(
 			[
 				'id'     => 'pflw_r',
+				'amount' => 1000,
+				'currency' => 'jpy',
 				'status' => 'succeeded',
 			]
 		);
@@ -437,6 +453,8 @@ class GatewayReturnStatusTest extends TestCase {
 		$this->api->shouldReceive( 'get' )->once()->andReturn(
 			[
 				'id'     => 'pflw_r',
+				'amount' => 1000,
+				'currency' => 'jpy',
 				'status' => $flow_status,
 			]
 		);

@@ -262,10 +262,12 @@ class Flow_Scenarios {
 				'_payjp_flow_livemode'   => '0',
 			);
 		}
+		// The total first, as at the checkout: an order with a flow whose total changes
+		// has the flow cancelled.
+		$order->calculate_totals( false );
 		foreach ( $meta as $key => $value ) {
 			$order->update_meta_data( $key, $value );
 		}
-		$order->calculate_totals( false );
 		$order->save();
 		$this->print_setup( 'order' );
 		$this->seen_notes[ $order->get_id() ] = count( $this->notes( $order->get_id() ) );

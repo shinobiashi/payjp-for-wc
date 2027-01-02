@@ -581,6 +581,8 @@ class AuthorizedPaymentMethodTest extends TestCase {
 				'type' => 'payment_flow.amount_capturable_updated',
 				'data' => [
 					'id'       => self::FLOW,
+					'amount'   => 1000,
+					'currency' => 'jpy',
 					'status'   => 'requires_capture',
 					'livemode' => false,
 				],
@@ -652,6 +654,8 @@ class AuthorizedPaymentMethodTest extends TestCase {
 		};
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
 		$order->shouldReceive( 'get_order_number' )->andReturn( '100' );
 		$order->shouldReceive( 'get_order_key' )->andReturn( 'wc_order_key' );
@@ -727,7 +731,7 @@ class AuthorizedPaymentMethodTest extends TestCase {
 				if ( null === $this->flow_status ) {
 					throw new RuntimeException( 'PAY.JP API returned HTTP 500.', 500 );
 				}
-				return [ 'id' => self::FLOW, 'status' => $this->flow_status ];
+				return [ 'id' => self::FLOW, 'amount' => 1000, 'currency' => 'jpy', 'status' => $this->flow_status ];
 			}
 		);
 		$api->shouldReceive( 'post' )->andReturnUsing(

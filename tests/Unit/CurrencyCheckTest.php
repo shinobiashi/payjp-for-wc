@@ -105,6 +105,8 @@ class CurrencyCheckTest extends TestCase {
 	 */
 	private function make_order( string $currency ): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'get_currency' )->andReturn( $currency );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( 0 )->byDefault();
@@ -285,6 +287,7 @@ class CurrencyCheckTest extends TestCase {
 		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
 		Functions\when( 'wc_get_checkout_url' )->justReturn( 'https://example.com/checkout' );
+		$order->shouldReceive( 'needs_payment' )->andReturn( false );
 
 		ob_start();
 		$this->make_gateway( $gateway_class )->receipt_page( 1 );
@@ -379,6 +382,8 @@ class CurrencyCheckTest extends TestCase {
 
 		Payjp_API::$post_response = [
 			'id'     => 'pflw_1',
+			'amount' => 1000,
+			'currency' => 'jpy',
 			'status' => 'succeeded',
 		];
 

@@ -110,4 +110,25 @@ abstract class WC_Order {
 	 * @return string
 	 */
 	abstract public function get_currency(): string;
+
+	/**
+	 * @param string $context
+	 * @return string
+	 */
+	abstract public function get_total( string $context = 'view' ): string;
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	abstract public function get_base_data(): array;
+
+	/**
+	 * @return bool
+	 */
+	abstract public function needs_payment(): bool;
+
+	/**
+	 * @return string
+	 */
+	abstract public function get_checkout_payment_url(): string;
 }

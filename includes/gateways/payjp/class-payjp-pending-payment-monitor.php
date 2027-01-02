@@ -260,7 +260,12 @@ class Payjp_Pending_Payment_Monitor {
 				return;
 			}
 
-			if ( $order->is_paid() ) {
+			// Or on hold for a payment of another amount, which a flow that did not
+			// complete must not fail (#74). Nor does a flow whose payment page was closed
+			// for a new total: the customer has not tried to pay that one yet.
+			if ( $order->is_paid()
+				|| ( ! $is_confirmed && ( Payjp_Flow_Amount::is_held( $order ) || '' === (string) $order->get_meta( '_payjp_client_secret' ) ) )
+			) {
 				self::clear( $order );
 				return;
 			}
@@ -302,6 +307,11 @@ class Payjp_Pending_Payment_Monitor {
 				return;
 			}
 
+			// Paid with another amount than the order total: on hold, and the store decides (#74).
+			if ( Payjp_Flow_Amount::hold_if_different( $order, $flow_id, $flow, static fn() => self::after_card_payment( $order, $flow, $api ) ) ) {
+				return;
+			}
+
 			$order->payment_complete( $flow_id );
 			$order->add_order_note( __( 'PAY.JP: Payment confirmed via status polling.', 'payjp-for-wc' ) );
 			self::after_card_payment( $order, $flow, $api );
@@ -321,6 +331,12 @@ class Payjp_Pending_Payment_Monitor {
 			// Authorized by the webhook or the return URL: keep what the store changed since (#95).
 			if ( Payjp_Settings::is_changed_after_authorization( $order, $flow_id ) ) {
 				self::clear( $order );
+				return;
+			}
+
+			// As for a payment that succeeded (#74).
+			if ( Payjp_Flow_Amount::hold_if_different( $order, $flow_id, $flow, static fn() => self::after_card_payment( $order, $flow, $api ) ) ) {
+				Payjp_Replaced_Flow::check_applied_authorization( $order, $flow_id, $api );
 				return;
 			}
 

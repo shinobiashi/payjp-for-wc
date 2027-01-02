@@ -140,12 +140,13 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 	/**
 	 * Returns i18n strings passed to the card payment widget JS.
 	 *
-	 * @return array{payNow: string, processing: string}
+	 * @return array{payNow: string, processing: string, expired: string}
 	 */
 	protected function get_script_i18n(): array {
 		return array(
 			'payNow'     => __( 'Pay now', 'payjp-for-wc' ),
 			'processing' => __( 'Processing…', 'payjp-for-wc' ),
+			'expired'    => __( 'This payment page can no longer be used. Please reload the page and check your order.', 'payjp-for-wc' ),
 		);
 	}
 
@@ -305,7 +306,7 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 
 		// A subscription order with nothing to pay now, such as a free trial. PAY.JP
 		// cannot charge zero; only record the card for the renewals.
-		if ( 0 === (int) round( $order->get_total() )
+		if ( 0 === Payjp_Flow_Amount::get_charge_amount( $order )
 			&& function_exists( 'wcs_order_contains_subscription' )
 			&& wcs_order_contains_subscription( $order )
 		) {
@@ -323,7 +324,7 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			$flow_meta['_payjp_save_card'] = '1';
 		}
 
-		$amount = (int) round( $order->get_total() );
+		$amount = Payjp_Flow_Amount::get_charge_amount( $order );
 
 		if ( $amount < 50 ) {
 			wc_add_notice(
@@ -393,7 +394,7 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 		}
 
 		$pm_id       = $token->get_token();
-		$amount      = (int) round( $order->get_total() );
+		$amount      = Payjp_Flow_Amount::get_charge_amount( $order );
 		$customer_id = Payjp_Token_Manager::get_customer_id( (int) $order->get_customer_id() );
 
 		$capture_method = $this->get_capture_method();
@@ -444,6 +445,7 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			if ( null === $stored
 				|| ! Payjp_Settings::is_payable_status( $stored )
 				|| Payjp_Settings::is_already_paid( $stored )
+				|| Payjp_Flow_Amount::is_held( $stored )
 			) {
 				self::refund_unapplied_payment( $stored ?? $order, $flow_id, $this->get_api(), 'PAY.JP' );
 				return $this->get_unpayable_order_result( $stored );
@@ -457,7 +459,10 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 				$stored->update_meta_data( $key, $value );
 			}
 			$stored->save();
-			$stored->payment_complete( $flow_id );
+			// The store can have changed the total during the charge (#74).
+			if ( ! Payjp_Flow_Amount::hold_if_different( $stored, $flow_id, $flow ) ) {
+				$stored->payment_complete( $flow_id );
+			}
 			// An earlier PayPay attempt can have left the order under watch.
 			Payjp_Pending_Payment_Monitor::clear( $stored );
 			$this->after_payment_complete( $stored, $flow );
@@ -739,7 +744,7 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			printf(
 				'<p class="woocommerce-error">%s <a href="%s">%s</a></p>',
 				esc_html__( 'Payment session expired.', 'payjp-for-wc' ),
-				esc_url( wc_get_checkout_url() ),
+				esc_url( self::get_pay_again_url( $order ) ),
 				esc_html__( 'Return to checkout', 'payjp-for-wc' )
 			);
 			return;

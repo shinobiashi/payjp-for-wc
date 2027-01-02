@@ -223,6 +223,11 @@ class Payjp_Webhook_Handler {
 			return true;
 		}
 
+		// Paid with another amount than the order total: on hold, and the store decides (#74).
+		if ( Payjp_Flow_Amount::hold_if_different( $order, $flow_id, $flow, static fn() => self::after_card_payment( $order, $flow ) ) ) {
+			return true;
+		}
+
 		$order->payment_complete( $flow_id );
 		$order->add_order_note( __( 'PAY.JP: Payment confirmed via webhook.', 'payjp-for-wc' ) );
 		if ( class_exists( 'Payjp_Pending_Payment_Monitor' ) ) {
@@ -572,6 +577,11 @@ class Payjp_Webhook_Handler {
 			return true;
 		}
 
+		// As for a payment that succeeded (#74).
+		if ( Payjp_Flow_Amount::hold_if_different( $order, $flow_id, $current, static fn() => Payjp_Token_Manager::after_card_payment( $order, $current, $api ) ) ) {
+			return Payjp_Replaced_Flow::check_applied_authorization( $order, $flow_id, $api );
+		}
+
 		// The store can have changed the payment method since the payment was started (#95).
 		Payjp_Loader::restore_payment_method( $order );
 		$order->set_transaction_id( $flow_id );
@@ -860,6 +870,7 @@ class Payjp_Webhook_Handler {
 		if ( $order->is_paid()
 			|| $order->has_status( array( 'failed', 'cancelled' ) )
 			|| Payjp_Settings::is_advanced_by_flow( $order, $flow_id )
+			|| Payjp_Flow_Amount::is_held( $order )
 		) {
 			return;
 		}

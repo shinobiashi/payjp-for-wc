@@ -3,10 +3,10 @@
 - 記録: docs/reviews/fix/74-flow-amount-check/
 - タスク: #74 決済の金額・通貨を、確定の前に注文と照合する（1.0.6）。`auto-commit`
 - 開始: 2027-01-02
-- PR: 未作成
-- 現在のステップ: 4（push と PR 作成）
-- Copilot: 依頼 0 回 / 未収束
-- Codex: 依頼 0 回 / 未収束
+- PR: #118 https://github.com/shinobiashi/payjp-for-wc/pull/118
+- 現在のステップ: 6（G2。Copilot のみ）
+- Copilot: 依頼 1 回 / 未収束
+- Codex: 依頼 1 回 / 収束（G1 で新規指摘なし）
 
 ## 計画の要点（2027-01-02 承認）
 - 未払いの注文の金額が変わったら、支払い前のフローだけを取り消す。フロー ID は残し、`_payjp_client_secret` を消す。`Payjp_Replaced_Flow` の `record()` / `cancel()` は使わない（後から成功すると返金してしまう）
@@ -23,3 +23,5 @@
 | 2027-01-02 15:53 | 3 | review-loop R1: 新規 Critical / High なし、Medium 4 件を修正、Low 5 件を backlog へ。ガード 20 件は外すとテストが落ちることを確認。PHPUnit 1009 件・PHPCS・PHPStan・`flow-scenarios` は green |
 | 2027-01-02 16:00 | 3 | review-loop R2: APPROVE。R1 の 4 件は解消、新規 Critical / High なし。Medium 1 件（払い直しのとき、取り消しに応答が無いと前の支払いが返金されず通知も無い）を修正、Low 1 件を backlog へ。1c5ed93 で PHPUnit 1011 件・PHPCS・PHPStan・lint・`flow-scenarios` 21 場面 × HPOS 有効 / 無効が green |
 | 2027-01-02 16:00 | 3 | 画面の確認は測り直し不要と判断: 測った cc2e241 から 1c5ed93 までに `src`・`readme.txt` の変更は無く、変わったのは管理者向けのメモ・メールの文言とサーバー側の判定だけ。足した文言の日本語訳は wp-env で出ることを確認 |
+| 2027-01-02 16:01 | 4 | push（T=2027-01-02T07:00:48Z、HEAD fb794f9）、PR #118 を作成 |
+| 2027-01-02 16:15 | 7 | G1: Codex は新規 0 件で収束。Copilot はスレッド 0 件、本文の指摘 1 件（本物の PAY.JP で未確認）。テストモードで 11 件を決済し、保留・再配信・返金・払い直し・無応答・オーソリを確認して問題なし。コードの変更なし |

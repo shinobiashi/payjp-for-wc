@@ -107,6 +107,7 @@ WCS の入口から `wp eval-file` で動かす（#41・#47）。
   書き換える。開発環境（8892）の DB に向けて流さない
 - WP-CLI には WooCommerce のセッションがあり、REST API（Store API を除く）と cron には無い。セッションの有無で動きが変わる処理は、
   `wp eval-file` でそのまま流しても再現しない。スクリプトで `WC()->session = null` にするか、実際の HTTP と `DOING_CRON` で流す（#92）
+- 注文の場面を、PAY.JP をスタブにして別の版・HPOS の有効無効で比べるときは、`flow-scenarios` スキルを使う（次の 2 項目を自動で行う）
 - 別の版（main と PR など）を比べるときは、作業ツリーを差し替えない。その版の全体をコンテナの `/tmp` に置き、
   `define( 'PAYJP_FOR_WC_DIR', '/tmp/<版>/' );` だけのファイルを `wp --require=<ファイル> eval-file …` で先に読ませると、
   クラスはそこから読み込まれる（メインファイルは作業ツリーのもの）。どちらを読んだかは `ReflectionClass::getFileName()` で確かめる

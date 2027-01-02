@@ -53,7 +53,7 @@
 - PHPStan → `wp-phpstan` スキル
 - WooCommerce Marketplace 提出 → `woo-marketplace-submission` スキル
 
-共有スキル（上記の `payjp-v2-woocommerce`、`wc-development`、`wp-*`、`woo-marketplace-*` と `check-pr`）はこのリポジトリに同梱しない。元本は [shinobiashi/claude-skills](https://github.com/shinobiashi/claude-skills) で、`bash install.sh` により `~/.claude/skills/` に配置して使う（2026-09-09 から）。`.claude/skills/` にはプロジェクト固有の `release-version` / `update-i18n` / `compat-check` だけを置く。
+共有スキル（上記の `payjp-v2-woocommerce`、`wc-development`、`wp-*`、`woo-marketplace-*` と `check-pr`）はこのリポジトリに同梱しない。元本は [shinobiashi/claude-skills](https://github.com/shinobiashi/claude-skills) で、`bash install.sh` により `~/.claude/skills/` に配置して使う（2026-09-09 から）。`.claude/skills/` にはプロジェクト固有の `release-version` / `update-i18n` / `compat-check` / `flow-scenarios` だけを置く。
 
 ---
 
@@ -77,6 +77,9 @@ vendor/bin/phpunit
 **4. 手動セルフレビュー**: `docs/review-checklist.md` の 10 項目を必ず確認する
 （ABSPATH ガード / DocBlock / i18n / エスケープ / サニタイズ / `hash_equals()` /
 HPOS / `wp_remote_*` / Yoda 条件 / `class_exists()` ガード）。
+
+決済の状態を変えるコード（確定・売上確定・取り消し・返金・Webhook）を直したときは、`flow-scenarios` スキルで、
+修正前後と HPOS の有効・無効の動きを wp-env で比べられる（PAY.JP はスタブ）。
 
 ---
 

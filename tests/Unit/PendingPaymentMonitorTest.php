@@ -244,6 +244,7 @@ class PendingPaymentMonitorTest extends TestCase {
 		Payjp_Pending_Payment_Monitor::set_api_factory( static fn( string $key ) => $api );
 
 		$order = $this->pending_order_mock();
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_method' )->andReturn( 'paypay' );
 		$order->shouldReceive( 'set_transaction_id' )->once()->with( 'pflw_poll' );
 		$order->shouldReceive( 'update_status' )->once()->with( 'processing', Mockery::type( 'string' ) );
 		$order->shouldNotReceive( 'payment_complete' );

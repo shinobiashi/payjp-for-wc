@@ -784,7 +784,8 @@ WooCommerce の未払い注文自動クリーンアップ（`wc_cancel_unpaid_or
 - Action Scheduler の単発ジョブ（`payjp_for_wc_poll_flow`、+5/+10/+15 分の最大
   3 回）がフローを API 照合し、webhook handler と同じガード・遷移で注文を確定
   （`succeeded` → `payment_complete`、`requires_capture` → `processing`、
-  `payment_failed`/`canceled` → `failed`）。上限到達後はフラグをクリアして
+  `payment_failed`/`canceled` → `failed`。ただし、合計が変わって閉じた
+  フロー〔client secret が無い〕では注文を変えない。#74）。上限到達後はフラグをクリアして
   通常の自動キャンセル対象に戻す（在庫を無期限に確保しない）
 - ポーラーの API キーはフロー作成時に保存した `_payjp_flow_livemode` メタで
   選択（メタ無しの旧注文は現在のアクティブキーにフォールバック）

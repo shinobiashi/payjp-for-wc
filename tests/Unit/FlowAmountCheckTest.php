@@ -961,6 +961,48 @@ class FlowAmountCheckTest extends TestCase {
 	}
 
 	/**
+	 * Otherwise the poll fails the order the store has just changed.
+	 */
+	#[Test]
+	#[DataProvider( 'finished_flows' )]
+	public function only_a_flow_that_took_no_payment_stops_the_polling( string $status ): void {
+		$this->flow['status']                            = $status;
+		$this->stored['meta']['_payjp_awaiting_webhook'] = '1';
+
+		$this->save_with( [ 'total' => '5000' ] );
+
+		$this->assertSame(
+			in_array( $status, [ 'succeeded', 'requires_capture' ], true ),
+			isset( $this->stored['meta']['_payjp_awaiting_webhook'] )
+		);
+	}
+
+	/**
+	 * PAY.JP cancelled the flow, but its answer was lost.
+	 */
+	#[Test]
+	public function a_poll_does_not_fail_an_order_whose_total_changed(): void {
+		$this->flow['status']                            = 'requires_action';
+		$this->stored['meta']['_payjp_awaiting_webhook'] = '1';
+		$this->fails                                     = 'POST';
+		$this->fails_code                                = 0;
+		$this->save_with( [ 'total' => '5000' ] );
+		$this->assertArrayHasKey( '_payjp_awaiting_webhook', $this->stored['meta'] );
+
+		$this->report( 'poller', 'canceled' );
+
+		$this->assertSame( 'pending', $this->stored['status'] );
+		$this->assertArrayNotHasKey( '_payjp_awaiting_webhook', $this->stored['meta'] );
+	}
+
+	#[Test]
+	public function a_poll_still_fails_an_order_whose_payment_failed(): void {
+		$this->report( 'poller', 'payment_failed' );
+
+		$this->assertSame( 'failed', $this->stored['status'] );
+	}
+
+	/**
 	 * @return array<string, array{string}>
 	 */
 	public static function finished_flows(): array {

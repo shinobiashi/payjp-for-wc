@@ -261,8 +261,11 @@ class Payjp_Pending_Payment_Monitor {
 			}
 
 			// Or on hold for a payment of another amount, which a flow that did not
-			// complete must not fail (#74).
-			if ( $order->is_paid() || ( ! $is_confirmed && Payjp_Flow_Amount::is_held( $order ) ) ) {
+			// complete must not fail (#74). Nor does a flow whose payment page was closed
+			// for a new total: the customer has not tried to pay that one yet.
+			if ( $order->is_paid()
+				|| ( ! $is_confirmed && ( Payjp_Flow_Amount::is_held( $order ) || '' === (string) $order->get_meta( '_payjp_client_secret' ) ) )
+			) {
 				self::clear( $order );
 				return;
 			}

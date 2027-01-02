@@ -305,6 +305,10 @@ class Payjp_Flow_Amount {
 						'flow_status' => $status,
 					)
 				);
+				// Nothing is pending any more. The report of a finished payment stays awaited.
+				if ( in_array( $status, array( 'canceled', 'payment_failed' ), true ) ) {
+					self::stop_polling( $order );
+				}
 				return;
 			}
 
@@ -337,8 +341,17 @@ class Payjp_Flow_Amount {
 		);
 		self::logger()->log_event( 'outdated_flow_cancelled', $order_id, array( 'flow_id' => $flow_id ) );
 
-		// A poll would fail the order for the cancelled flow. On the order read again:
-		// the object being saved belongs to the caller.
+		self::stop_polling( $order );
+	}
+
+	/**
+	 * Stop waiting for a flow that cannot be paid any more, which also holds back the
+	 * automatic cancellation of the unpaid order. On the order read again: the object
+	 * being saved belongs to the caller.
+	 *
+	 * @param WC_Order $order Order.
+	 */
+	private static function stop_polling( WC_Order $order ): void {
 		$stored = Payjp_Settings::reload_order( $order );
 		if ( null !== $stored ) {
 			Payjp_Pending_Payment_Monitor::clear( $stored );

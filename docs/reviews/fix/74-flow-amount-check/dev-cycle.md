@@ -4,7 +4,7 @@
 - タスク: #74 決済の金額・通貨を、確定の前に注文と照合する（1.0.6）。`auto-commit`
 - 開始: 2027-01-02
 - PR: 未作成
-- 現在のステップ: 2（実装の前のテストモードの確認）
+- 現在のステップ: 4（push と PR 作成）
 - Copilot: 依頼 0 回 / 未収束
 - Codex: 依頼 0 回 / 未収束
 
@@ -21,3 +21,5 @@
 | 2027-01-02 15:32 | 2 | テストモードで確認: 取り消したフローは、カード画面・3DS・PayPay の画面のどれからも支払えない（課金なし、`canceled` のまま）。設計の前提は崩れない |
 | 2027-01-02 15:32 | 2 | 実装後の確認: `flow-scenarios` 21 場面（HPOS 有効・無効で同じ、main との差は意図どおり）。管理画面の「再計算」と支払い画面をテストモードで確認（HPOS 有効・無効）。PHPUnit 986 件・PHPCS・PHPStan・lint:js・lint:css・build は green |
 | 2027-01-02 15:53 | 3 | review-loop R1: 新規 Critical / High なし、Medium 4 件を修正、Low 5 件を backlog へ。ガード 20 件は外すとテストが落ちることを確認。PHPUnit 1009 件・PHPCS・PHPStan・`flow-scenarios` は green |
+| 2027-01-02 16:00 | 3 | review-loop R2: APPROVE。R1 の 4 件は解消、新規 Critical / High なし。Medium 1 件（払い直しのとき、取り消しに応答が無いと前の支払いが返金されず通知も無い）を修正、Low 1 件を backlog へ。1c5ed93 で PHPUnit 1011 件・PHPCS・PHPStan・lint・`flow-scenarios` 21 場面 × HPOS 有効 / 無効が green |
+| 2027-01-02 16:00 | 3 | 画面の確認は測り直し不要と判断: 測った cc2e241 から 1c5ed93 までに `src`・`readme.txt` の変更は無く、変わったのは管理者向けのメモ・メールの文言とサーバー側の判定だけ。足した文言の日本語訳は wp-env で出ることを確認 |

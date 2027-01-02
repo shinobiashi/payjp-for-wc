@@ -260,7 +260,9 @@ class Payjp_Pending_Payment_Monitor {
 				return;
 			}
 
-			if ( $order->is_paid() ) {
+			// Or on hold for a payment of another amount, which a flow that did not
+			// complete must not fail (#74).
+			if ( $order->is_paid() || ( ! $is_confirmed && Payjp_Flow_Amount::is_held( $order ) ) ) {
 				self::clear( $order );
 				return;
 			}

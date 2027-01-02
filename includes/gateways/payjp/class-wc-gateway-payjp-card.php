@@ -445,6 +445,7 @@ class WC_Gateway_Payjp_Card extends WC_Gateway_Payjp {
 			if ( null === $stored
 				|| ! Payjp_Settings::is_payable_status( $stored )
 				|| Payjp_Settings::is_already_paid( $stored )
+				|| Payjp_Flow_Amount::is_held( $stored )
 			) {
 				self::refund_unapplied_payment( $stored ?? $order, $flow_id, $this->get_api(), 'PAY.JP' );
 				return $this->get_unpayable_order_result( $stored );

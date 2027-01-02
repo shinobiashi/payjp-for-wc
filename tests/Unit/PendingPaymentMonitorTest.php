@@ -70,6 +70,7 @@ class PendingPaymentMonitorTest extends TestCase {
 		$order->shouldReceive( 'read_meta_data' )->byDefault();
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_poll' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_client_secret' )->andReturn( 'cs_1' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_flow_livemode' )->andReturn( $livemode );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_flow_poll_attempts' )->andReturn( $attempts );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_awaiting_webhook' )->andReturn( (string) ( $flagged_at ?? time() - 5 * MINUTE_IN_SECONDS ) );

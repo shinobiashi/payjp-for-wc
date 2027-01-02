@@ -252,6 +252,7 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 		if ( null === $stored
 			|| ! Payjp_Settings::is_payable_status( $stored )
 			|| Payjp_Settings::is_already_paid( $stored )
+			|| Payjp_Flow_Amount::is_held( $stored )
 		) {
 			Payjp_Replaced_Flow::discard( $order, $flow_id );
 			return $this->get_unpayable_order_result( $stored );
@@ -290,7 +291,8 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 	 * @return array{result: string, redirect?: string}
 	 */
 	protected function get_unpayable_order_result( ?WC_Order $stored ): array {
-		if ( null !== $stored && $stored->is_paid() ) {
+		// On hold for a payment of another amount: the customer has paid here as well (#74).
+		if ( null !== $stored && ( $stored->is_paid() || Payjp_Flow_Amount::is_held( $stored ) ) ) {
 			return array(
 				'result'   => 'success',
 				'redirect' => $stored->get_checkout_order_received_url(),

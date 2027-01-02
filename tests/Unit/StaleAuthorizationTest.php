@@ -46,7 +46,7 @@ class StaleAuthorizationTest extends TestCase {
 	 *
 	 * @var array<string, mixed>
 	 */
-	private array $meta = [ '_payjp_payment_flow_id' => 'pfw_1' ];
+	private array $meta = [ '_payjp_payment_flow_id' => 'pfw_1', '_payjp_client_secret' => 'cs_1' ];
 
 	/**
 	 * Notes added to the order.

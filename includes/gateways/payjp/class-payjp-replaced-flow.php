@@ -399,6 +399,9 @@ class Payjp_Replaced_Flow {
 	 * between the two saves of the caller (the transaction ID, then the status), the
 	 * order has moved on and names no payment, so an empty one counts here as well.
 	 *
+	 * The flow is also cancelled when the order total changes (#74). The order keeps the
+	 * flow ID then, and has no client secret any more.
+	 *
 	 * Call it after the order was saved, wherever an authorization moves an order.
 	 *
 	 * @param WC_Order       $order   Order, moved on by the flow.
@@ -413,7 +416,7 @@ class Payjp_Replaced_Flow {
 			return false;
 		}
 
-		if ( ! self::has_moved_on( $stored, $flow_id )
+		if ( ( ! self::has_moved_on( $stored, $flow_id ) && '' !== (string) $stored->get_meta( '_payjp_client_secret' ) )
 			|| ! self::is_moved_by_authorization( $stored, $flow_id )
 			|| self::is_marked( $stored, self::VOIDED_META_PREFIX, $flow_id )
 		) {
@@ -449,6 +452,27 @@ class Payjp_Replaced_Flow {
 			self::report_voided_authorization( $stored, $flow_id );
 		}
 
+		return true;
+	}
+
+	/**
+	 * Tell the store when a flow that was just cancelled is the authorization its order
+	 * stands on. The customer can have finished between the last look at the flow and the
+	 * cancellation.
+	 *
+	 * For Payjp_Flow_Amount, which cancels the flow an order still uses (#74).
+	 *
+	 * @param WC_Order $order   Order.
+	 * @param string   $flow_id PAY.JP Payment Flow ID, cancelled.
+	 * @return bool Whether the order stands on it.
+	 */
+	public static function report_if_voided( WC_Order $order, string $flow_id ): bool {
+		$stored = Payjp_Settings::reload_order( $order ) ?? $order;
+		if ( ! self::stands_on( $stored, $flow_id ) ) {
+			return false;
+		}
+
+		self::report_voided_authorization( $stored, $flow_id );
 		return true;
 	}
 
@@ -582,14 +606,25 @@ class Payjp_Replaced_Flow {
 	 */
 	private static function pays_order( WC_Order $order, string $flow_id ): bool {
 		return Payjp_Settings::is_completed_by_flow( $order, $flow_id )
-			|| Payjp_Settings::is_advanced_by_flow( $order, $flow_id )
+			|| self::stands_on( $order, $flow_id )
 			|| ( $flow_id === (string) $order->get_transaction_id() && $order->is_paid() );
 	}
 
 	/**
+	 * Whether the flow moved the order on, or put it on hold for its other amount (#74).
+	 * The store decides about such a payment, so it is neither refunded nor cancelled here.
+	 *
+	 * @param WC_Order $order   Order.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	private static function stands_on( WC_Order $order, string $flow_id ): bool {
+		return Payjp_Settings::is_advanced_by_flow( $order, $flow_id )
+			|| ( $flow_id === (string) $order->get_transaction_id() && Payjp_Flow_Amount::is_held( $order ) );
+	}
+
+	/**
 	 * Whether an order that an authorization just moved on still stands on it: no other
-	 * payment is on the order, and it was neither closed nor set back. An order on hold
-	 * for an authorization of another amount stands on it too (#74).
+	 * payment is on the order, and it was neither closed nor set back.
 	 *
 	 * Only for the request that moved the order. Elsewhere an empty transaction ID can
 	 * also be an order paid in a way that sets none.
@@ -598,8 +633,7 @@ class Payjp_Replaced_Flow {
 	 * @param string   $flow_id PAY.JP Payment Flow ID of the authorization.
 	 */
 	private static function is_moved_by_authorization( WC_Order $order, string $flow_id ): bool {
-		return Payjp_Settings::is_advanced_by_flow( $order, $flow_id )
-			|| ( $flow_id === (string) $order->get_transaction_id() && Payjp_Flow_Amount::is_held( $order ) )
+		return self::stands_on( $order, $flow_id )
 			|| ( '' === (string) $order->get_transaction_id() && Payjp_Settings::is_past_payment( $order ) );
 	}
 
@@ -668,7 +702,7 @@ class Payjp_Replaced_Flow {
 			);
 			// The authorization can have moved the order on after the order was read (#114).
 			$stored = Payjp_Settings::reload_order( $order ) ?? $order;
-			if ( Payjp_Settings::is_advanced_by_flow( $stored, $flow_id ) ) {
+			if ( self::stands_on( $stored, $flow_id ) ) {
 				self::report_voided_authorization( $stored, $flow_id );
 			} elseif ( $authorized ) {
 				$order->add_order_note(
@@ -690,7 +724,7 @@ class Payjp_Replaced_Flow {
 		// is looked at all the same: the store has to hear of it. So is one that moved the
 		// order on meanwhile (#114).
 		$stored = Payjp_Settings::reload_order( $order ) ?? $order;
-		if ( 0 === $cancel_error->getCode() && ! $authorized && ! Payjp_Settings::is_advanced_by_flow( $stored, $flow_id ) ) {
+		if ( 0 === $cancel_error->getCode() && ! $authorized && ! self::stands_on( $stored, $flow_id ) ) {
 			self::logger()->log_error( 'Replaced flow not cancelled: no answer (flow_id=' . $flow_id . ')', $order_id, $cancel_error );
 			return false;
 		}
@@ -709,7 +743,7 @@ class Payjp_Replaced_Flow {
 		}
 
 		$stored      = Payjp_Settings::reload_order( $order ) ?? $order;
-		$is_advanced = Payjp_Settings::is_advanced_by_flow( $stored, $flow_id );
+		$is_advanced = self::stands_on( $stored, $flow_id );
 
 		if ( in_array( $status, array( 'canceled', 'payment_failed' ), true ) ) {
 			// PAY.JP cancelled the flow, and only the answer was lost.
@@ -961,7 +995,7 @@ class Payjp_Replaced_Flow {
 		$order->add_order_note(
 			sprintf(
 				/* translators: %s: PAY.JP Payment Flow ID. */
-				__( 'PAY.JP: This order moved on with an authorization that was cancelled automatically, because the customer chose a new payment or another payment method at the same moment. The authorization can no longer be captured. Do not ship the goods unless the order was paid in another way. To let the customer pay again, set the order back to pending payment. (Payment Flow ID: %s)', 'payjp-for-wc' ),
+				__( 'PAY.JP: This order moved on with an authorization that was cancelled automatically, because the customer chose a new payment or another payment method, or the order total changed, at the same moment. The authorization can no longer be captured. Do not ship the goods unless the order was paid in another way. To let the customer pay again, set the order back to pending payment. (Payment Flow ID: %s)', 'payjp-for-wc' ),
 				esc_html( $flow_id )
 			)
 		);
@@ -970,7 +1004,7 @@ class Payjp_Replaced_Flow {
 			$flow_id,
 			array(),
 			__( 'PAY.JP authorization was cancelled for an order in progress — action required', 'payjp-for-wc' ),
-			__( 'This order moved on with an authorization that was cancelled automatically, because the customer chose a new payment or another payment method at the same moment. The authorization can no longer be captured. Do not ship the goods unless the order was paid in another way. To let the customer pay again, set the order back to pending payment.', 'payjp-for-wc' )
+			__( 'This order moved on with an authorization that was cancelled automatically, because the customer chose a new payment or another payment method, or the order total changed, at the same moment. The authorization can no longer be captured. Do not ship the goods unless the order was paid in another way. To let the customer pay again, set the order back to pending payment.', 'payjp-for-wc' )
 		);
 		self::logger()->log_error( 'Order moved on with an authorization that was cancelled (flow_id=' . $flow_id . ')', $order->get_id(), null );
 	}

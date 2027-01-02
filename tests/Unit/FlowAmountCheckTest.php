@@ -20,6 +20,7 @@ use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use Payjp_API;
 use Payjp_Flow_Amount;
+use Payjp_Loader;
 use Payjp_Pending_Payment_Monitor;
 use Payjp_Replaced_Flow;
 use Payjp_Settings;
@@ -49,6 +50,7 @@ class FlowAmountCheckTest extends TestCase {
 	private const PAY_URL      = 'https://example.com/order-pay';
 	private const CHECKOUT_URL = 'https://example.com/checkout';
 	private const MAIL         = '[Test Store] PAY.JP payment differs from the order total — action required';
+	private const VOIDED_MAIL  = '[Test Store] PAY.JP authorization was cancelled for an order in progress — action required';
 	private const HELD_META    = '_payjp_amount_mismatch_pfw_1';
 
 	/**
@@ -143,6 +145,27 @@ class FlowAmountCheckTest extends TestCase {
 	 */
 	private $on_post = null;
 
+	/**
+	 * Called when PAY.JP is asked to cancel a flow, before it does.
+	 *
+	 * @var callable(): void|null
+	 */
+	private $on_cancel = null;
+
+	/**
+	 * Called when a flow is read, before PAY.JP answers.
+	 *
+	 * @var callable(): void|null
+	 */
+	private $on_get = null;
+
+	/**
+	 * Flow that PAY.JP answers a new payment with; $flow when empty.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private array $new_flow = [];
+
 	protected function setUp(): void {
 		parent::setUp();
 		Monkey\setUp();
@@ -152,7 +175,7 @@ class FlowAmountCheckTest extends TestCase {
 		JP4WC_Logger::$errors = [];
 		OrderUtil::$hpos      = true;
 
-		foreach ( [ '__', 'esc_html', 'esc_html__', 'esc_url', 'wp_specialchars_decode', 'sanitize_text_field', 'wp_unslash' ] as $function ) {
+		foreach ( [ '__', 'esc_html', 'esc_html__', 'esc_url', 'wp_specialchars_decode', 'sanitize_text_field', 'wp_unslash', 'wc_get_order_status_name' ] as $function ) {
 			Functions\when( $function )->returnArg( 1 );
 		}
 		foreach ( [ 'clean_post_cache', 'wc_add_notice' ] as $function ) {
@@ -313,9 +336,12 @@ class FlowAmountCheckTest extends TestCase {
 		$this->report( $path, $status );
 		$steps = $this->card_steps;
 
+		$this->stored['meta']['_payjp_awaiting_webhook'] = '1';
 		foreach ( [ 'webhook', 'return', 'poller' ] as $again ) {
 			$this->report( $again, $status );
 		}
+
+		$this->assertArrayNotHasKey( '_payjp_awaiting_webhook', $this->stored['meta'] );
 
 		$this->assertHeld( 1 );
 		$this->assertSame( $steps, $this->card_steps, 'The customer can have changed the card since.' );
@@ -386,7 +412,43 @@ class FlowAmountCheckTest extends TestCase {
 
 		$this->report( $path, 'requires_capture' );
 
-		$this->assertContains( '[Test Store] PAY.JP authorization was cancelled for an order in progress — action required', $this->mails );
+		$this->assertContains( self::VOIDED_MAIL, $this->mails );
+	}
+
+	/**
+	 * The store changes the total at that moment: the flow is cancelled, but stays the
+	 * flow of the order.
+	 */
+	#[Test]
+	#[DataProvider( 'reporters' )]
+	public function an_authorization_cancelled_for_a_new_total_meanwhile_is_reported( string $path ): void {
+		$this->stored['total'] = '5000';
+		$this->before_status   = function (): void {
+			unset( $this->stored['meta']['_payjp_client_secret'] );
+			$this->flow['status'] = 'canceled';
+		};
+
+		$this->report( $path, 'requires_capture' );
+
+		$this->assertContains( self::VOIDED_MAIL, $this->mails );
+	}
+
+	#[Test]
+	public function an_authorization_on_hold_that_still_stands_is_not_reported_as_cancelled(): void {
+		$this->stored['total'] = '5000';
+		unset( $this->stored['meta']['_payjp_client_secret'] );
+
+		$this->report( 'webhook', 'requires_capture' );
+
+		$this->assertHeld( 1 );
+	}
+
+	#[Test]
+	public function the_note_tells_an_authorization_from_a_payment(): void {
+		$this->stored['total'] = '5000';
+		$this->report( 'webhook', 'requires_capture' );
+
+		$this->assertStringContainsString( 'The customer authorized 1,000 JPY', implode( '', $this->notes ) );
 	}
 
 	/**
@@ -402,14 +464,8 @@ class FlowAmountCheckTest extends TestCase {
 
 	#[Test]
 	public function a_saved_card_charge_of_another_amount_puts_the_order_on_hold(): void {
-		$token = new WC_Payment_Token_CC();
-		$token->set_token( 'pm_1' );
-		$token->set_gateway_id( 'payjp_card' );
-		$token->set_user_id( 7 );
-		WC_Payment_Tokens::$customer_tokens[3] = $token;
-		$_POST['wc-payjp_card-payment-token']  = '3';
-		$this->stored['method']                = 'payjp_card';
-		$this->stored['meta']                  = [];
+		$this->use_saved_card();
+		$this->stored['meta'] = [];
 
 		// The store changes the total while PAY.JP charges the card.
 		$this->on_post = function (): void {
@@ -424,14 +480,9 @@ class FlowAmountCheckTest extends TestCase {
 
 	#[Test]
 	public function a_renewal_charge_of_another_amount_puts_the_order_on_hold_and_is_not_repeated(): void {
-		$this->stored = [ 'method' => 'payjp_card', 'total' => '5000', 'meta' => [] ] + $this->stored;
-		$subscription = Mockery::mock( WC_Subscription::class );
-		$subscription->shouldReceive( 'get_meta' )->with( '_payjp_payment_method_id' )->andReturn( 'pm_1' );
-		$subscription->shouldReceive( 'get_meta' )->with( '_payjp_customer_id' )->andReturn( 'cus_1' );
-		Functions\when( 'wcs_get_subscriptions_for_renewal_order' )->justReturn( [ $subscription ] );
-		Functions\when( 'get_user_meta' )->justReturn( 'cus_1' );
-		Payjp_API::$get_responses['/payment_methods/pm_1'] = [ 'id' => 'pm_1', 'customer_id' => 'cus_1', 'detached_at' => null ];
-		Payjp_API::$post_responses['/payment_flows']       = $this->flow;
+		$this->use_subscription();
+		$this->stored                                = [ 'total' => '5000', 'meta' => [] ] + $this->stored;
+		Payjp_API::$post_responses['/payment_flows'] = $this->flow;
 
 		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->copy() );
 
@@ -444,6 +495,168 @@ class FlowAmountCheckTest extends TestCase {
 		$this->assertCount( 1, Payjp_API::$post_calls );
 		$this->assertSame( 'on-hold', $this->stored['status'] );
 		$this->assertStringContainsString( 'This renewal payment was not processed because the order is on hold', $this->notes[0] );
+	}
+
+	// ── Put on hold while PAY.JP is asked for something else ─────────────────
+
+	/**
+	 * The customer starts over, and the earlier payment arrives while the new flow is
+	 * created. The new flow is cancelled; the payment on hold is left to the store.
+	 */
+	#[Test]
+	#[DataProvider( 'confirmed' )]
+	public function a_new_flow_does_not_replace_a_payment_on_hold( string $status ): void {
+		$this->stored['total'] = '5000';
+		$this->new_flow        = [ 'id' => 'pfw_2', 'client_secret' => 'cs_2', 'status' => 'requires_payment_method', 'amount' => 5000 ] + $this->flow;
+		$this->on_post         = function () use ( $status ): void {
+			$this->report( 'webhook', $status );
+			$this->requests = [];
+		};
+
+		$result = $this->gateway( WC_Gateway_Payjp_Paypay::class )->process_payment( 1 );
+
+		$this->assertSame( [ 'result' => 'success', 'redirect' => self::RECEIVED_URL ], $result );
+		$this->assertHeld( 1 );
+		$this->assertSame( 'pfw_1', $this->stored['meta']['_payjp_payment_flow_id'] );
+		$this->assertSame( [ 'POST /payment_flows/pfw_2/cancel' ], $this->requests );
+	}
+
+	/**
+	 * @return array<string, array{string}>
+	 */
+	public static function confirmed(): array {
+		return [
+			'paid'       => [ 'succeeded' ],
+			'authorized' => [ 'requires_capture' ],
+		];
+	}
+
+	#[Test]
+	public function a_saved_card_charge_is_refunded_when_the_order_was_put_on_hold_meanwhile(): void {
+		$this->use_saved_card();
+		$this->stored['total'] = '5000';
+		$this->new_flow        = [ 'id' => 'pfw_2', 'amount' => 5000 ] + $this->flow;
+		$this->on_post         = function (): void {
+			$this->report( 'webhook', 'succeeded' );
+			$this->requests = [];
+		};
+
+		$result = $this->gateway( WC_Gateway_Payjp_Card::class )->process_payment( 1 );
+
+		$this->assertSame( self::RECEIVED_URL, $result['redirect'] );
+		$this->assertHeld( 1 );
+		$this->assertSame( [ 'POST /payment_refunds' ], $this->requests );
+	}
+
+	/**
+	 * The order gets its new flow in the same moment as it is put on hold.
+	 */
+	#[Test]
+	#[DataProvider( 'confirmed' )]
+	public function a_replaced_flow_the_order_is_on_hold_for_is_kept( string $status ): void {
+		$this->hold( $status );
+		$this->replace_flow();
+
+		Payjp_Replaced_Flow::cancel( $this->copy(), [ 'flow_id' => 'pfw_1', 'livemode' => '0' ] );
+		$this->report( 'webhook', $status );
+
+		$this->assertNotContains( 'POST /payment_flows/pfw_1/cancel', $this->requests );
+		$this->assertNotContains( 'POST /payment_refunds', $this->requests );
+		$this->assertSame( 'on-hold', $this->stored['status'] );
+	}
+
+	#[Test]
+	public function a_replaced_authorization_cancelled_while_the_order_is_put_on_hold_is_reported(): void {
+		$this->stored['total'] = '5000';
+		$this->on_cancel       = function (): void {
+			$flow_ids = $this->stored['meta'];
+			unset( $this->stored['meta']['_payjp_replaced_flow_id'] );
+			$this->stored['meta']['_payjp_payment_flow_id'] = 'pfw_1';
+			$this->report( 'webhook', 'requires_capture' );
+			$this->stored['meta'] = $flow_ids + $this->stored['meta'];
+		};
+		$this->replace_flow();
+
+		Payjp_Replaced_Flow::cancel( $this->copy(), [ 'flow_id' => 'pfw_1', 'livemode' => '0' ] );
+
+		$this->assertSame( [ self::MAIL, self::VOIDED_MAIL ], $this->mails );
+	}
+
+	/**
+	 * Once the store has set the order back to pending, a new payment replaces it (#78).
+	 */
+	#[Test]
+	public function a_payment_on_hold_is_refunded_after_the_store_reopened_the_order(): void {
+		$this->hold();
+		$this->stored['status'] = 'pending';
+		$this->replace_flow();
+
+		$this->report( 'webhook', 'succeeded' );
+
+		$this->assertContains( 'POST /payment_refunds', $this->requests );
+	}
+
+	/**
+	 * Two calls for one renewal with different amounts send different keys. The failure
+	 * of the second must not fail the order that holds the first charge.
+	 */
+	#[Test]
+	public function a_failed_renewal_charge_keeps_the_order_on_hold(): void {
+		$this->use_subscription();
+		$loaded = $this->copy();
+		$this->hold();
+		$this->notes                                 = [];
+		Payjp_API::$post_responses['/payment_flows'] = new RuntimeException( 'Card declined.', 402 );
+
+		Payjp_Subscriptions::handle_scheduled_payment( 5000.0, $loaded );
+
+		$this->assertSame( 'on-hold', $this->stored['status'] );
+		$this->assertSame( [ 'Card declined.' ], $this->notes );
+	}
+
+	#[Test]
+	public function a_renewal_charge_is_refunded_when_the_order_was_put_on_hold_meanwhile(): void {
+		$this->use_subscription();
+		$loaded = $this->copy();
+		$this->hold();
+		Payjp_API::$post_responses['/payment_flows']   = [ 'id' => 'pfw_2', 'amount' => 5000 ] + $this->flow;
+		Payjp_API::$post_responses['/payment_refunds'] = [ 'id' => 're_1' ];
+
+		Payjp_Subscriptions::handle_scheduled_payment( 5000.0, $loaded );
+
+		$this->assertHeld( 1 );
+		$this->assertSame( [ 'payment_flow_id' => 'pfw_2' ], array_intersect_key( Payjp_API::$post_calls[1]['body'], [ 'payment_flow_id' => 1 ] ) );
+	}
+
+	/**
+	 * Two calls for one renewal with the same amount get the same flow.
+	 */
+	#[Test]
+	public function a_renewal_charge_shared_by_two_calls_is_not_refunded(): void {
+		$this->use_subscription();
+		$loaded = $this->copy();
+		$this->hold();
+		Payjp_API::$post_responses['/payment_flows'] = $this->flow;
+
+		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $loaded );
+
+		$this->assertHeld( 1 );
+		$this->assertCount( 1, Payjp_API::$post_calls );
+	}
+
+	/**
+	 * The order is put on hold while the poller reads the flow, which is cancelled then.
+	 */
+	#[Test]
+	public function a_poll_does_not_fail_an_order_put_on_hold_meanwhile(): void {
+		$this->on_get = function (): void {
+			$this->hold();
+			$this->flow['status'] = 'canceled';
+		};
+
+		$this->report( 'poller', 'requires_capture' );
+
+		$this->assertSame( 'on-hold', $this->stored['status'] );
 	}
 
 	// ── While the order is on hold ───────────────────────────────────────────
@@ -485,6 +698,109 @@ class FlowAmountCheckTest extends TestCase {
 	}
 
 	// ── When the total changes ───────────────────────────────────────────────
+
+	/**
+	 * After Payjp_Loader::correct_payment_method_before_save(), at the default priority:
+	 * it takes the flow off an order that is paid in another way.
+	 */
+	#[Test]
+	public function the_plugin_watches_the_saves_of_orders(): void {
+		( new \ReflectionMethod( Payjp_Loader::class, 'register_hooks' ) )->invoke( null );
+
+		$this->assertSame( 20, has_action( 'woocommerce_before_order_object_save', [ Payjp_Flow_Amount::class, 'prepare_cancellation' ] ) );
+		$this->assertSame( 10, has_action( 'woocommerce_before_order_object_save', [ Payjp_Loader::class, 'correct_payment_method_before_save' ] ) );
+		$this->assertSame( 10, has_action( 'woocommerce_after_order_object_save', [ Payjp_Flow_Amount::class, 'cancel_after_save' ] ) );
+	}
+
+	/**
+	 * The flow can be the payment of the parent order (#104).
+	 */
+	#[Test]
+	public function a_flow_copied_from_another_order_is_not_cancelled(): void {
+		$this->flow['status']                          = 'requires_action';
+		$this->stored['meta']['_subscription_renewal'] = '9';
+		Functions\when( 'wcs_get_subscriptions_for_order' )->justReturn( [] );
+		Functions\when( 'wc_get_orders' )->justReturn( [ 0 ] );
+
+		$this->save_with( [ 'total' => '5000' ] );
+
+		$this->assertSame( [], $this->requests );
+	}
+
+	#[Test]
+	public function a_flow_without_a_secret_key_is_noted(): void {
+		$this->stored['meta']['_payjp_flow_livemode'] = '1';
+		Functions\when( 'get_option' )->justReturn( [ 'test_mode' => true, 'test_secret_key' => 'sk_test_xxx' ] );
+		Payjp_Settings::flush_cache();
+
+		$this->save_with( [ 'total' => '5000' ] );
+
+		$this->assertSame( [], $this->requests );
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( 'could not be cancelled', $this->notes[0] );
+	}
+
+	/**
+	 * The customer authorizes between the last look at the flow and the cancellation.
+	 * The store must neither ship nor expect a new payment.
+	 *
+	 * @param string $total  Total when the authorization is reported.
+	 * @param string $status Status of the order after that.
+	 */
+	#[Test]
+	#[DataProvider( 'authorized_orders' )]
+	public function an_authorization_cancelled_for_a_new_total_is_reported( string $total, string $status ): void {
+		$this->flow['status'] = 'requires_action';
+		$this->on_cancel      = function () use ( $total ): void {
+			$this->stored['total'] = $total;
+			$this->report( 'webhook', 'requires_capture' );
+			$this->stored['total'] = '5000';
+			$this->notes           = [];
+			$this->mails           = [];
+		};
+
+		$this->save_with( [ 'total' => '5000' ] );
+
+		$this->assertSame( $status, $this->stored['status'] );
+		$this->assertSame( [ self::VOIDED_MAIL ], $this->mails );
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( 'can no longer be captured', $this->notes[0] );
+	}
+
+	/**
+	 * @return array<string, array{string, string}>
+	 */
+	public static function authorized_orders(): array {
+		return [
+			'put on hold'                   => [ '5000', 'on-hold' ],
+			'moved on with the old total'   => [ '1000', 'processing' ],
+		];
+	}
+
+	/**
+	 * @param class-string<WC_Gateway_Payjp_Card|WC_Gateway_Payjp_Paypay> $class_name Gateway.
+	 */
+	#[Test]
+	#[DataProvider( 'gateways' )]
+	public function the_closed_payment_page_links_to_the_payment_page_of_the_order( string $class_name ): void {
+		unset( $this->stored['meta']['_payjp_client_secret'] );
+
+		ob_start();
+		$this->gateway( $class_name )->receipt_page( 1 );
+		$html = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'href="' . self::PAY_URL . '"', $html );
+	}
+
+	/**
+	 * @return array<string, array{class-string}>
+	 */
+	public static function gateways(): array {
+		return [
+			'card'   => [ WC_Gateway_Payjp_Card::class ],
+			'PayPay' => [ WC_Gateway_Payjp_Paypay::class ],
+		];
+	}
 
 	/**
 	 * @return array<string, array{string}>
@@ -671,12 +987,48 @@ class FlowAmountCheckTest extends TestCase {
 
 	/**
 	 * Put the order on hold for its payment, and forget what was sent for it.
+	 *
+	 * @param string $status Flow status.
 	 */
-	private function hold(): void {
+	private function hold( string $status = 'succeeded' ): void {
 		$this->stored['total'] = '5000';
-		$this->report( 'webhook', 'succeeded' );
+		$this->report( 'webhook', $status );
 		$this->assertHeld( 1 );
 		$this->requests = [];
+	}
+
+	/**
+	 * Give the order another flow in place of pfw_1.
+	 */
+	private function replace_flow(): void {
+		$this->stored['meta']['_payjp_replaced_flow_id'] = 'pfw_1';
+		$this->stored['meta']['_payjp_payment_flow_id']  = 'pfw_2';
+	}
+
+	/**
+	 * Let the customer pay with a saved card.
+	 */
+	private function use_saved_card(): void {
+		$token = new WC_Payment_Token_CC();
+		$token->set_token( 'pm_1' );
+		$token->set_gateway_id( 'payjp_card' );
+		$token->set_user_id( 7 );
+		WC_Payment_Tokens::$customer_tokens[3] = $token;
+		$_POST['wc-payjp_card-payment-token']  = '3';
+		$this->stored['method']                = 'payjp_card';
+	}
+
+	/**
+	 * Make the order a renewal of a subscription with a card.
+	 */
+	private function use_subscription(): void {
+		$this->stored['method'] = 'payjp_card';
+		$subscription           = Mockery::mock( WC_Subscription::class );
+		$subscription->shouldReceive( 'get_meta' )->with( '_payjp_payment_method_id' )->andReturn( 'pm_1' );
+		$subscription->shouldReceive( 'get_meta' )->with( '_payjp_customer_id' )->andReturn( 'cus_1' );
+		Functions\when( 'wcs_get_subscriptions_for_renewal_order' )->justReturn( [ $subscription ] );
+		Functions\when( 'get_user_meta' )->justReturn( 'cus_1' );
+		Payjp_API::$get_responses['/payment_methods/pm_1'] = [ 'id' => 'pm_1', 'customer_id' => 'cus_1', 'detached_at' => null ];
 	}
 
 	/**
@@ -771,6 +1123,11 @@ class FlowAmountCheckTest extends TestCase {
 		$api->shouldReceive( 'get' )->andReturnUsing(
 			function ( string $endpoint ) use ( $send ): array {
 				$send( 'GET ' . $endpoint );
+				if ( null !== $this->on_get ) {
+					$on_get       = $this->on_get;
+					$this->on_get = null;
+					$on_get();
+				}
 				return $this->flow;
 			}
 		);
@@ -780,7 +1137,12 @@ class FlowAmountCheckTest extends TestCase {
 				if ( '/payment_flows' === $endpoint && null !== $this->on_post ) {
 					( $this->on_post )();
 				}
-				return $this->flow;
+				if ( str_ends_with( $endpoint, '/cancel' ) && null !== $this->on_cancel ) {
+					$on_cancel       = $this->on_cancel;
+					$this->on_cancel = null;
+					$on_cancel();
+				}
+				return '/payment_flows' === $endpoint && [] !== $this->new_flow ? $this->new_flow : $this->flow;
 			}
 		);
 		return $api;

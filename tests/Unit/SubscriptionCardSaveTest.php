@@ -745,6 +745,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		$order->shouldReceive( 'has_status' )->andReturn( true );
 		$order->shouldReceive( 'get_transaction_id' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_card' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_client_secret' )->andReturn( 'cs_1' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_method' )->andReturn( 'card' );
 		$order->shouldReceive( 'set_transaction_id' )->once()->with( 'pflw_card' );
 		$order->shouldReceive( 'update_status' )->once()->with( 'processing', Mockery::type( 'string' ) );
@@ -781,6 +782,7 @@ class SubscriptionCardSaveTest extends TestCase {
 		$order->shouldReceive( 'is_paid' )->andReturn( false );
 		$order->shouldReceive( 'has_status' )->andReturn( true );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_poll' );
+		$order->shouldReceive( 'get_meta' )->with( '_payjp_client_secret' )->andReturn( 'cs_1' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_flow_livemode' )->andReturn( '0' );
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_save_card' )->andReturn( $save_flag );
 		$order->shouldReceive( 'delete_meta_data' );

@@ -321,6 +321,13 @@ class Payjp_Flow_Amount {
 			return;
 		}
 
+		// Authorized after the flow was read, and the order was moved on or put on hold for
+		// it: the customer cannot pay again from there, and nothing can be captured.
+		if ( Payjp_Replaced_Flow::report_if_voided( $order, $flow_id ) ) {
+			self::logger()->log_event( 'outdated_flow_cancelled', $order_id, array( 'flow_id' => $flow_id ) );
+			return;
+		}
+
 		$order->add_order_note(
 			sprintf(
 				/* translators: %s: PAY.JP Payment Flow ID. */

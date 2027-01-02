@@ -363,6 +363,9 @@ class Payjp_Subscriptions {
 			if ( null === $stored
 				|| ! Payjp_Settings::is_payable_status( $stored )
 				|| Payjp_Settings::is_completed_by_flow( $stored, (string) $stored->get_transaction_id() )
+				// Put on hold by an overlapping call that charged another amount. With this
+				// very charge, the order stays on hold below (#74).
+				|| ( $flow_id !== (string) $stored->get_transaction_id() && Payjp_Flow_Amount::is_held( $stored ) )
 			) {
 				if ( null !== $stored ) {
 					self::advance_charge_attempt( $stored, $attempt );
@@ -439,8 +442,9 @@ class Payjp_Subscriptions {
 	 *   Renewal Payment" on a failed renewal) only receives the note, as it did before
 	 *   this charge (#47).
 	 *
-	 * An order cancelled or paid in another way during the charge keeps its status
-	 * and only receives the note: failing it would make it payable again (#53, #56).
+	 * An order cancelled, paid in another way or put on hold for a payment of another
+	 * amount (#74) during the charge keeps its status and only receives the note:
+	 * failing it would make it payable again (#53, #56).
 	 * A deleted order receives nothing.
 	 *
 	 * @param WC_Order $renewal_order WooCommerce renewal order passed to the hook.
@@ -457,6 +461,7 @@ class Payjp_Subscriptions {
 
 		if ( ! Payjp_Settings::is_payable_status( $stored )
 			|| Payjp_Settings::is_completed_by_flow( $stored, (string) $stored->get_transaction_id() )
+			|| Payjp_Flow_Amount::is_held( $stored )
 		) {
 			$stored->add_order_note( $note );
 			return;

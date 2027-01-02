@@ -527,14 +527,17 @@ class AuthorizedPaymentMethodTest extends TestCase {
 
 	/**
 	 * The store changed the order after the authorization moved it on, and the event
-	 * arrives late or again.
+	 * arrives late or again, or another path still asks about the flow.
+	 *
+	 * @param string $path Path that finds the authorization.
 	 */
 	#[Test]
-	public function a_late_event_does_not_take_the_change_of_the_store_back(): void {
+	#[DataProvider( 'paths' )]
+	public function a_late_report_does_not_take_the_change_of_the_store_back( string $path ): void {
 		$this->stored['transaction'] = self::FLOW;
 		$before                      = $this->stored;
 
-		$this->authorize( 'webhook' );
+		$this->authorize( $path );
 
 		$this->assertSame( $before, $this->stored );
 		$this->assertSame( [ 'GET /payment_flows/pfw_1' ], $this->requests );
@@ -542,14 +545,17 @@ class AuthorizedPaymentMethodTest extends TestCase {
 	}
 
 	/**
-	 * Set back to pending with its PAY.JP payment method, the order is moved on again.
+	 * Set back to on-hold with its PAY.JP payment method, the order is moved on again.
+	 *
+	 * @param string $path Path that finds the authorization.
 	 */
 	#[Test]
-	public function a_repeated_event_moves_an_order_with_a_payjp_method(): void {
+	#[DataProvider( 'paths' )]
+	public function a_repeated_report_moves_an_order_with_a_payjp_method( string $path ): void {
 		$this->stored['transaction'] = self::FLOW;
 		$this->stored['method']      = 'payjp_card';
 
-		$this->authorize( 'webhook' );
+		$this->authorize( $path );
 
 		$this->assertSame( 'processing', $this->stored['status'] );
 	}

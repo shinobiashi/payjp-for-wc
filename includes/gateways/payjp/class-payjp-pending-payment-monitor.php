@@ -318,6 +318,12 @@ class Payjp_Pending_Payment_Monitor {
 		}
 
 		if ( 'requires_capture' === $status ) {
+			// Authorized by the webhook or the return URL: keep what the store changed since (#95).
+			if ( Payjp_Settings::is_changed_after_authorization( $order, $flow_id ) ) {
+				self::clear( $order );
+				return;
+			}
+
 			// The store can have changed the payment method since the payment was started (#95).
 			Payjp_Loader::restore_payment_method( $order );
 			$order->set_transaction_id( $flow_id );

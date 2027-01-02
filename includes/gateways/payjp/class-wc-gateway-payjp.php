@@ -618,6 +618,12 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 		}
 
 		if ( 'requires_capture' === $status ) {
+			// Authorized by the webhook meanwhile: keep what the store changed since (#95).
+			if ( Payjp_Settings::is_changed_after_authorization( $order, $flow_id ) ) {
+				wp_safe_redirect( $order->get_checkout_order_received_url() );
+				exit;
+			}
+
 			// The store can have changed the payment method while PAY.JP was asked (#95).
 			Payjp_Loader::restore_payment_method( $order );
 			// Persist the flow ID as the transaction ID so the order retains

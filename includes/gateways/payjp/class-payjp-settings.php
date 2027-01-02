@@ -237,6 +237,23 @@ class Payjp_Settings {
 	}
 
 	/**
+	 * Whether the store moved the order to a payment method other than PAY.JP after an
+	 * authorization of this flow was recorded on it (#95).
+	 *
+	 * A late or repeated report of that authorization must not take the change back: the
+	 * customer can be paying in the other way. The store is told when it completes the
+	 * order, and cancelling the order voids the authorization.
+	 *
+	 * @param WC_Order $order   Order the payment is for.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	public static function is_changed_after_authorization( WC_Order $order, string $flow_id ): bool {
+		return '' !== $flow_id
+			&& $flow_id === (string) $order->get_transaction_id()
+			&& ! in_array( $order->get_payment_method(), array( 'payjp_card', 'payjp_paypay' ), true );
+	}
+
+	/**
 	 * Whether this Payment Flow already completed the order: the order is not
 	 * pending, failed or on hold, has a paid date and has the flow as its
 	 * transaction ID.

@@ -20,3 +20,4 @@
 | 2027-01-02 15:18 | 1 | 計画承認。ブランチを作成 |
 | 2027-01-02 15:32 | 2 | テストモードで確認: 取り消したフローは、カード画面・3DS・PayPay の画面のどれからも支払えない（課金なし、`canceled` のまま）。設計の前提は崩れない |
 | 2027-01-02 15:32 | 2 | 実装後の確認: `flow-scenarios` 21 場面（HPOS 有効・無効で同じ、main との差は意図どおり）。管理画面の「再計算」と支払い画面をテストモードで確認（HPOS 有効・無効）。PHPUnit 986 件・PHPCS・PHPStan・lint:js・lint:css・build は green |
+| 2027-01-02 15:53 | 3 | review-loop R1: 新規 Critical / High なし、Medium 4 件を修正、Low 5 件を backlog へ。ガード 20 件は外すとテストが落ちることを確認。PHPUnit 1009 件・PHPCS・PHPStan・`flow-scenarios` は green |

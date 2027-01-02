@@ -123,7 +123,7 @@ class Payjp_Flow_Amount {
 
 		// Reported again by another path or delivered again: the store knows, and may
 		// have changed the order since.
-		if ( self::is_marked( $order, $flow_id ) ) {
+		if ( self::was_held( $order, $flow_id ) ) {
 			Payjp_Pending_Payment_Monitor::clear( $order );
 			return true;
 		}
@@ -156,7 +156,7 @@ class Payjp_Flow_Amount {
 		// is on hold already (#47).
 		$order->add_order_note(
 			sprintf(
-				/* translators: 1: Explanation of a payment that differs from the order total, 2: PAY.JP Payment Flow ID. */
+				/* translators: 1: Explanation of a problem with a payment, 2: PAY.JP Payment Flow ID. */
 				__( 'PAY.JP: %1$s (Payment Flow ID: %2$s)', 'payjp-for-wc' ),
 				esc_html( $message ),
 				esc_html( $flow_id )
@@ -205,7 +205,7 @@ class Payjp_Flow_Amount {
 	public static function is_held( WC_Order $order ): bool {
 		$flow_id = (string) $order->get_transaction_id();
 
-		return '' !== $flow_id && $order->has_status( 'on-hold' ) && self::is_marked( $order, $flow_id );
+		return '' !== $flow_id && $order->has_status( 'on-hold' ) && self::was_held( $order, $flow_id );
 	}
 
 	/**
@@ -362,12 +362,13 @@ class Payjp_Flow_Amount {
 	}
 
 	/**
-	 * Whether the order was put on hold for this flow before.
+	 * Whether the order was put on hold for this flow before, whatever its status is now.
+	 * The customer has finished such a flow.
 	 *
 	 * @param WC_Order $order   Order.
 	 * @param string   $flow_id PAY.JP Payment Flow ID.
 	 */
-	private static function is_marked( WC_Order $order, string $flow_id ): bool {
+	public static function was_held( WC_Order $order, string $flow_id ): bool {
 		return '1' === (string) $order->get_meta( self::HELD_META_PREFIX . $flow_id );
 	}
 

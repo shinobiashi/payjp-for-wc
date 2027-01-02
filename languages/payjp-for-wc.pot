@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2027-01-02T06:52:37+00:00\n"
+"POT-Creation-Date: 2027-01-02T06:59:50+00:00\n"
 "Project-Id-Version: PAY.JP for WooCommerce 1.0.5\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/payjp-for-wc\n"
 "X-Domain: payjp-for-wc\n"
@@ -236,8 +236,9 @@ msgstr ""
 msgid "The customer paid %1$s, but the order total is %2$s. The order was put on hold, and nothing was refunded. To accept the payment, change the order status to Processing. To return it, cancel the order, which refunds the payment in full."
 msgstr ""
 
-#. translators: 1: Explanation of a payment that differs from the order total, 2: PAY.JP Payment Flow ID.
+#. translators: 1: Explanation of a problem with a payment, 2: PAY.JP Payment Flow ID.
 #: includes/gateways/payjp/class-payjp-flow-amount.php:160
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:971
 #, php-format
 msgid "PAY.JP: %1$s (Payment Flow ID: %2$s)"
 msgstr ""
@@ -248,7 +249,7 @@ msgstr ""
 
 #. translators: %s: WooCommerce order number.
 #: includes/gateways/payjp/class-payjp-flow-amount.php:171
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:1065
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:1100
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:421
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:705
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:762
@@ -259,7 +260,7 @@ msgstr ""
 
 #. translators: %s: WooCommerce order status (e.g. "cancelled").
 #: includes/gateways/payjp/class-payjp-flow-amount.php:176
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:1070
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:1105
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:426
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:710
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:767
@@ -270,7 +271,7 @@ msgstr ""
 
 #. translators: %s: PAY.JP Payment Flow ID.
 #: includes/gateways/payjp/class-payjp-flow-amount.php:181
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:1075
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:1110
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:431
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:715
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:772
@@ -291,7 +292,7 @@ msgstr ""
 msgid "PAY.JP: The order total changed, but the payment the customer had started with the earlier total could not be cancelled. If the customer still completes it, the order is put on hold and you are notified. (Payment Flow ID: %s)"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-flow-amount.php:381
+#: includes/gateways/payjp/class-payjp-flow-amount.php:382
 msgid "an unknown amount"
 msgstr ""
 
@@ -315,7 +316,7 @@ msgid "PAY.JP: Payment could not be confirmed by status polling. The order is ag
 msgstr ""
 
 #: includes/gateways/payjp/class-payjp-replaced-flow.php:381
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:833
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:838
 msgid "The PAY.JP secret key for this payment is not available."
 msgstr ""
 
@@ -325,84 +326,89 @@ msgstr ""
 msgid "PAY.JP: An earlier payment for this order was authorized, but the order now uses a new payment or another payment method. It was not applied to the order, and the authorization was cancelled automatically. (Payment Flow ID: %s)"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:844
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:849
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:974
 #: includes/gateways/payjp/class-wc-gateway-payjp.php:1122
 msgid "PAY.JP returned an incomplete refund response."
 msgstr ""
 
 #. translators: 1: Error message. 2: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:877
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:882
 #, php-format
 msgid "PAY.JP: An earlier payment for this order succeeded, but the order now uses a new payment or another payment method. It was not applied to the order, and the automatic refund failed — %1$s. Check the payment on the PAY.JP dashboard, and refund it there if it has not been refunded. (Payment Flow ID: %2$s)"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:886
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:891
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:980
 msgid "PAY.JP earlier payment could not be refunded — action required"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:887
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:892
 msgid "An earlier payment for this order succeeded, but the order now uses a new payment or another payment method. It was not applied to the order, and the automatic refund failed. Check the payment on the PAY.JP dashboard, and refund it there if it has not been refunded."
 msgstr ""
 
 #. translators: 1: PAY.JP Payment Flow ID. 2: PAY.JP refund ID.
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:896
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:901
 #, php-format
 msgid "PAY.JP: An earlier payment for this order succeeded, but the order now uses a new payment or another payment method. It was not applied to the order, and it was refunded in full automatically. (Payment Flow ID: %1$s, Refund ID: %2$s)"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:905
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:910
 msgid "PAY.JP earlier payment refunded automatically"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:906
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:911
 msgid "An earlier payment for this order succeeded, but the order now uses a new payment or another payment method. It was not applied to the order, and it was refunded in full automatically. If the order is still unpaid, the customer needs to pay again."
 msgstr ""
 
 #. translators: 1: Error message. 2: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:935
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:940
 #, php-format
 msgid "PAY.JP: An earlier payment for this order was authorized, but the order now uses a new payment or another payment method. It could not be cancelled automatically — %1$s. The customer's funds remain reserved: cancel the payment on the PAY.JP dashboard. (Payment Flow ID: %2$s)"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:944
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:949
 msgid "PAY.JP earlier authorization could not be cancelled — action required"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:945
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:950
 msgid "An earlier payment for this order was authorized, but the order now uses a new payment or another payment method. It could not be cancelled automatically, and the customer's funds remain reserved. Cancel the payment on the PAY.JP dashboard."
 msgstr ""
 
-#. translators: %s: PAY.JP Payment Flow ID.
 #: includes/gateways/payjp/class-payjp-replaced-flow.php:967
+msgid "The customer started a new payment for this order, but PAY.JP did not answer when the earlier payment of a different amount was to be returned. The customer may pay twice. Check the earlier payment on the PAY.JP dashboard, and refund or cancel it there."
+msgstr ""
+
+#. translators: %s: PAY.JP Payment Flow ID.
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:1002
 #, php-format
 msgid "PAY.JP: An earlier payment completed this order at the moment the customer chose a new payment or another payment method. The payment was kept, but capturing, refunding or cancelling it from this order is not possible. Manage it on the PAY.JP dashboard. (Payment Flow ID: %s)"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:975
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:1010
 msgid "PAY.JP payment must be managed on the dashboard — action required"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:976
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:1011
 msgid "An earlier payment completed this order at the moment the customer chose a new payment or another payment method. The payment was kept, but capturing, refunding or cancelling it from this order is not possible. Manage it on the PAY.JP dashboard."
 msgstr ""
 
 #. translators: %s: PAY.JP Payment Flow ID.
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:998
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:1033
 #, php-format
 msgid "PAY.JP: This order moved on with an authorization that was cancelled automatically, because the customer chose a new payment or another payment method, or the order total changed, at the same moment. The authorization can no longer be captured. Do not ship the goods unless the order was paid in another way. To let the customer pay again, set the order back to pending payment. (Payment Flow ID: %s)"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:1006
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:1041
 msgid "PAY.JP authorization was cancelled for an order in progress — action required"
 msgstr ""
 
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:1007
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:1042
 msgid "This order moved on with an authorization that was cancelled automatically, because the customer chose a new payment or another payment method, or the order total changed, at the same moment. The authorization can no longer be captured. Do not ship the goods unless the order was paid in another way. To let the customer pay again, set the order back to pending payment."
 msgstr ""
 
 #. translators: %s: Payment amount in JPY, formatted with thousands separators.
-#: includes/gateways/payjp/class-payjp-replaced-flow.php:1082
+#: includes/gateways/payjp/class-payjp-replaced-flow.php:1117
 #: includes/gateways/payjp/class-payjp-webhook-handler.php:438
 #, php-format
 msgid "Amount: ¥%s"

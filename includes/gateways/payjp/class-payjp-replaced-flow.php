@@ -722,9 +722,11 @@ class Payjp_Replaced_Flow {
 		// No answer at all (see Payjp_API::parse_response()): do not make the customer wait
 		// for a second one. If the flow succeeds, the webhook refunds it. An authorization
 		// is looked at all the same: the store has to hear of it. So is one that moved the
-		// order on meanwhile (#114).
-		$stored = Payjp_Settings::reload_order( $order ) ?? $order;
-		if ( 0 === $cancel_error->getCode() && ! $authorized && ! self::stands_on( $stored, $flow_id ) ) {
+		// order on meanwhile (#114), and one the order was on hold for before the store
+		// reopened it: its webhook has come already, and nothing else would refund it (#74).
+		$stored   = Payjp_Settings::reload_order( $order ) ?? $order;
+		$was_held = Payjp_Flow_Amount::was_held( $stored, $flow_id );
+		if ( 0 === $cancel_error->getCode() && ! $authorized && ! $was_held && ! self::stands_on( $stored, $flow_id ) ) {
 			self::logger()->log_error( 'Replaced flow not cancelled: no answer (flow_id=' . $flow_id . ')', $order_id, $cancel_error );
 			return false;
 		}
@@ -733,6 +735,9 @@ class Payjp_Replaced_Flow {
 			$flow = $api->get( '/payment_flows/' . rawurlencode( $flow_id ), $order_id, self::CANCEL_TIMEOUT );
 		} catch ( RuntimeException $e ) {
 			self::logger()->log_error( 'Replaced flow neither cancelled nor read (flow_id=' . $flow_id . ')', $order_id, $e );
+			if ( $was_held ) {
+				self::report_unreleased_payment( $stored, $flow_id );
+			}
 			return false;
 		}
 
@@ -945,6 +950,36 @@ class Payjp_Replaced_Flow {
 			__( "An earlier payment for this order was authorized, but the order now uses a new payment or another payment method. It could not be cancelled automatically, and the customer's funds remain reserved. Cancel the payment on the PAY.JP dashboard.", 'payjp-for-wc' )
 		);
 		self::logger()->log_error( 'Authorization of a replaced flow could not be cancelled (flow_id=' . $flow_id . ')', $order->get_id(), $error );
+	}
+
+	/**
+	 * Report a payment the order was on hold for (#74) and that could not be given back,
+	 * because PAY.JP did not answer, when the customer paid again.
+	 *
+	 * @param WC_Order $order   Order.
+	 * @param string   $flow_id PAY.JP Payment Flow ID.
+	 */
+	private static function report_unreleased_payment( WC_Order $order, string $flow_id ): void {
+		if ( ! self::mark_alerted( $order, $flow_id ) ) {
+			return;
+		}
+
+		$message = __( 'The customer started a new payment for this order, but PAY.JP did not answer when the earlier payment of a different amount was to be returned. The customer may pay twice. Check the earlier payment on the PAY.JP dashboard, and refund or cancel it there.', 'payjp-for-wc' );
+		$order->add_order_note(
+			sprintf(
+				/* translators: 1: Explanation of a problem with a payment, 2: PAY.JP Payment Flow ID. */
+				__( 'PAY.JP: %1$s (Payment Flow ID: %2$s)', 'payjp-for-wc' ),
+				esc_html( $message ),
+				esc_html( $flow_id )
+			)
+		);
+		self::alert(
+			$order,
+			$flow_id,
+			array(),
+			__( 'PAY.JP earlier payment could not be refunded — action required', 'payjp-for-wc' ),
+			$message
+		);
 	}
 
 	/**

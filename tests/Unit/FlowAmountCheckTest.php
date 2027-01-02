@@ -132,6 +132,16 @@ class FlowAmountCheckTest extends TestCase {
 	private string $fails = '';
 
 	/**
+	 * Code of that error: the HTTP status, or 0 for no answer.
+	 */
+	private int $fails_code = 500;
+
+	/**
+	 * Whether PAY.JP answers every request with the error.
+	 */
+	private bool $fails_all = false;
+
+	/**
 	 * Called before update_status() saves, once.
 	 *
 	 * @var callable(): void|null
@@ -594,6 +604,40 @@ class FlowAmountCheckTest extends TestCase {
 		$this->report( 'webhook', 'succeeded' );
 
 		$this->assertContains( 'POST /payment_refunds', $this->requests );
+	}
+
+	/**
+	 * The webhook of that payment has come before, so nothing else would give it back.
+	 */
+	#[Test]
+	public function a_payment_that_was_on_hold_is_refunded_when_the_cancellation_gets_no_answer(): void {
+		$this->hold();
+		$this->stored['status'] = 'pending';
+		$this->replace_flow();
+		$this->fails      = 'POST /payment_flows/pfw_1/cancel';
+		$this->fails_code = 0;
+
+		Payjp_Replaced_Flow::cancel( $this->copy(), [ 'flow_id' => 'pfw_1', 'livemode' => '0' ] );
+
+		$this->assertSame( [ 'POST /payment_flows/pfw_1/cancel', 'GET /payment_flows/pfw_1', 'POST /payment_refunds' ], $this->requests );
+		$this->assertContains( '[Test Store] PAY.JP earlier payment refunded automatically', $this->mails );
+	}
+
+	#[Test]
+	public function the_store_is_told_once_when_a_payment_that_was_on_hold_cannot_be_read(): void {
+		$this->hold();
+		$this->stored['status'] = 'pending';
+		$this->replace_flow();
+		$this->mails      = [];
+		$this->notes      = [];
+		$this->fails_code = 0;
+		$this->fails_all  = true;
+
+		Payjp_Replaced_Flow::cancel( $this->copy(), [ 'flow_id' => 'pfw_1', 'livemode' => '0' ] );
+		Payjp_Replaced_Flow::cancel( $this->copy(), [ 'flow_id' => 'pfw_1', 'livemode' => '0' ] );
+
+		$this->assertSame( [ '[Test Store] PAY.JP earlier payment could not be refunded — action required' ], $this->mails );
+		$this->assertCount( 1, $this->notes );
 	}
 
 	/**
@@ -1114,8 +1158,8 @@ class FlowAmountCheckTest extends TestCase {
 	private function api(): Payjp_API {
 		$send = function ( string $request ): void {
 			$this->requests[] = $request;
-			if ( '' !== $this->fails && str_starts_with( $request, $this->fails ) ) {
-				throw new RuntimeException( 'PAY.JP API returned HTTP 500.', 500 );
+			if ( $this->fails_all || ( '' !== $this->fails && str_starts_with( $request, $this->fails ) ) ) {
+				throw new RuntimeException( 'PAY.JP API error.', $this->fails_code );
 			}
 		};
 

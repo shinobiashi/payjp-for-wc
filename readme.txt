@@ -3,7 +3,7 @@ Contributors:      payjp4woocommerce
 Tags:              woocommerce, payment, payjp, paypay, checkout
 Requires at least: 6.9
 Tested up to:      7.2
-Stable tag:        1.0.5
+Stable tag:        1.0.6
 Requires PHP:      8.3
 WC requires at least: 9.0
 WC tested up to:   11.4.1
@@ -152,6 +152,15 @@ Yes. The plugin is compatible with WordPress multisite. Each site in the network
 
 == Changelog ==
 
+= 1.0.6 =
+* Fixed: When the total of an order was changed after the customer had opened the payment screen, the order could be marked as paid with the earlier amount. The payment with the earlier amount is now cancelled at PAY.JP. If the customer has already paid it, the order is put on hold, and an order note and an email to the administrator show both amounts. Nothing is refunded automatically: move the order to processing to accept the payment, or cancel the order to refund it. (#74)
+* Fixed: In stores that do not use High-Performance Order Storage (HPOS), a good payment could be refunded in full while its order was being completed. This could happen when two renewal payments for the same subscription order ran at the same time, or in stores that move paid orders to an order status of their own. When the plugin cannot tell whether an order was completed with the payment, it now adds an order note and emails the administrator instead of refunding. (#112)
+* Fixed: When a customer started a payment over or switched to another payment method, the earlier payment stayed open at PAY.JP, and the store was not told when the customer completed it later. The earlier payment is now cancelled. If it is completed anyway and webhooks are set up, it is refunded in full, or the administrator is asked to check it when the plugin cannot tell whether the order was paid with it. (#78, #114)
+* Fixed: With WooCommerce Subscriptions, some renewal orders kept a reference to the payment of the first order. Cancelling, refunding or completing such an unpaid renewal could refund or capture the payment of the first order, and the renewal could be marked as paid without a payment. Renewals that were already marked as paid in this way are not corrected automatically. (#104, #107)
+* Fixed: When a customer completed a PAY.JP payment for an order that was already paid in another way, the store was not told. When webhooks are set up, an order note is now added and the administrator is emailed. The payment is not refunded automatically. (#94)
+* Fixed: With "Authorize only", when the store changed an order to another payment method and the customer then authorized the PAY.JP payment, the payment was neither captured when the order was completed nor cancelled when the order was cancelled. The order now goes back to PAY.JP when the payment is authorized. For orders already in this state, cancelling the order cancels the authorization, but completing it does not capture the payment: an order note is added and the administrator is emailed instead. (#95)
+* Fixed: In stores that move paid orders to an order status of their own, the administrator was told that a good payment was not reflected on the order, a late notification of a failed payment could mark a paid order as failed, and a customer who had paid could see "This order can no longer be paid." (#110, #112)
+
 = 1.0.5 =
 * Fixed: Refunding ¥0 through PAY.JP, for example to restock items, returned the whole payment to the customer. A refund of less than ¥1 through PAY.JP is now refused with an error. To restock items without returning money, use the manual refund button, or set api_refund to false in the WooCommerce REST API. (#98)
 * Fixed: When a fully refunded order was set back to pending payment, it could be marked as paid by the refunded payment, for example when PAY.JP sent the notification of that payment again. The order now stays unpaid until a new payment is made, and an order note explains why. Refunds made before this update may not be recognized. When webhooks are set up, refunds made outside the order screen are recognized too. (#89)
@@ -201,6 +210,9 @@ Initial release.
 * Clean uninstall that removes all plugin options.
 
 == Upgrade Notice ==
+
+= 1.0.6 =
+Fixes orders that could be marked as paid with an amount other than their total, and good payments that could be refunded while the order was being completed. Payments that the customer started over are now cancelled or refunded. Recommended update.
 
 = 1.0.5 =
 Fixes a refund of ¥0 through PAY.JP that returned the whole payment to the customer, and refunded orders that could be marked as paid again. Recommended update.

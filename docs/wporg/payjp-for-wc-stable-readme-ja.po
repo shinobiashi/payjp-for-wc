@@ -2,7 +2,7 @@
 # This file is distributed under the same license as the Plugins - PAY.JP for WooCommerce - Stable Readme (latest release) package.
 msgid ""
 msgstr ""
-"PO-Revision-Date: 2027-01-02 12:00+0000\n"
+"PO-Revision-Date: 2027-01-02 18:00+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -333,6 +333,41 @@ msgstr "ブロックチェックアウトのページに埋め込まれたクレ
 #. Screenshot description.
 msgid "PAY.JP unified settings page — configure API keys, test/live mode, and the webhook token."
 msgstr "PAY.JP の共通設定ページ — API キー、テスト / 本番モード、Webhook の発信元トークンを設定します。"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: When the total of an order was changed after the customer had opened the payment screen, the order could be marked as paid with the earlier amount. The payment with the earlier amount is now cancelled at PAY.JP. If the customer has already paid it, the order is put on hold, and an order note and an email to the administrator show both amounts. Nothing is refunded automatically: move the order to processing to accept the payment, or cancel the order to refund it. (#74)"
+msgstr "修正: お客様が支払い画面を開いた後に注文の合計が変わると、変更前の金額で支払い済みになることがありました。変更前の金額の決済を PAY.JP でキャンセルするようにしました。お客様がすでに支払っていた場合は、注文を保留中にし、両方の金額を注文メモと管理者へのメールで知らせます。自動では返金しません。その支払いを受け付けるときは注文を処理中に進め、返金するときは注文をキャンセルしてください。(#74)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: In stores that do not use High-Performance Order Storage (HPOS), a good payment could be refunded in full while its order was being completed. This could happen when two renewal payments for the same subscription order ran at the same time, or in stores that move paid orders to an order status of their own. When the plugin cannot tell whether an order was completed with the payment, it now adds an order note and emails the administrator instead of refunding. (#112)"
+msgstr "修正: HPOS（高パフォーマンス注文ストレージ）を使っていないストアで、注文が確定する途中に、正しい支払いが全額返金されることがありました。同じサブスクリプションの更新注文で 2 つの更新の決済が同時に走ったときや、支払い済みの注文を独自の注文ステータスに移すストアで起こりえました。その支払いで注文が確定したかを判別できないときは、返金せずに、注文メモと管理者へのメールで知らせるようにしました。(#112)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: When a customer started a payment over or switched to another payment method, the earlier payment stayed open at PAY.JP, and the store was not told when the customer completed it later. The earlier payment is now cancelled. If it is completed anyway and webhooks are set up, it is refunded in full, or the administrator is asked to check it when the plugin cannot tell whether the order was paid with it. (#78, #114)"
+msgstr "修正: お客様が支払いをやり直すか、別の決済方法に切り替えると、前の決済が PAY.JP に開いたまま残り、お客様が後からその支払いを終えてもストアに知らせていませんでした。前の決済をキャンセルするようにしました。それでも支払われたときは、Webhook を設定していれば全額を返金します。その支払いで注文が支払われたかを判別できないときは、返金せずに管理者へ確認をお願いします。(#78, #114)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: With WooCommerce Subscriptions, some renewal orders kept a reference to the payment of the first order. Cancelling, refunding or completing such an unpaid renewal could refund or capture the payment of the first order, and the renewal could be marked as paid without a payment. Renewals that were already marked as paid in this way are not corrected automatically. (#104, #107)"
+msgstr "修正: WooCommerce Subscriptions を使うストアで、一部の更新注文に、最初の注文の決済への参照が残っていました。その未払いの更新注文をキャンセル・返金・完了にすると、最初の注文の決済が返金またはキャプチャされることや、支払いの無いまま更新注文が支払い済みになることがありました。すでにこの形で支払い済みになった更新注文は、自動では直りません。(#104, #107)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: When a customer completed a PAY.JP payment for an order that was already paid in another way, the store was not told. When webhooks are set up, an order note is now added and the administrator is emailed. The payment is not refunded automatically. (#94)"
+msgstr "修正: 別の方法で支払い済みの注文で、お客様が PAY.JP の支払いを終えても、ストアに知らせていませんでした。Webhook を設定している場合は、注文メモと管理者へのメールで知らせるようにしました。その支払いは自動では返金しません。(#94)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: With \"Authorize only\", when the store changed an order to another payment method and the customer then authorized the PAY.JP payment, the payment was neither captured when the order was completed nor cancelled when the order was cancelled. The order now goes back to PAY.JP when the payment is authorized. For orders already in this state, cancelling the order cancels the authorization, but completing it does not capture the payment: an order note is added and the administrator is emailed instead. (#95)"
+msgstr "修正: 「仮売上のみ」の設定で、ストアが注文を別の決済方法に変えた後にお客様が PAY.JP の支払いを承認すると、注文を完了にしてもキャプチャされず、キャンセルにしても仮売上がキャンセルされませんでした。支払いが承認されたときに、注文の決済方法を PAY.JP に戻すようにしました。すでにこの状態の注文では、注文をキャンセルすると仮売上もキャンセルしますが、完了にしてもキャプチャはせず、注文メモと管理者へのメールで知らせます。(#95)"
+
+#. Found in changelog list item.
+#, gp-priority: low
+msgid "Fixed: In stores that move paid orders to an order status of their own, the administrator was told that a good payment was not reflected on the order, a late notification of a failed payment could mark a paid order as failed, and a customer who had paid could see \"This order can no longer be paid.\" (#110, #112)"
+msgstr "修正: 支払い済みの注文を独自の注文ステータスに移すストアで、正しい支払いなのに、注文に反映されていないと管理者に知らせていました。また、遅れて届いた支払い失敗の通知で支払い済みの注文が失敗になることや、支払いを終えたお客様に「この注文はお支払いいただけません。」というエラーが表示されることがありました。(#110, #112)"
 
 #. Found in changelog list item.
 #, gp-priority: low

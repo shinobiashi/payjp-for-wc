@@ -46,8 +46,12 @@
 			} );
 
 			if ( result.error ) {
-				// Display PAY.JP error message; PAY.JP does not redirect on failure.
-				errorEl.textContent = result.error.message;
+				// PAY.JP does not redirect on failure. 'invalid_status' means that this
+				// Payment Flow was cancelled or already paid, and PAY.JP says so in English.
+				errorEl.textContent =
+					result.error.code === 'invalid_status'
+						? i18n.expired
+						: result.error.message;
 				payButton.disabled = false;
 				payButton.textContent = i18n.payNow;
 			}

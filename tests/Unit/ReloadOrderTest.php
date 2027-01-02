@@ -90,8 +90,12 @@ class ReloadOrderTest extends TestCase {
 	#[Test]
 	public function reload_order_drops_the_cached_copies_and_reads_the_stored_order(): void {
 		$loaded = Mockery::mock( WC_Order::class );
+		$loaded->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$loaded->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$loaded->shouldReceive( 'get_id' )->andReturn( 12 );
 		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$stored->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
 
 		Functions\expect( 'clean_post_cache' )->once()->with( 12 );
@@ -136,9 +140,13 @@ class ReloadOrderTest extends TestCase {
 		};
 
 		$loaded = Mockery::mock( WC_Order::class );
+		$loaded->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$loaded->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$loaded->shouldReceive( 'get_id' )->andReturn( 12 );
 		$loaded->shouldReceive( 'get_data_store' )->andReturn( $data_store );
 		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$stored->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
 		Functions\expect( 'clean_post_cache' )->once()->with( 12 );
 		$seen_at_read = null;
@@ -159,6 +167,8 @@ class ReloadOrderTest extends TestCase {
 	#[Test]
 	public function reload_order_gives_null_for_an_order_that_cannot_be_read(): void {
 		$loaded = Mockery::mock( WC_Order::class );
+		$loaded->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$loaded->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$loaded->shouldReceive( 'get_id' )->andReturn( 12 );
 		Functions\when( 'clean_post_cache' )->justReturn();
 		Functions\when( 'wc_get_order' )->justReturn( false );
@@ -199,10 +209,14 @@ class ReloadOrderTest extends TestCase {
 
 		Payjp_API::$post_responses['/payment_flows'] = [
 			'id'     => 'pflw_t',
+			'amount' => 1000,
+			'currency' => 'jpy',
 			'status' => 'succeeded',
 		];
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
 		$order->shouldReceive( 'get_order_key' )->andReturn( 'wc_order_key' );
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
@@ -240,6 +254,8 @@ class ReloadOrderTest extends TestCase {
 	 */
 	private function stored_as( string $status, bool $paid = false, string $transaction_id = '' ): WC_Order {
 		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$stored->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$stored->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' )->byDefault();
 		$stored->shouldReceive( 'get_id' )->andReturn( 1 );
 		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );

@@ -42,6 +42,7 @@ class Payjp_Loader {
 		require_once $dir . 'class-payjp-pending-payment-monitor.php';
 		require_once $dir . 'class-payjp-admin-notifier.php';
 		require_once $dir . 'class-payjp-replaced-flow.php';
+		require_once $dir . 'class-payjp-flow-amount.php';
 		require_once $dir . 'class-payjp-token-manager.php';
 		require_once $dir . 'class-payjp-subscriptions.php';
 		// Blocks integration files are NOT loaded here. They are loaded by
@@ -78,6 +79,7 @@ class Payjp_Loader {
 		Payjp_Webhook_Handler::init();
 		Payjp_Pending_Payment_Monitor::init();
 		Payjp_Replaced_Flow::init();
+		Payjp_Flow_Amount::init();
 		Payjp_Token_Manager::init();
 		Payjp_Subscriptions::init();
 

@@ -89,6 +89,7 @@ class RefundedFlowTest extends TestCase {
 	private array $flow = [
 		'status'          => 'succeeded',
 		'amount'          => 1000,
+		'currency'        => 'jpy',
 		'amount_received' => 1000,
 	];
 
@@ -501,6 +502,8 @@ class RefundedFlowTest extends TestCase {
 	public function a_refund_recorded_in_two_rows_counts_once(): void {
 		$row   = (object) [ 'key' => '_payjp_flow_refund_pfw_1_pyr_a', 'value' => '500' ];
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->andReturn( '' );
 		$order->shouldReceive( 'get_meta_data' )->andReturn( [ $row, clone $row ] );
 
@@ -532,6 +535,8 @@ class RefundedFlowTest extends TestCase {
 		];
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
 		$order->shouldReceive( 'get_order_key' )->andReturn( 'wc_order_key' );
 		$order->shouldReceive( 'get_order_number' )->andReturn( '100' );

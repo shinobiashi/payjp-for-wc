@@ -174,6 +174,19 @@ class Payjp_Subscriptions {
 			return;
 		}
 
+		// Charged before with another amount than the order total: on hold until the
+		// store decides, and not to be charged again (#74).
+		if ( Payjp_Flow_Amount::is_held( $renewal_order ) ) {
+			$renewal_order->add_order_note(
+				sprintf(
+					/* translators: %s: Transaction ID of the payment, e.g. a PAY.JP Payment Flow ID. */
+					__( 'PAY.JP: This renewal payment was not processed because the order is on hold for a payment that differs from the order total (transaction ID: %s).', 'payjp-for-wc' ),
+					esc_html( $transaction_id )
+				)
+			);
+			return;
+		}
+
 		// Free trials or $0 renewals: complete immediately without charging.
 		if ( $amount <= 0.0 ) {
 			$renewal_order->payment_complete();
@@ -364,7 +377,10 @@ class Payjp_Subscriptions {
 			$stored->update_meta_data( '_payjp_payment_method', 'card' );
 			$stored->update_meta_data( '_payjp_capture_method', 'automatic' );
 			$stored->save();
-			$stored->payment_complete( $flow_id );
+			// The store can have changed the total during the charge (#74).
+			if ( ! Payjp_Flow_Amount::hold_if_different( $stored, $flow_id, $flow ) ) {
+				$stored->payment_complete( $flow_id );
+			}
 			// Only after the order is paid: an overlapping call that reads the order
 			// before then still sends this charge's key and gets this flow back.
 			self::advance_charge_attempt( $stored, $attempt );

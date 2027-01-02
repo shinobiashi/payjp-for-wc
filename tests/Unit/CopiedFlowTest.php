@@ -766,6 +766,7 @@ class CopiedFlowTest extends TestCase {
 		$order->shouldReceive( 'get_order_number' )->andReturn( (string) $id );
 		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' );
 		$order->shouldReceive( 'get_total' )->andReturn( '1000' );
+		$order->shouldReceive( 'needs_payment' )->andReturn( false );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( 7 );
 		$order->shouldReceive( 'get_edit_order_url' )->andReturn( 'https://example.com/order' );
 		$order->shouldReceive( 'get_checkout_order_received_url' )->andReturn( 'https://example.com/order-received' );
@@ -809,7 +810,7 @@ class CopiedFlowTest extends TestCase {
 		$api->shouldReceive( 'get' )->andReturnUsing(
 			function ( string $endpoint ): array {
 				$this->requests[] = 'GET ' . $endpoint;
-				return [ 'id' => basename( $endpoint ), 'status' => $this->flows[ basename( $endpoint ) ], 'amount' => 1000 ];
+				return [ 'id' => basename( $endpoint ), 'status' => $this->flows[ basename( $endpoint ) ], 'amount' => 1000, 'currency' => 'jpy' ];
 			}
 		);
 		$api->shouldReceive( 'post' )->andReturnUsing(
@@ -846,7 +847,7 @@ class CopiedFlowTest extends TestCase {
 	 * @param string $flow_id Flow ID.
 	 */
 	private function webhook( string $type, string $status, string $flow_id = 'pfw_1' ): void {
-		$this->deliver( $type, [ 'id' => $flow_id, 'status' => $status, 'livemode' => false, 'amount' => 1000 ] );
+		$this->deliver( $type, [ 'id' => $flow_id, 'status' => $status, 'livemode' => false, 'amount' => 1000, 'currency' => 'jpy' ] );
 	}
 
 	/**

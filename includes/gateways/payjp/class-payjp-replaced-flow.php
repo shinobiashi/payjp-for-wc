@@ -116,7 +116,8 @@ class Payjp_Replaced_Flow {
 			static fn( $key ): bool => ! in_array( $key, array( '_payjp_payment_flow_id', '_payjp_client_secret', self::META_KEY ), true )
 				&& ! str_starts_with( (string) $key, self::REPORTED_META_PREFIX )
 				&& ! str_starts_with( (string) $key, self::ALERTED_META_PREFIX )
-				&& ! str_starts_with( (string) $key, self::VOIDED_META_PREFIX ),
+				&& ! str_starts_with( (string) $key, self::VOIDED_META_PREFIX )
+				&& ! str_starts_with( (string) $key, Payjp_Flow_Amount::HELD_META_PREFIX ),
 			ARRAY_FILTER_USE_KEY
 		);
 	}
@@ -587,7 +588,8 @@ class Payjp_Replaced_Flow {
 
 	/**
 	 * Whether an order that an authorization just moved on still stands on it: no other
-	 * payment is on the order, and it was neither closed nor set back.
+	 * payment is on the order, and it was neither closed nor set back. An order on hold
+	 * for an authorization of another amount stands on it too (#74).
 	 *
 	 * Only for the request that moved the order. Elsewhere an empty transaction ID can
 	 * also be an order paid in a way that sets none.
@@ -597,6 +599,7 @@ class Payjp_Replaced_Flow {
 	 */
 	private static function is_moved_by_authorization( WC_Order $order, string $flow_id ): bool {
 		return Payjp_Settings::is_advanced_by_flow( $order, $flow_id )
+			|| ( $flow_id === (string) $order->get_transaction_id() && Payjp_Flow_Amount::is_held( $order ) )
 			|| ( '' === (string) $order->get_transaction_id() && Payjp_Settings::is_past_payment( $order ) );
 	}
 

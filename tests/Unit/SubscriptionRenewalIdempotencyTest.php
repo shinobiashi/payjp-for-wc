@@ -145,6 +145,8 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 	 */
 	private function renewal_order( string $status = 'pending' ): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_id' )->andReturn( 5 );
 		$order->shouldReceive( 'get_status' )->andReturn( $status );
 		$order->shouldReceive( 'has_status' )->andReturnUsing(
@@ -211,6 +213,8 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 	private static function charge_succeeds(): void {
 		Payjp_API::$post_responses['/payment_flows'] = [
 			'id'     => 'pflw_r',
+			'amount' => 1000,
+			'currency' => 'jpy',
 			'status' => 'succeeded',
 		];
 	}
@@ -677,6 +681,8 @@ class SubscriptionRenewalIdempotencyTest extends TestCase {
 		$order->shouldNotReceive( 'add_order_note' );
 
 		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$stored->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$stored->shouldReceive( 'get_id' )->andReturn( 5 );
 		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
 		$stored->shouldReceive( 'has_status' )->andReturnUsing(

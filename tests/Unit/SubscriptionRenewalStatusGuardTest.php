@@ -85,6 +85,8 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 	 */
 	private function renewal_order( string $status, string $currency = 'JPY' ): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' )->byDefault();
 		$order->shouldReceive( 'get_status' )->andReturn( $status );
 		$order->shouldReceive( 'has_status' )->andReturnUsing(
@@ -120,6 +122,8 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 		];
 		Payjp_API::$post_responses['/payment_flows'] = [
 			'id'     => 'pflw_r',
+			'amount' => 1000,
+			'currency' => 'jpy',
 			'status' => 'succeeded',
 		];
 	}
@@ -390,6 +394,8 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 	 */
 	private function stored_renewal( string $status, string $transaction_id = '' ): WC_Order {
 		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$stored->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$stored->shouldReceive( 'get_id' )->andReturn( 5 );
 		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );
 		$stored->shouldReceive( 'get_status' )->andReturn( $status );
@@ -532,6 +538,8 @@ class SubscriptionRenewalStatusGuardTest extends TestCase {
 	public function renewal_still_awaiting_payment_is_completed_as_stored(): void {
 		$order = $this->charged_renewal();
 		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$stored->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$stored->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( '' )->byDefault();
 		$stored->shouldReceive( 'get_id' )->andReturn( 5 );
 		$stored->shouldReceive( 'read_meta_data' )->once()->with( true );

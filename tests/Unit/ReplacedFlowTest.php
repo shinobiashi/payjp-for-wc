@@ -981,7 +981,7 @@ class ReplacedFlowTest extends TestCase {
 	public function a_recorded_flow_that_the_order_uses_is_not_refunded(): void {
 		$this->stored['meta'][] = [ '_payjp_replaced_flow_id', 'pfw_1' ];
 
-		$this->assertTrue( Payjp_Replaced_Flow::settle( $this->copy(), 'pfw_1', [ 'status' => 'succeeded' ], $this->api() ) );
+		$this->assertTrue( Payjp_Replaced_Flow::settle( $this->copy(), 'pfw_1', [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'succeeded' ], $this->api() ) );
 
 		$this->assertSame( [], $this->requests );
 	}
@@ -1945,6 +1945,8 @@ class ReplacedFlowTest extends TestCase {
 		};
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_id' )->andReturn( 1 );
 		$order->shouldReceive( 'get_data_store' )->andReturn(
 			new class() {
@@ -2032,6 +2034,7 @@ class ReplacedFlowTest extends TestCase {
 			'id'            => $id,
 			'status'        => $this->flows[ $id ],
 			'amount'        => 1000,
+			'currency'      => 'jpy',
 			'client_secret' => 'cs_' . $id,
 		];
 
@@ -2125,7 +2128,7 @@ class ReplacedFlowTest extends TestCase {
 		Functions\when( 'wcs_get_subscriptions_for_renewal_order' )->justReturn( [ $subscription ] );
 		Functions\when( 'get_user_meta' )->justReturn( 'cus_1' );
 		Payjp_API::$get_responses['/payment_methods/pm_1'] = [ 'id' => 'pm_1', 'customer_id' => 'cus_1', 'detached_at' => null ];
-		Payjp_API::$post_responses['/payment_flows']       = [ 'id' => 'pfw_2', 'status' => 'succeeded' ];
+		Payjp_API::$post_responses['/payment_flows']       = [ 'id' => 'pfw_2', 'amount' => 1000, 'currency' => 'jpy', 'status' => 'succeeded' ];
 
 		Payjp_Subscriptions::handle_scheduled_payment( 1000.0, $this->copy() );
 	}
@@ -2170,7 +2173,7 @@ class ReplacedFlowTest extends TestCase {
 	 * @param string $status  Flow status in the event.
 	 */
 	private function webhook( string $type, string $flow_id, string $status = 'succeeded' ): int {
-		return $this->deliver( $type, [ 'id' => $flow_id, 'status' => $status, 'amount' => 1000, 'livemode' => false ] );
+		return $this->deliver( $type, [ 'id' => $flow_id, 'status' => $status, 'amount' => 1000, 'currency' => 'jpy', 'livemode' => false ] );
 	}
 
 	/**

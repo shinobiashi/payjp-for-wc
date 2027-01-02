@@ -212,7 +212,9 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 		$already_paid = false;
 
 		if ( Payjp_Settings::is_payable_status( $order ) ) {
-			$already_paid = Payjp_Settings::is_already_paid( $order );
+			// Also an order on hold for a payment of another amount: it waits for the
+			// store, not for a second payment (#74).
+			$already_paid = Payjp_Settings::is_already_paid( $order ) || Payjp_Flow_Amount::is_held( $order );
 			if ( ! $already_paid ) {
 				return true;
 			}
@@ -609,6 +611,12 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 				exit;
 			}
 
+			// Paid with another amount than the order total: on hold, and the store decides (#74).
+			if ( Payjp_Flow_Amount::hold_if_different( $order, $flow_id, $flow, fn() => $this->after_payment_complete( $order, $flow ) ) ) {
+				wp_safe_redirect( $order->get_checkout_order_received_url() );
+				exit;
+			}
+
 			$order->payment_complete( $flow_id );
 			Payjp_Pending_Payment_Monitor::clear( $order );
 			$logger->log_event( 'succeeded', $order_id, array( 'flow_id' => $flow_id ) );
@@ -620,6 +628,13 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 		if ( 'requires_capture' === $status ) {
 			// Authorized by the webhook meanwhile: keep what the store changed since (#95).
 			if ( Payjp_Settings::is_changed_after_authorization( $order, $flow_id ) ) {
+				wp_safe_redirect( $order->get_checkout_order_received_url() );
+				exit;
+			}
+
+			// As for a payment that succeeded (#74).
+			if ( Payjp_Flow_Amount::hold_if_different( $order, $flow_id, $flow, fn() => $this->after_payment_complete( $order, $flow ) ) ) {
+				Payjp_Replaced_Flow::check_applied_authorization( $order, $flow_id, $this->get_api() );
 				wp_safe_redirect( $order->get_checkout_order_received_url() );
 				exit;
 			}
@@ -672,8 +687,20 @@ abstract class WC_Gateway_Payjp extends WC_Payment_Gateway {
 
 		$logger->log_event( 'payment_incomplete', $order_id, array( 'flow_status' => $status ) );
 		wc_add_notice( __( 'Payment was not completed. Please try again.', 'payjp-for-wc' ), 'error' );
-		wp_safe_redirect( wc_get_checkout_url() );
+		// A cancelled flow cannot be paid any more, for example because the store changed
+		// the total (#74). The cart can be empty or differ from the order by then.
+		wp_safe_redirect( 'canceled' === $status ? self::get_pay_again_url( $order ) : wc_get_checkout_url() );
 		exit;
+	}
+
+	/**
+	 * Where the customer can start a new payment for the order: its payment page, or the
+	 * checkout when the order cannot be paid there.
+	 *
+	 * @param WC_Order $order Order.
+	 */
+	protected static function get_pay_again_url( WC_Order $order ): string {
+		return $order->needs_payment() ? $order->get_checkout_payment_url() : wc_get_checkout_url();
 	}
 
 	/**

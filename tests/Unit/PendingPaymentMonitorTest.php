@@ -56,6 +56,8 @@ class PendingPaymentMonitorTest extends TestCase {
 	 */
 	private function pending_order_mock( string $livemode = '0', string $attempts = '', ?int $flagged_at = null ): WC_Order {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		payjp_tests_without_refunds( $order );
 		$order->shouldReceive( 'get_id' )->andReturn( 42 );
@@ -95,6 +97,8 @@ class PendingPaymentMonitorTest extends TestCase {
 	#[Test]
 	public function hold_auto_cancel_suppresses_cancel_within_hold_window(): void {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_payment_method' )->once()->andReturn( 'payjp_paypay' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_awaiting_webhook' )->andReturn( (string) ( time() - 5 * MINUTE_IN_SECONDS ) );
@@ -105,6 +109,8 @@ class PendingPaymentMonitorTest extends TestCase {
 	#[Test]
 	public function hold_auto_cancel_passes_through_when_flag_expired(): void {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_payment_method' )->once()->andReturn( 'payjp_paypay' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_awaiting_webhook' )->andReturn( (string) ( time() - 31 * MINUTE_IN_SECONDS ) );
@@ -115,6 +121,8 @@ class PendingPaymentMonitorTest extends TestCase {
 	#[Test]
 	public function hold_auto_cancel_passes_through_without_flag(): void {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_payment_method' )->once()->andReturn( 'payjp_card' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_awaiting_webhook' )->andReturn( '' );
@@ -127,6 +135,8 @@ class PendingPaymentMonitorTest extends TestCase {
 	#[Test]
 	public function hold_auto_cancel_ignores_other_gateways(): void {
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_payment_method' )->twice()->andReturn( 'cod' );
 		$order->shouldNotReceive( 'get_meta' );
@@ -145,6 +155,8 @@ class PendingPaymentMonitorTest extends TestCase {
 		$this->expectNotToPerformAssertions();
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_id' )->andReturn( 42 );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_awaiting_webhook' )->andReturn( '' );
@@ -174,6 +186,8 @@ class PendingPaymentMonitorTest extends TestCase {
 		$this->expectNotToPerformAssertions();
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_awaiting_webhook' )->andReturn( (string) ( time() - 5 * MINUTE_IN_SECONDS ) );
 		$order->shouldNotReceive( 'update_meta_data' );
@@ -192,6 +206,8 @@ class PendingPaymentMonitorTest extends TestCase {
 		$this->expectNotToPerformAssertions();
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$order->shouldReceive( 'get_id' )->andReturn( 42 );
 		$order->shouldReceive( 'get_meta' )->once()->with( '_payjp_awaiting_webhook' )->andReturn( (string) ( time() - 45 * MINUTE_IN_SECONDS ) );
@@ -220,7 +236,7 @@ class PendingPaymentMonitorTest extends TestCase {
 		$api->shouldReceive( 'get' )
 			->once()
 			->with( '/payment_flows/pflw_poll', 42 )
-			->andReturn( [ 'status' => 'succeeded' ] );
+			->andReturn( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'succeeded' ] );
 		Payjp_Pending_Payment_Monitor::set_api_factory( static fn( string $key ) => $api );
 
 		$order = $this->pending_order_mock();
@@ -240,7 +256,7 @@ class PendingPaymentMonitorTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [ 'test_secret_key' => 'sk_test_xxx' ] );
 
 		$api = Mockery::mock( \Payjp_API::class );
-		$api->shouldReceive( 'get' )->once()->andReturn( [ 'status' => 'requires_capture' ] );
+		$api->shouldReceive( 'get' )->once()->andReturn( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'requires_capture' ] );
 		Payjp_Pending_Payment_Monitor::set_api_factory( static fn( string $key ) => $api );
 
 		$order = $this->pending_order_mock();
@@ -341,6 +357,8 @@ class PendingPaymentMonitorTest extends TestCase {
 		} );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_id' )->andReturn( 42 );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( true );
 		$order->shouldNotReceive( 'payment_complete' );
@@ -361,6 +379,8 @@ class PendingPaymentMonitorTest extends TestCase {
 		} );
 
 		$order = Mockery::mock( WC_Order::class );
+		$order->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$order->shouldReceive( 'get_id' )->andReturn( 42 );
 		$order->shouldReceive( 'is_paid' )->once()->andReturn( false );
 		$order->shouldReceive( 'has_status' )->once()->with( [ 'pending', 'on-hold' ] )->andReturn( false );
@@ -455,7 +475,7 @@ class PendingPaymentMonitorTest extends TestCase {
 		$captured_key = null;
 
 		$api = Mockery::mock( \Payjp_API::class );
-		$api->shouldReceive( 'get' )->once()->andReturn( [ 'status' => 'succeeded' ] );
+		$api->shouldReceive( 'get' )->once()->andReturn( [ 'amount' => 1000, 'currency' => 'jpy', 'status' => 'succeeded' ] );
 		Payjp_Pending_Payment_Monitor::set_api_factory(
 			static function ( string $key ) use ( &$captured_key, $api ) {
 				$captured_key = $key;
@@ -494,6 +514,8 @@ class PendingPaymentMonitorTest extends TestCase {
 		$api->shouldReceive( 'get' )->once()->andReturn(
 			[
 				'id'     => 'pflw_poll',
+				'amount' => 1000,
+				'currency' => 'jpy',
 				'status' => $flow_status,
 			]
 		);
@@ -504,6 +526,8 @@ class PendingPaymentMonitorTest extends TestCase {
 		$order->shouldNotReceive( 'update_status' );
 
 		$stored = Mockery::mock( WC_Order::class );
+		$stored->shouldReceive( 'get_total' )->andReturn( '1000' )->byDefault();
+		$stored->shouldReceive( 'get_currency' )->andReturn( 'JPY' )->byDefault();
 		$stored->shouldReceive( 'get_meta' )->with( Mockery::anyOf( '_subscription_renewal', '_subscription_resubscribe' ) )->andReturn( '' );
 		$stored->shouldReceive( 'get_meta' )->with( '_payjp_payment_flow_id' )->andReturn( 'pflw_poll' )->byDefault();
 		$stored->shouldReceive( 'get_id' )->andReturn( 42 );
